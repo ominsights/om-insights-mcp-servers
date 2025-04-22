@@ -1,39 +1,41 @@
-from fastapi import FastAPI, APIRouter
-from pydantic import BaseModel
-from fastapi_mcp import FastApiMCP
+# mcp_server/app.py
 
-app = FastAPI(title="Omni Insights API", version="1.0.0")
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 
-router = APIRouter()
+from core.server_builder import build_mcp_server
 
-class EchoInput(BaseModel):
-    message: str
 
-class EchoOutput(BaseModel):
-    message: str
+# Define lifespan context manager (replaces on_event)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup logic
+    print("🚀 MCP Server Started. All tools registered successfully.")
+    yield
+    # Shutdown logic (if needed)
 
-@router.post("/echo", tags=["tools"], operation_id="echo", response_model=EchoOutput)
-async def echo(data: EchoInput):
-    print(f"✅ MCP Tool [echo] called with: {data.message}")
-    return EchoOutput(message=data.message)
-
-app.include_router(router)
-
-mcp = FastApiMCP(
-    app,
-    base_url="http://localhost:8888",
-    include_tags=["tools"],
-    describe_all_responses=True,
-    describe_full_response_schema=True,
+# Initialize FastAPI app with lifespan
+app = FastAPI(
+    title="OmniInsights MCP Server",
+    description="MCP Tool Server for Sales Intelligence, exposed via FastApiMCP",
+    version="1.0.0",
+    lifespan=lifespan
 )
 
-mcp.mount(router)
-print("🔥 Registered MCP Tools:")
-print(mcp.tools)
-@app.on_event("startup")
-async def dump_registered_tools():
-    print("🔥 Registered MCP Tools:")
-    print(mcp.tools)
+# Enable CORS (fixed middleware type issue)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Replace with specific domain in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 🧠 Register all tools using the centralized builder
+build_mcp_server(app)
+
+# Local Dev Runner
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8888, reload=True)
