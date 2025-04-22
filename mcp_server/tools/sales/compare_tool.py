@@ -20,8 +20,8 @@ async def compare_sales_metrics(data: SalesComparisonInput) -> SalesComparisonOu
     """
 
     print(f"📥 CompareTool called with: {data}")
-
-    # 🔁 Dummy logic (replace with retriever or service call)
+    # �� Placeholder logic for comparing sales metrics (replace with service call)
+    # 🔁 Dummy logic (replace with service call)
     value_1 = 15000.0
     value_2 = 18000.0
     delta = value_2 - value_1

@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
-from mcp_server.core import build_mcp_server
+from mcp_server.core.server_builder import build_mcp_server
 
 
 # Define lifespan context manager (replaces on_event)

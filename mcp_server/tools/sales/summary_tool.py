@@ -16,8 +16,8 @@ async def get_sales_summary(data: SalesSummaryInput) -> SalesSummaryOutput:
     Tool that returns a summary of sales over a date range for an SMB.
     """
     print(f"📥 SummaryTool called with: {data}")
-
-    # 🧪 Dummy mock response (in real case, you'd call retriever/service)
+    # �� Placeholder logic for generating sales summary (replace with service call)
+    # 🧪 Dummy mock response (in real case, you'd call service)
     return SalesSummaryOutput(
         summary=f"Sales from {data.date_range.start_date} to {data.date_range.end_date} were excellent.",
         total_sales=123456.78,
