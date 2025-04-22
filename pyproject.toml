@@ -1,0 +1,12 @@
+[project]
+name = "om-insights-mcp-servers"
+version = "0.1.0"
+description = "MCP servers for OM Insights"
+dependencies = [
+    "fastapi>=0.115.12",
+    "fastapi-mcp>=0.2.0",
+    "mcp>=1.6.0",
+]
+
+[tool.uv]
+dependencies = []
