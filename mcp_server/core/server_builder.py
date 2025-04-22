@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from fastapi_mcp import FastApiMCP
 
-from core.tool_loader import load_tool_routers
+from mcp_server.core.tool_loader import load_tool_routers
 
 
 # This builds the MCP layer and mounts all tools
