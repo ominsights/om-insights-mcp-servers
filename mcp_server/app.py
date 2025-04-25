@@ -23,7 +23,7 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Enable CORS (fixed middleware type issue)
+# Enable CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Replace with specific domain in production
@@ -32,10 +32,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 🧠 Register all tools using the centralized builder
+# Register tools and routers via builder (only once!)
 build_mcp_server(app)
 
 # Local Dev Runner
 if __name__ == "__main__":
+    import os
     import uvicorn
-    uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8888, reload=True)
+
+    print("🚀 Starting local dev server (single run mode)")
+    uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8888, reload=False)
