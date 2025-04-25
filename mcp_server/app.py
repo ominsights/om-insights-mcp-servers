@@ -41,4 +41,4 @@ if __name__ == "__main__":
     import uvicorn
 
     print("🚀 Starting local dev server (single run mode)")
-    uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8888, reload=False)
+    uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8888, reload=True)
