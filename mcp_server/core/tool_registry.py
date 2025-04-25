@@ -15,7 +15,7 @@ TOOL_TAGS = {
                 "prompt_template": "Summarize sales for {business_id} in {region} from {date_range.start_date} to {date_range.end_date}"
             },
             {
-                "file_name": "summary_tool",
+                "file_name": "compare_tool",
                 "method_name": "compare_sales_metrics",
                 "endpoint": "/compare",
                 "description": "Compares any sales metric (like revenue or volume) between two dates."

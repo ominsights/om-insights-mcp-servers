@@ -1,10 +1,11 @@
 import importlib
+
 from fastapi import FastAPI
 
 from mcp_server.core.tool_registry import TOOL_TAGS
 
 
-def load_tool_routers(app: FastAPI):
+def load_tool_routers(app: FastAPI) -> FastAPI:
     """
     Dynamically loads routers for all tools defined in TOOL_TAGS.
     """

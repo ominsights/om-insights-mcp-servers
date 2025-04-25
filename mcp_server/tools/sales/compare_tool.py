@@ -1,5 +1,6 @@
 from fastapi import APIRouter
-from mcp_server.config.tool_registry import TOOL_TAGS  # ✅ Correct import
+
+from mcp_server.core.tool_registry import TOOL_TAGS
 from mcp_server.model.sales.compare_schema import (
     SalesComparisonInput,
     SalesComparisonOutput,
