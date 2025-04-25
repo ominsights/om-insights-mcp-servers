@@ -21,19 +21,17 @@ app.include_router(router)
 
 mcp = FastApiMCP(
     app,
-    base_url="http://localhost:8888",
     include_tags=["tools"],
+    description="MCP server for the Item API",
     describe_all_responses=True,
     describe_full_response_schema=True,
 )
 
+# Mount the MCP server directly to your FastAPI app
 mcp.mount(router)
 print("🔥 Registered MCP Tools:")
 print(mcp.tools)
-@app.on_event("startup")
-async def dump_registered_tools():
-    print("🔥 Registered MCP Tools:")
-    print(mcp.tools)
+print(mcp.tools)
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8888, reload=True)
+    uvicorn.run("mcp_server.app_poc:app", host="0.0.0.0", port=8000, reload=True)

@@ -9,7 +9,7 @@ TOOL_MODULES = [
     "mcp_server.tools.sales.compare_tool",
 ]
 
-def load_tool_routers() -> List[APIRouter]:
+def load_tool_routers(app):
     """
     Dynamically loads and returns a list of FastAPI routers from registered tool modules.
     """
@@ -19,11 +19,11 @@ def load_tool_routers() -> List[APIRouter]:
         try:
             module = importlib.import_module(module_path)
             if hasattr(module, "router"):
-                routers.append(module.router)
+                app.include_router(module.router)
                 print(f"✅ Loaded router from {module_path}")
             else:
                 print(f"⚠️ No router found in {module_path}, skipping...")
         except Exception as e:
             print(f"❌ Failed to load {module_path}: {e}")
 
-    return routers
+    return app

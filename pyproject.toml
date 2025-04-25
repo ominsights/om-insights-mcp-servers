@@ -4,9 +4,16 @@ version = "0.1.0"
 description = "MCP servers for OM Insights"
 dependencies = [
     "fastapi>=0.115.12",
-    "fastapi-mcp>=0.2.0",
+    "fastapi-mcp==0.3.3",
     "mcp>=1.6.0",
 ]
 
+[tool.setuptools]
+packages = ["mcp_server", "shared_layer"]
+
 [tool.uv]
-dependencies = []
+dependencies = [
+    "fastapi>=0.115.12",
+    "fastapi-mcp==0.3.3",
+    "mcp>=1.6.0",
+]

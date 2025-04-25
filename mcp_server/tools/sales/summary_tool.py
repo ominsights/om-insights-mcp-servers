@@ -3,10 +3,11 @@
 from fastapi import APIRouter
 from mcp_server.model.sales.summary_schema import SalesSummaryInput, SalesSummaryOutput, SalesMetric
 
-router = APIRouter(tags=["tools"])  # Important for MCP + OpenAPI
+router = APIRouter()  # Important for MCP + OpenAPI
 
 @router.post(
     "/sales/summary",
+    tags=["tools"],
     response_model=SalesSummaryOutput,
     operation_id="get_sales_summary",
     summary="Generate AI-powered sales summary for a given date range"
