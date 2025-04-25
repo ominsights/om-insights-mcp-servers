@@ -1,18 +1,30 @@
-# mcp_server/tools/sales/compare_tool.py
-
 from fastapi import APIRouter
+from mcp_server.config.tool_registry import TOOL_TAGS  # ✅ Correct import
 from mcp_server.model.sales.compare_schema import (
     SalesComparisonInput,
     SalesComparisonOutput,
 )
 
-router = APIRouter(tags=["tools"])  # Required for MCP tool discoverability
+# ✅ Find tool config dynamically
+tool_config = next(
+    (tool for tool in TOOL_TAGS["sales"]["tools"] if tool["method_name"] == "compare_sales_metrics"),
+    None
+)
+
+if not tool_config:
+    raise ValueError("Tool configuration for 'compare_sales_metrics' not found in TOOL_TAGS")
+
+router = APIRouter(
+    prefix="/sales",
+    tags=["tools", "sales"]
+)
+
 
 @router.post(
-    "/sales/compare",
+    tool_config["endpoint"],  # "/sales/compare"
     response_model=SalesComparisonOutput,
-    operation_id="compare_sales_metrics",
-    summary="Compare a sales metric between two dates"
+    operation_id=tool_config["method_name"],
+    summary=tool_config.get("description", "Compare sales metrics")
 )
 async def compare_sales_metrics(data: SalesComparisonInput) -> SalesComparisonOutput:
     """
@@ -20,8 +32,7 @@ async def compare_sales_metrics(data: SalesComparisonInput) -> SalesComparisonOu
     """
 
     print(f"📥 CompareTool called with: {data}")
-    # �� Placeholder logic for comparing sales metrics (replace with service call)
-    # 🔁 Dummy logic (replace with service call)
+    # 🧪 Dummy comparison logic (replace with actual service call)
     value_1 = 15000.0
     value_2 = 18000.0
     delta = value_2 - value_1

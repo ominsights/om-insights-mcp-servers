@@ -4,6 +4,7 @@ from fastapi import FastAPI, APIRouter
 from fastapi_mcp import FastApiMCP
 
 from mcp_server.core.tool_loader import load_tool_routers
+from mcp_server.core.tool_registry import TOOL_TAGS
 
 
 # This builds the MCP layer and mounts all tools
@@ -16,12 +17,13 @@ def build_mcp_server(app: FastAPI) -> None:
     # Load all routers dynamically from tools/ folder
     app = load_tool_routers(app)
     # Initialize FastApiMCP wrapper
+    # Add tags metadata for Swagger/OpenAPI docs
     mcp = FastApiMCP(
         fastapi=app,
-        include_tags=["tools"],  # Only expose tool-tagged routes
-        description="MCP server for the sales Item",
+        description="OmniInsights Tool Server",
         describe_all_responses=True,
-        describe_full_response_schema=True
+        describe_full_response_schema=True,
+        include_tags=list(TOOL_TAGS.keys())  # 👈 Optional
     )
 
     # Mount all routers and register their tools with MCP
