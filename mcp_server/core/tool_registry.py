@@ -21,5 +21,16 @@ TOOL_TAGS = {
                 "description": "Compares any sales metric (like revenue or volume) between two dates."
             }
         ]
+    },
+    "retrieval": {
+        "description": "Tools for querying unstructured data from AOSS",
+        "tools": [
+            {
+                "file_name": "aoss_tool",
+                "method_name": "query_aoss",
+                "endpoint": "/query_aoss",
+                "description": "Retrieves relevant chunks from AOSS based on query meaning with optional filters"
+             }
+        ]
     }
 }
