@@ -11,18 +11,14 @@ tool_config = next(
     (tool for tool in TOOL_TAGS["sales"]["tools"] if tool["method_name"] == "compare_sales_metrics"),
     None
 )
-
 if not tool_config:
     raise ValueError("Tool configuration for 'compare_sales_metrics' not found in TOOL_TAGS")
 
-router = APIRouter(
-    prefix="/sales",
-    tags=["tools", "sales"]
-)
-
+router = APIRouter(prefix="/sales")  # No tags here!
 
 @router.post(
-    tool_config["endpoint"],  # "/sales/compare"
+    tool_config["endpoint"],  # "/compare"
+    tags=tool_config["tags"],  # ['sales', 'summary'] or whatever is in your registry
     response_model=SalesComparisonOutput,
     operation_id=tool_config["method_name"],
     summary=tool_config.get("description", "Compare sales metrics")
@@ -31,7 +27,6 @@ async def compare_sales_metrics(data: SalesComparisonInput) -> SalesComparisonOu
     """
     Tool to compare a sales metric between two different dates.
     """
-
     print(f"📥 CompareTool called with: {data}")
     # 🧪 Dummy comparison logic (replace with actual service call)
     value_1 = 15000.0

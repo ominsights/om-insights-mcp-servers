@@ -1,12 +1,14 @@
 # mcp_server/app.py
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
+from fastapi.responses import HTMLResponse
 
 from mcp_server.core.server_builder import build_mcp_server
+from tool_registry_ui import tool_registry_html
 
-
+#TODO :
 # Define lifespan context manager (replaces on_event)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -23,6 +25,9 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+#TODO : Check security config and authentication
+#TODO : Create Docker Image
+
 # Enable CORS
 app.add_middleware(
     CORSMiddleware,
@@ -34,6 +39,10 @@ app.add_middleware(
 
 # Register tools and routers via builder (only once!)
 build_mcp_server(app)
+
+@app.get("/tool_registry", response_class=HTMLResponse, tags=["internal"])
+def tool_registry(request: Request):
+    return tool_registry_html(request)
 
 # Local Dev Runner
 if __name__ == "__main__":

@@ -1,16 +1,15 @@
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
-from typing import List, Optional, Dict
+from pydantic import BaseModel
+from typing import List, Optional, Dict, Any
 import os
 import boto3
-from typing import Any
 
 from transformers import AutoTokenizer
 from shared_layer.aws.adapters.bedrock_adapter import BedrockEmbeddingAdapter
 from shared_layer.aws.adapters.aoss_adapter import AOSSAdapter  # Assume you have this
-#from shared_layer.llm.summarizer import LLMGenerator  # Optional summarizer
 
 # ----------- Schema -----------
+
 class AOSSFilter(BaseModel):
     business_id: str
     doc_type: Optional[str] = None
@@ -26,11 +25,11 @@ class AOSSChunk(BaseModel):
     metadata: Dict[str, Any]
 
 class AOSSQueryOutput(BaseModel):
-    #answer: Optional[str]
     sources: List[str]
     raw_chunks: List[AOSSChunk]
 
 # ----------- Tool Config -----------
+
 from mcp_server.core.tool_registry import TOOL_TAGS
 
 category = "retrieval"
@@ -39,10 +38,10 @@ tool_config = next((t for t in TOOL_TAGS[category]["tools"] if t["method_name"] 
 if not tool_config:
     raise ValueError("Tool config for 'query_aoss' not found")
 
-router = APIRouter(prefix="/retrieval", tags=["retrieval"])
+router = APIRouter(prefix="/retrieval")  # No tags here!
 
 # ----------- Load Embedding Model -----------
-# tokenizer = AutoTokenizer.from_pretrained("/opt/huggingface/bert-base-uncased")
+
 session = boto3.Session(profile_name="Haswanth")
 bedrock_client = session.client("bedrock-runtime", region_name="us-east-1")
 bedrock_config = {
@@ -51,7 +50,7 @@ bedrock_config = {
 }
 embedding_adapter = BedrockEmbeddingAdapter(bedrock_client=bedrock_client, config=bedrock_config)
 
-os.environ.setdefault("AOSS_ENDPOINT", "https://localhost:5602")
+os.environ.setdefault("AOSS_ENDPOINT", "https://search-ominsightstest-4uga2ounjobiu5ycfm754l4zca.us-east-1.es.amazonaws.com")
 
 aoss_config = {
     "aoss": {
@@ -60,11 +59,15 @@ aoss_config = {
     }
 }
 aoss_adapter = AOSSAdapter(aoss_client=None, config=aoss_config)
-#summarizer = LLMGenerator()  # Optional
 
 # ----------- Endpoint -----------
+#TODO: impl logic should be in service and db calls from adapters/repositories like file processing
+#TODO: Move Initilization into DI
+
+
 @router.post(
     tool_config["endpoint"],
+    tags=tool_config["tags"],  # ['aoss', 'retrieval', 'vectorstore']
     response_model=AOSSQueryOutput,
     operation_id=tool_config["method_name"],
     summary=tool_config.get("description", "AOSS vector retrieval tool")

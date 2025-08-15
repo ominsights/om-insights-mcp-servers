@@ -1,5 +1,4 @@
 from fastapi import APIRouter
-
 from mcp_server.core.tool_registry import TOOL_TAGS
 from mcp_server.model.sales.summary_schema import SalesSummaryInput, SalesSummaryOutput, SalesMetric
 
@@ -8,18 +7,14 @@ tool_config = next(
     (tool for tool in TOOL_TAGS["sales"]["tools"] if tool["method_name"] == "get_sales_summary"),
     None
 )
-
 if not tool_config:
     raise ValueError("Tool configuration for 'get_sales_summary' not found in TOOL_TAGS")
 
-router = APIRouter(
-    prefix="/sales",  # This could also be dynamic if needed
-    tags=["tools", "sales"]
-)
+router = APIRouter(prefix="/sales")  # No tags here!
 
 @router.post(
-    tool_config["endpoint"],  # dynamically use "/sales/summary"
-    tags=["tools"],
+    tool_config["endpoint"],  # "/summary"
+    tags=tool_config["tags"],  # ['sales', 'summary']
     response_model=SalesSummaryOutput,
     operation_id=tool_config["method_name"],
     summary=tool_config.get("description", "AI-powered sales summary")
