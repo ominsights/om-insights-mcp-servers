@@ -42,7 +42,7 @@ router = APIRouter(prefix="/retrieval")  # No tags here!
 
 # ----------- Load Embedding Model -----------
 
-session = boto3.Session(profile_name="Haswanth")
+session = boto3.Session()
 bedrock_client = session.client("bedrock-runtime", region_name="us-east-1")
 bedrock_config = {
     "aws_region": "us-east-1",  # Optional
@@ -74,6 +74,9 @@ aoss_adapter = AOSSAdapter(aoss_client=None, config=aoss_config)
 )
 async def query_aoss(input: AOSSQueryInput) -> AOSSQueryOutput:
     print(f"📥 AOSS Query: '{input.query}' | Filters: {input.filters}")
+
+    #TODO: Implement keyword search Algorithm retrival functionality if Legal vertical
+    #TODO: Implement Vector KNN Algorithm retrival functionality if product vertical
 
     # Step 1: Embed the query using the same Bedrock Titan method
     embedding = embedding_adapter.embed_batch([input.query])[0]
