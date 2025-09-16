@@ -4,6 +4,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from fastapi.responses import HTMLResponse
+from fastmcp import FastMCP
+
 
 from mcp_server.core.server_builder import build_mcp_server
 from tool_registry_ui import tool_registry_html
@@ -25,6 +27,7 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+
 #TODO : Check security config and authentication
 #TODO : Create Docker Image
 
@@ -39,10 +42,12 @@ app.add_middleware(
 
 # Register tools and routers via builder (only once!)
 build_mcp_server(app)
-
+mcp = FastMCP.from_fastapi(app=app)
 @app.get("/tool_registry", response_class=HTMLResponse, tags=["internal"])
 def tool_registry(request: Request):
     return tool_registry_html(request)
+
+
 
 # Local Dev Runner
 if __name__ == "__main__":
@@ -50,4 +55,6 @@ if __name__ == "__main__":
     import uvicorn
 
     print("🚀 Starting local dev server (single run mode)")
-    uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8000, reload=True)
+    #uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8002, reload=True)
+    #mcp.run()
+    mcp.run(transport="http", host="0.0.0.0", port=8002)
