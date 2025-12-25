@@ -1,12 +1,60 @@
-# Registry/tools/
-#
-# This directory contains individual wrappers for various tools, such as SalesRetrieverTool, InventoryTool, etc.
-#
-# Role:
-#   • Each tool wrapper encapsulates the business logic from the tools/ layer, providing a consistent interface for interaction.
-#   • These wrappers ensure that the tools are compatible with the LangChain framework and can be easily integrated into the broader system.
-#
-# Future Enhancements:
-#   • Develop mechanisms to auto-load tools based on configuration or directory structure, enhancing flexibility and scalability.
-#   • Explore the addition of plugin-based registries to support custom toolsets for different business needs or regional requirements.
-#   • Consider implementing graph-based execution models to support more sophisticated workflows and data processing strategies.
+"""
+Tools Module
+============
+
+Auto-discovers and registers all MCP tools.
+
+Structure:
+- base.py: Base tool infrastructure and registry
+- universal/: Tools that work across all domains
+- food_beverage/: Food & Beverage domain tools
+- retail/: Retail domain tools (future)
+- services/: Services domain tools (future)
+- healthcare/: Healthcare domain tools (future)
+
+Usage:
+    from mcp_server.tools import get_all_tools, get_tool
+    
+    # Get all registered tools
+    tools = get_all_tools()
+    
+    # Get specific tool
+    tool = get_tool("search_menu")
+"""
+
+# Import base infrastructure
+from mcp_server.tools.base import (
+    BaseTool,
+    register_tool,
+    get_all_tools,
+    get_tool,
+)
+
+# Import all tool modules to trigger registration
+# Universal tools (work for all domains)
+from mcp_server.tools.universal import (
+    BusinessInfoTool,
+    FAQSearchTool,
+    PoliciesTools,
+    PromotionsTool,
+)
+
+# Food & Beverage domain tools
+from mcp_server.tools.food_beverage import (
+    MenuSearchTool,
+)
+
+__all__ = [
+    # Base
+    "BaseTool",
+    "register_tool",
+    "get_all_tools",
+    "get_tool",
+    # Universal tools
+    "BusinessInfoTool",
+    "FAQSearchTool",
+    "PoliciesTools",
+    "PromotionsTool",
+    # Food & Beverage tools
+    "MenuSearchTool",
+]
