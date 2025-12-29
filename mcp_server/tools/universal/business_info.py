@@ -4,12 +4,16 @@ Business Info Tool
 
 Universal tool to get business information.
 Works for all domains.
+
+Layer: universal
+Enabled for: All businesses
 """
 
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
 
 from mcp_server.tools.base import BaseTool, register_tool
+from mcp_server.tools.registry import register_tool_metadata, ToolLayer
 from mcp_server.registry.business_registry import BusinessRegistry
 from mcp_server.adapters.data_adapter import DataAdapter
 
@@ -81,3 +85,14 @@ class BusinessInfoTool(BaseTool):
             amenities=business_data.get("amenities", []) if business_data else [],
             payment_methods=business_data.get("payment_methods", []) if business_data else [],
         )
+
+
+# Register metadata
+register_tool_metadata(
+    name="get_business_info",
+    description="Get business information including location, hours, contact, and amenities",
+    layer=ToolLayer.UNIVERSAL,
+    layer_path="universal",
+    module_path="mcp_server.tools.universal.business_info",
+    tags=["business", "info", "location", "hours", "contact"]
+)

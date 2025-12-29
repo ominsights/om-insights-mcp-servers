@@ -141,7 +141,13 @@ class BusinessConfig:
     # Data source configurations per data type
     data_sources: Dict[str, Dict] = field(default_factory=dict)
     
-    # Which tools are enabled for this business
+    # Tool enablement (NEW: layered approach)
+    # enabled_tools is now COMPUTED from layers, not stored
+    # These are business-specific OVERRIDES only:
+    custom_tools: List[str] = field(default_factory=list)    # Business-specific additions
+    disabled_tools: List[str] = field(default_factory=list)  # Business-specific exclusions
+    
+    # Legacy: kept for backward compatibility, but prefer custom_tools/disabled_tools
     enabled_tools: List[str] = field(default_factory=list)
     
     # Domain-specific configuration overrides
@@ -171,7 +177,9 @@ class BusinessConfig:
             "domain": self.domain,
             "subdomain": self.subdomain,
             "data_sources": self.data_sources,
-            "enabled_tools": self.enabled_tools,
+            "custom_tools": self.custom_tools,
+            "disabled_tools": self.disabled_tools,
+            "enabled_tools": self.enabled_tools,  # Legacy
             "config": self.config,
             "data_structures": self.data_structures,
             "field_mappings": self.field_mappings,
@@ -192,7 +200,9 @@ class BusinessConfig:
             domain=data.get("domain", ""),
             subdomain=data.get("subdomain", ""),
             data_sources=data.get("data_sources", {}),
-            enabled_tools=data.get("enabled_tools", []),
+            custom_tools=data.get("custom_tools", []),
+            disabled_tools=data.get("disabled_tools", []),
+            enabled_tools=data.get("enabled_tools", []),  # Legacy
             config=data.get("config", {}),
             data_structures=data.get("data_structures", {}),
             field_mappings=data.get("field_mappings", {}),

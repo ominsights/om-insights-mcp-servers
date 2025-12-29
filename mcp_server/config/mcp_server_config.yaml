@@ -1,0 +1,35 @@
+
+llm:
+  # Model name (required)
+  model: "gpt-4o-mini"
+  # Temperature for LLM generation (default: 0.0, range: 0-2)
+  temperature: 0
+  # OpenAI API key (required)
+  api_key: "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"
+
+# Redis Configuration (for session memory, metrics, and caching)
+redis:
+  # Local/Development Redis
+  host: localhost
+  port: 6379
+  use_tls: false
+  # Connection settings
+  socket_connect_timeout: 5
+  socket_timeout: 5
+  decode_responses: true
+  
+# AWS ElastiCache/Valkey Configuration (for production)
+elasticache:
+  # Set endpoint to enable ElastiCache (overrides redis config)
+  endpoint: ""  # e.g., "ominisghtscache-zilfkn.serverless.use1.cache.amazonaws.com"
+  port: 6379
+  use_tls: true
+
+# MongoDB Configuration (required)
+mongo:
+  # MongoDB connection URI (required)
+  uri: "mongodb+srv://ominsights1:xIbYfjmt4lvQebmP@ominsightscluster1.x9cy7ib.mongodb.net/"
+  # Database name (required)
+  db_name: "summarization"
+  # Collection name for long-term summaries (required)
+  collection_name: "longterm_summaries"

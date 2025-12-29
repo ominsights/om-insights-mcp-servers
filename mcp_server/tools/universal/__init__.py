@@ -2,17 +2,17 @@
 Universal Tools
 ===============
 
-Tools that work across ALL business domains.
+Layer 1: Tools that work for ALL businesses regardless of domain.
+
+Tools:
+- get_business_info: Location, hours, contact, amenities
+- search_faqs: Frequently asked questions
+- get_policies: Refund, cancellation, delivery policies
+- get_promotions: Current offers and discounts
 """
 
-from mcp_server.tools.universal.business_info import BusinessInfoTool
-from mcp_server.tools.universal.faqs import FAQSearchTool
-from mcp_server.tools.universal.policies import PoliciesTools
-from mcp_server.tools.universal.promotions import PromotionsTool
-
-__all__ = [
-    "BusinessInfoTool",
-    "FAQSearchTool", 
-    "PoliciesTools",
-    "PromotionsTool",
-]
+# Import modules to trigger @register_tool decorators
+from mcp_server.tools.universal import business_info  # noqa: F401
+from mcp_server.tools.universal import faqs  # noqa: F401
+from mcp_server.tools.universal import policies  # noqa: F401
+from mcp_server.tools.universal import promotions  # noqa: F401

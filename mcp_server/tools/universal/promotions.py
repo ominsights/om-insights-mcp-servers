@@ -4,12 +4,16 @@ Promotions Tool
 
 Universal tool to get business promotions.
 Works for all domains.
+
+Layer: universal
+Enabled for: All businesses
 """
 
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
 from mcp_server.tools.base import BaseTool, register_tool
+from mcp_server.tools.registry import register_tool_metadata, ToolLayer
 from mcp_server.registry.business_registry import BusinessRegistry
 from mcp_server.adapters.data_adapter import DataAdapter
 
@@ -79,3 +83,14 @@ class PromotionsTool(BaseTool):
         ]
         
         return PromotionsOutput(promotions=promo_items, total_count=len(promo_items))
+
+
+# Register metadata
+register_tool_metadata(
+    name="get_promotions",
+    description="Get current promotions and offers for any business",
+    layer=ToolLayer.UNIVERSAL,
+    layer_path="universal",
+    module_path="mcp_server.tools.universal.promotions",
+    tags=["promotions", "offers", "discounts", "deals"]
+)

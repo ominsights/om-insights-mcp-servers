@@ -3,12 +3,16 @@ Menu Search Tool
 ================
 
 Food & Beverage domain tool for searching menu items.
+
+Layer: domain (food_beverage)
+Enabled for: All food_beverage businesses
 """
 
 from typing import List, Optional
 from pydantic import BaseModel, Field
 
 from mcp_server.tools.base import BaseTool, register_tool
+from mcp_server.tools.registry import register_tool_metadata, ToolLayer
 from mcp_server.registry.business_registry import BusinessRegistry
 from mcp_server.adapters.data_adapter import DataAdapter
 
@@ -52,18 +56,18 @@ class MenuSearchOutput(BaseModel):
 @register_tool
 class MenuSearchTool(BaseTool):
     """Search menu items for food & beverage businesses"""
-    
+
     name = "search_menu"
-    description = "Search menu items for any food & beverage business. Works for restaurants, cafes, bars, food trucks, cloud kitchens."
-    
+    description = "Search menu items for any food & beverage business. Filter by category, price, dietary needs."
+
     @property
     def input_model(self):
         return MenuSearchInput
-    
+
     @property
     def output_model(self):
         return MenuSearchOutput
-    
+
     async def execute(
         self,
         business_id: str,
@@ -77,23 +81,23 @@ class MenuSearchTool(BaseTool):
         business = BusinessRegistry.get_business(business_id)
         if not business:
             return MenuSearchOutput(items=[], total_count=0, business_name="Unknown")
-        
+
         if business.domain != "food_beverage":
             return MenuSearchOutput(items=[], total_count=0, business_name=business.business_name)
-        
+
         # Fetch menu data
         menu_items = await DataAdapter.get_menu(business_id)
-        
+
         if not menu_items:
             return MenuSearchOutput(items=[], total_count=0, business_name=business.business_name)
-        
+
         # Apply filters
         filtered = []
         for item in menu_items:
             # Category filter
             if category and item.get("category", "").lower() != category.lower():
                 continue
-            
+
             # Dietary filter
             if dietary:
                 dietary_info = item.get("dietary_info", [])
@@ -101,20 +105,20 @@ class MenuSearchTool(BaseTool):
                     dietary_info = [dietary_info]
                 if dietary.lower() not in [d.lower() for d in dietary_info]:
                     continue
-            
+
             # Price filters
             price = item.get("price", 0)
             if min_price is not None and price < min_price:
                 continue
             if max_price is not None and price > max_price:
                 continue
-            
+
             # Text search
             if query:
                 search_text = f"{item.get('name', '')} {item.get('description', '')}".lower()
                 if query.lower() not in search_text:
                     continue
-            
+
             filtered.append(MenuItem(
                 name=item.get("name", ""),
                 category=item.get("category", ""),
@@ -124,9 +128,21 @@ class MenuSearchTool(BaseTool):
                 available=item.get("available", True),
                 image_url=item.get("image_url"),
             ))
-        
+
         return MenuSearchOutput(
             items=filtered,
             total_count=len(filtered),
             business_name=business.business_name,
         )
+
+
+# Register metadata
+register_tool_metadata(
+    name="search_menu",
+    description="Search menu items for any food & beverage business",
+    layer=ToolLayer.DOMAIN,
+    layer_path="food_beverage",
+    module_path="mcp_server.tools.domains.food_beverage.menu",
+    domain="food_beverage",
+    tags=["menu", "food", "search", "filter"]
+)

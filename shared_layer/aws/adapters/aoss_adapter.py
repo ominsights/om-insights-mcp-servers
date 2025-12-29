@@ -6,11 +6,11 @@ import boto3
 import requests
 from datetime import datetime
 from shared_layer.repository.aoss_repository import AOSSRepository
-from shared_layer.logging.logger import Logger
+from shared_layer.logging import StructuredLogger
 from requests_aws4auth import AWS4Auth
-from shared_layer.search.index_manager import IndexTemplateManager
+from file_processor.search.index_manager import IndexTemplateManager
 
-logger = Logger()
+logger = StructuredLogger.get_logger("aoss-adapter")
 
 REGION = os.environ.get("AWS_REGION", "us-east-1")
 SERVICE = "es" # For Amazon OpenSearch-managed domains, keep this as "es".
@@ -85,76 +85,6 @@ class AOSSAdapter(AOSSRepository):
         except requests.exceptions.RequestException as e:
             logger.error(f"❌ Bulk request failed: {e}")
             raise
-
-    def knn_query(self, vector: list, business_id: str, doc_type: str = None, top_k: int = 5) -> list:
-        """
-        Run a KNN vector + metadata-filtered query against AOSS.
-        """
-        filters = [{"term": {"business_id": business_id}}]
-        if doc_type:
-            filters.append({"term": {"data_type": doc_type}})
-
-        query_body = {
-            "size": top_k,
-            "query": {
-                "bool": {
-                    "filter": filters,
-                    "must": {
-                        "knn": {
-                            "embedding": {
-                                "vector": vector,
-                                "k": top_k
-                            }
-                        }
-                    }
-                }
-            },
-            "_source": [
-                "sentences",
-                "business_id",
-                "subscription_type",
-                "data_type",
-                "indexed_metadata"
-            ]
-        }
-
-        url = f"{self.endpoint}/{self.index_name}/_search"
-        logger.info(f"🔍 Querying AOSS: business_id={business_id}, doc_type={doc_type}, top_k={top_k}")
-        formatData = json.dumps(query_body)
-        logger.info("🧾 Final AOSS query payload:\n" + formatData)
-
-        try:
-            response = requests.post(
-                url,
-                headers=HEADERS,
-                auth=awsauth,
-                data=formatData,
-                verify=False
-            )
-            response.raise_for_status()
-            hits = response.json().get("hits", {}).get("hits", [])
-
-            results = []
-            for hit in hits:
-                source = hit.get("_source", {})
-                text = " ".join(source.get("sentences", []))  # flatten sentences
-                results.append({
-                    "text": text,
-                    "score": hit.get("_score", 0),
-                    "metadata": {
-                        "business_id": source.get("business_id", ""),
-                        "subscription_type": source.get("subscription_type", ""),
-                        "data_type": source.get("data_type", "")
-                        # "keywords": source.get("indexed_metadata", {}).get("keywords", [])
-                    }
-                })
-
-            return results
-
-        except requests.exceptions.RequestException as e:
-            logger.error(f"❌ AOSS query failed: {e}")
-            raise
-
     @staticmethod
     def _load_index_template(self) -> dict:
         try:
