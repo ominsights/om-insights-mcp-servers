@@ -42,11 +42,9 @@ async def server_lifespan(server: FastMCP):
 
     # Initialize tool registry with MongoDB provider
     # This uses the tool_layers collection we set up
-    await ToolRegistry.initialize(
-        mongodb_db=db,  # Use MongoDB for tool layers
+    await ToolRegistry.initialize(mongodb_db=db,  # Use MongoDB for tool layers
         redis_client=None,  # Add Redis client here for caching in production
-        logger=None
-    )
+        logger=None)
     print(f"✅ Tool registry initialized (provider: {ToolRegistry.get_provider_type()})")
 
     try:

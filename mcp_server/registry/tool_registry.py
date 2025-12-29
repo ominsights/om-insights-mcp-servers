@@ -30,12 +30,8 @@ Usage:
 import os
 from typing import List, Optional, Dict
 
-from mcp_server.registry.feature import (
-    LayeredFeatureRegistry,
-    SSMLayerProvider,
-    MongoDBLayerProvider,
-    FileLayerProvider
-)
+from mcp_server.registry.feature import (LayeredFeatureRegistry, SSMLayerProvider, MongoDBLayerProvider,
+                                         FileLayerProvider)
 
 
 class ToolRegistry:
@@ -67,14 +63,8 @@ class ToolRegistry:
     _provider_type: str = "file"
 
     @classmethod
-    async def initialize(
-        cls,
-        ssm_client=None,
-        mongodb_db=None,
-        redis_client=None,
-        logger=None,
-        fallback_path: Optional[str] = None
-    ):
+    async def initialize(cls, ssm_client=None, mongodb_db=None, redis_client=None, logger=None,
+            fallback_path: Optional[str] = None):
         """
         Initialize the tool registry.
         
@@ -91,17 +81,12 @@ class ToolRegistry:
             fallback_path: Path to fallback JSON config
         """
         cls._logger = logger
-        
+
         # Create cache if Redis provided
         cache = None
         if redis_client:
             from shared_layer.cache.redis_cache import RedisCache
-            cache = RedisCache(
-                redis_client,
-                prefix="context-engine:tools",
-                default_ttl=300,
-                logger=logger
-            )
+            cache = RedisCache(redis_client, prefix="context-engine:tools", default_ttl=300, logger=logger)
 
         # Create file fallback provider (always available)
         config_path = fallback_path or cls.FALLBACK_CONFIG
@@ -109,7 +94,7 @@ class ToolRegistry:
 
         # Determine primary provider
         primary_provider = None
-        
+
         # Option 1: SSM (AWS production)
         if ssm_client is not None:
             from shared_layer.aws.adapters.ssm_adapter import SSMAdapter
@@ -117,13 +102,13 @@ class ToolRegistry:
             primary_provider = SSMLayerProvider(ssm_adapter, cache, logger=logger)
             cls._provider_type = "ssm"
             cls._log("info", "ToolRegistry using SSM provider")
-        
+
         # Option 2: MongoDB (non-AWS production)
         elif mongodb_db is not None:
             primary_provider = MongoDBLayerProvider(mongodb_db, cache, logger=logger)
             cls._provider_type = "mongodb"
             cls._log("info", "ToolRegistry using MongoDB provider")
-        
+
         # Option 3: File fallback (development)
         else:
             cls._provider_type = "file"
@@ -131,16 +116,10 @@ class ToolRegistry:
 
         # Create registry
         if primary_provider:
-            cls._registry = LayeredFeatureRegistry(
-                provider=primary_provider,
-                fallback_provider=file_provider,
-                logger=logger
-            )
+            cls._registry = LayeredFeatureRegistry(provider=primary_provider, fallback_provider=file_provider,
+                logger=logger)
         else:
-            cls._registry = LayeredFeatureRegistry(
-                provider=file_provider,
-                logger=logger
-            )
+            cls._registry = LayeredFeatureRegistry(provider=file_provider, logger=logger)
 
         cls._initialized = True
         cls._log("info", f"ToolRegistry initialized with {cls._provider_type} provider")
@@ -163,14 +142,8 @@ class ToolRegistry:
         return cls._provider_type
 
     @classmethod
-    async def get_enabled_tools(
-        cls,
-        business_id: str,
-        domain: str,
-        subdomain: str,
-        custom_tools: Optional[List[str]] = None,
-        disabled_tools: Optional[List[str]] = None
-    ) -> List[str]:
+    async def get_enabled_tools(cls, business_id: str, domain: str, subdomain: str,
+            custom_tools: Optional[List[str]] = None, disabled_tools: Optional[List[str]] = None) -> List[str]:
         """
         Get enabled tools for a business.
         
@@ -190,11 +163,8 @@ class ToolRegistry:
         layers = cls._registry.build_layer_paths(cls.BASE_PATH, domain, subdomain)
 
         # Get enabled tools
-        tools = await cls._registry.get_enabled_features(
-            layers=layers,
-            additions=custom_tools or [],
-            exclusions=disabled_tools or []
-        )
+        tools = await cls._registry.get_enabled_features(layers=layers, additions=custom_tools or [],
+            exclusions=disabled_tools or [])
 
         cls._log("debug", f"Business {business_id}: {len(tools)} tools enabled")
         return tools
@@ -210,24 +180,13 @@ class ToolRegistry:
         Returns:
             List of enabled tool names
         """
-        return await cls.get_enabled_tools(
-            business_id=business_config.business_id,
-            domain=business_config.domain,
-            subdomain=business_config.subdomain,
-            custom_tools=getattr(business_config, 'custom_tools', []),
-            disabled_tools=getattr(business_config, 'disabled_tools', [])
-        )
+        return await cls.get_enabled_tools(business_id=business_config.business_id, domain=business_config.domain,
+            subdomain=business_config.subdomain, custom_tools=getattr(business_config, 'custom_tools', []),
+            disabled_tools=getattr(business_config, 'disabled_tools', []))
 
     @classmethod
-    async def is_tool_enabled(
-        cls,
-        business_id: str,
-        tool_name: str,
-        domain: str,
-        subdomain: str,
-        custom_tools: Optional[List[str]] = None,
-        disabled_tools: Optional[List[str]] = None
-    ) -> bool:
+    async def is_tool_enabled(cls, business_id: str, tool_name: str, domain: str, subdomain: str,
+            custom_tools: Optional[List[str]] = None, disabled_tools: Optional[List[str]] = None) -> bool:
         """
         Check if a specific tool is enabled for a business.
         
@@ -242,9 +201,7 @@ class ToolRegistry:
         Returns:
             True if tool is enabled
         """
-        enabled = await cls.get_enabled_tools(
-            business_id, domain, subdomain, custom_tools, disabled_tools
-        )
+        enabled = await cls.get_enabled_tools(business_id, domain, subdomain, custom_tools, disabled_tools)
         return tool_name in enabled
 
     @classmethod
