@@ -1,60 +1,71 @@
-# mcp_server/app.py
+"""
+Context Engine MCP Server
+=========================
 
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager
-from fastapi.responses import HTMLResponse
-from fastmcp import FastMCP
+Entry point for the MCP server.
+This file is intentionally thin - just setup and run.
 
+For ECS deployment:
+    python -m mcp_server.app --transport sse --port 8000
 
-from mcp_server.core.server_builder import build_mcp_server
-from tool_registry_ui import tool_registry_html
+Environment variables:
+    MCP_TRANSPORT: sse, stdio, or streamable-http (default: sse)
+    MCP_PORT: Port number (default: 8000)
+"""
 
-#TODO :
-# Define lifespan context manager (replaces on_event)
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup logic
-    print("🚀 MCP Server Started. All tools registered successfully.")
-    yield
-    # Shutdown logic (if needed)
+import argparse
+import os
 
-# Initialize FastAPI app with lifespan
-app = FastAPI(
-    title="OmniInsights MCP Server",
-    description="MCP Tool Server for Sales Intelligence, exposed via FastApiMCP",
-    version="1.0.0",
-    lifespan=lifespan
-)
+from mcp_server.server.mcp_server import create_mcp_server
+from mcp_server.tools import get_all_tools
+
+# Import tools module to trigger registration
+import mcp_server.tools  # noqa: F401
+
+# Import MCP wrappers
+from mcp_server.tools.mcp_wrappers import register_all_mcp_tools
 
 
-#TODO : Check security config and authentication
-#TODO : Create Docker Image
+def main():
+    """
+    Main entry point.
+    
+    1. Parse arguments
+    2. Create MCP server
+    3. Register tools
+    4. Run server
+    """
+    parser = argparse.ArgumentParser(description="Context Engine MCP Server")
+    parser.add_argument("--transport", choices=["stdio", "sse", "streamable-http"],
+        default=os.getenv("MCP_TRANSPORT", "sse"), help="Transport type (default: sse)")
+    parser.add_argument("--port", type=int, default=int(os.getenv("MCP_PORT", "8000")),
+        help="Port number (default: 8000)")
 
-# Enable CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # Replace with specific domain in production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+    args = parser.parse_args()
 
-# Register tools and routers via builder (only once!)
-build_mcp_server(app)
-mcp = FastMCP.from_fastapi(app=app)
-@app.get("/tool_registry", response_class=HTMLResponse, tags=["internal"])
-def tool_registry(request: Request):
-    return tool_registry_html(request)
+    # Create server
+    mcp = create_mcp_server()
+
+    # Register all MCP tools
+    tool_count = register_all_mcp_tools(mcp)
+
+    # Print startup info
+    tools = get_all_tools()
+    print(f"✅ Registered {tool_count} MCP tools (from {len(tools)} implementations)")
+
+    print(f"\n{'=' * 60}")
+    print(f"  Context Engine MCP Server v3.2.0")
+    print(f"  Transport: {args.transport}")
+    print(f"  Port: {args.port}")
+    if args.transport == "sse":
+        print(f"  MCP URL: http://0.0.0.0:{args.port}/sse")
+    elif args.transport == "streamable-http":
+        print(f"  MCP URL: http://0.0.0.0:{args.port}/mcp")
+    print(f"{'=' * 60}\n")
+
+    # Run server
+    mcp.run(transport=args.transport)
 
 
-
-# Local Dev Runner
 if __name__ == "__main__":
-    import os
-    import uvicorn
-
-    print("🚀 Starting local dev server (single run mode)")
-    #uvicorn.run("mcp_server.app:app", host="0.0.0.0", port=8002, reload=True)
-    #mcp.run()
-    mcp.run(transport="http", host="0.0.0.0", port=8002)
+    main()
