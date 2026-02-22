@@ -36,7 +36,7 @@ class BaseNativeHandler(ABC):
 	"""
 	
 	def __init__(self, db: Optional[Any] = None, vector_store: Optional[Any] = None, cache: Optional[Any] = None,
-			**kwargs):
+				 **kwargs):
 		"""
 		Initialize handler with dependencies.
 		

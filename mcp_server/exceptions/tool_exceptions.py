@@ -32,7 +32,7 @@ class ToolExecutionError(OmInsightsException):
 	"""
 	
 	def __init__(self, message: str, *, tool_slug: Optional[str] = None, error_code: str = "TOOL_EXECUTION_ERROR",
-			details: Optional[Dict[str, Any]] = None, cause: Optional[Exception] = None):
+				 details: Optional[Dict[str, Any]] = None, cause: Optional[Exception] = None):
 		self.tool_slug=tool_slug
 		self.error_code=error_code
 		
@@ -43,14 +43,14 @@ class ToolExecutionError(OmInsightsException):
 		full_details["error_code"]=error_code
 		
 		super().__init__(message=message, details=full_details, stage="tool_execution", component="ToolExecutor",
-			cause=cause)
+						 cause=cause)
 
 
 class TemplateExecutionError(ToolExecutionError):
 	"""Error during TEMPLATE tool execution."""
 	
 	def __init__(self, message: str, *, tool_slug: Optional[str] = None, error_code: str = "TEMPLATE_EXECUTION_ERROR",
-			details: Optional[Dict[str, Any]] = None, cause: Optional[Exception] = None):
+				 details: Optional[Dict[str, Any]] = None, cause: Optional[Exception] = None):
 		super().__init__(message=message, tool_slug=tool_slug, error_code=error_code, details=details, cause=cause)
 		self.component="TemplateExecutor"
 
@@ -59,8 +59,8 @@ class NativeExecutionError(ToolExecutionError):
 	"""Error during NATIVE tool execution."""
 	
 	def __init__(self, message: str, *, tool_slug: Optional[str] = None, handler: Optional[str] = None,
-			error_code: str = "NATIVE_EXECUTION_ERROR", details: Optional[Dict[str, Any]] = None,
-			cause: Optional[Exception] = None):
+				 error_code: str = "NATIVE_EXECUTION_ERROR", details: Optional[Dict[str, Any]] = None,
+				 cause: Optional[Exception] = None):
 		full_details=details or {}
 		if handler:
 			full_details["handler"]=handler
@@ -74,8 +74,8 @@ class ResolverError(ToolExecutionError):
 	"""Error during input resolution."""
 	
 	def __init__(self, message: str, *, resolver_type: str, input_field: str, tool_slug: Optional[str] = None,
-			error_code: str = "RESOLVER_ERROR", details: Optional[Dict[str, Any]] = None,
-			cause: Optional[Exception] = None):
+				 error_code: str = "RESOLVER_ERROR", details: Optional[Dict[str, Any]] = None,
+				 cause: Optional[Exception] = None):
 		self.resolver_type=resolver_type
 		self.input_field=input_field
 		
@@ -84,7 +84,7 @@ class ResolverError(ToolExecutionError):
 		full_details["input_field"]=input_field
 		
 		super().__init__(message=message, tool_slug=tool_slug, error_code=f"RESOLVER_{resolver_type.upper()}_ERROR",
-			details=full_details, cause=cause)
+						 details=full_details, cause=cause)
 		self.component=f"{resolver_type.title()}Resolver"
 
 
@@ -92,8 +92,8 @@ class LLMInvocationError(ToolExecutionError):
 	"""Error during LLM invocation."""
 	
 	def __init__(self, message: str, *, model: Optional[str] = None, tool_slug: Optional[str] = None,
-			error_code: str = "LLM_INVOCATION_ERROR", details: Optional[Dict[str, Any]] = None,
-			cause: Optional[Exception] = None):
+				 error_code: str = "LLM_INVOCATION_ERROR", details: Optional[Dict[str, Any]] = None,
+				 cause: Optional[Exception] = None):
 		self.model=model
 		
 		full_details=details or {}
@@ -108,7 +108,7 @@ class InputValidationError(ToolExecutionError):
 	"""Error during input validation."""
 	
 	def __init__(self, message: str, *, tool_slug: Optional[str] = None, field: Optional[str] = None,
-			expected_type: Optional[str] = None, details: Optional[Dict[str, Any]] = None):
+				 expected_type: Optional[str] = None, details: Optional[Dict[str, Any]] = None):
 		self.field=field
 		self.expected_type=expected_type
 		
@@ -119,7 +119,7 @@ class InputValidationError(ToolExecutionError):
 			full_details["expected_type"]=expected_type
 		
 		super().__init__(message=message, tool_slug=tool_slug, error_code="INPUT_VALIDATION_ERROR",
-			details=full_details)
+						 details=full_details)
 		self.component="InputValidator"
 
 
@@ -128,7 +128,7 @@ class ToolNotFoundError(ToolExecutionError):
 	
 	def __init__(self, tool_slug: str, details: Optional[Dict[str, Any]] = None):
 		super().__init__(message=f"Tool not found: {tool_slug}", tool_slug=tool_slug, error_code="TOOL_NOT_FOUND",
-			details=details)
+						 details=details)
 		self.component="ToolRegistry"
 
 
@@ -136,8 +136,8 @@ class ToolAccessDeniedError(ToolExecutionError):
 	"""Access denied to tool (tier or vertical mismatch)."""
 	
 	def __init__(self, message: str, *, tool_slug: str, required_tier: Optional[str] = None,
-			required_vertical: Optional[str] = None, business_tier: Optional[str] = None,
-			business_vertical: Optional[str] = None, details: Optional[Dict[str, Any]] = None):
+				 required_vertical: Optional[str] = None, business_tier: Optional[str] = None,
+				 business_vertical: Optional[str] = None, details: Optional[Dict[str, Any]] = None):
 		full_details=details or {}
 		if required_tier:
 			full_details["required_tier"]=required_tier
@@ -157,5 +157,5 @@ class ToolDisabledError(ToolExecutionError):
 	
 	def __init__(self, tool_slug: str, details: Optional[Dict[str, Any]] = None):
 		super().__init__(message=f"Tool is disabled: {tool_slug}", tool_slug=tool_slug, error_code="TOOL_DISABLED",
-			details=details)
+						 details=details)
 		self.component="ToolRegistry"

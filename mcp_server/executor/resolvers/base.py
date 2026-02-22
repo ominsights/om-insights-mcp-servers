@@ -74,7 +74,7 @@ class BaseResolver(ABC):
 			result[self.output_field]=resolved_value
 			
 			logger.debug("Resolver completed", resolver_type=self.resolver_type, input_field=self.input_field,
-				output_field=self.output_field, business_id=context.get("business_id"))
+						 output_field=self.output_field, business_id=context.get("business_id"))
 			
 			return result
 		
@@ -83,9 +83,9 @@ class BaseResolver(ABC):
 			raise
 		except Exception as e:
 			logger.error("Resolver failed", resolver_type=self.resolver_type, input_field=self.input_field,
-				error=str(e))
+						 error=str(e))
 			raise ResolverError(message=f"Failed to resolve {self.input_field}: {e}", resolver_type=self.resolver_type,
-				input_field=self.input_field, cause=e)
+								input_field=self.input_field, cause=e)
 	
 	@abstractmethod
 	async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> Any:

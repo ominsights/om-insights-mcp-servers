@@ -79,4 +79,4 @@ class DocumentSearchHandler(BaseNativeHandler):
 	def _mock_search_results(self, query: str, top_k: int) -> List[Dict[str, Any]]:
 		"""Return mock results for testing."""
 		return [{"document_id": f"doc_{i}", "chunk_text": f"Mock result {i} for query: {query[:50]}...",
-			"score": 0.95 - (i * 0.1), "metadata": {"chunk_index": i}} for i in range(min(top_k, 3))]
+				 "score": 0.95 - (i * 0.1), "metadata": {"chunk_index": i}} for i in range(min(top_k, 3))]

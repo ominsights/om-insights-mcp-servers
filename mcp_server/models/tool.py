@@ -47,7 +47,7 @@ class CompositeStep(BaseModel):
 	"""A step in a composite tool."""
 	tool: str=Field(..., description="Tool slug to execute")
 	input_map: Dict[str, str]=Field(...,
-		description="Map input fields: {'query': '$.query', 'doc_id': '$.steps[0].results[0].id'}")
+									description="Map input fields: {'query': '$.query', 'doc_id': '$.steps[0].results[0].id'}")
 	condition: Optional[str]=Field(None, description="Optional condition to execute this step")
 
 
@@ -169,5 +169,5 @@ class Tool(BaseModel):
 	def to_ui_dict(self) -> Dict[str, Any]:
 		"""Get minimal dict for UI display."""
 		return {"tool_id": self.tool_id, "name": self.name, "slug": self.slug,
-			"short_description": self.short_description, "category": self.category, "tier": self.tier,
-			"icon": self.icon, "is_featured": self.is_featured, "vertical": self.vertical, "tags": self.tags}
+				"short_description": self.short_description, "category": self.category, "tier": self.tier,
+				"icon": self.icon, "is_featured": self.is_featured, "vertical": self.vertical, "tags": self.tags}

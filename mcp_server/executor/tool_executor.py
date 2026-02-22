@@ -55,9 +55,9 @@ class ToolExecutor:
 	"""
 	
 	def __init__(self, db: AsyncIOMotorDatabase, native_executor: Optional[ToolExecutorProtocol] = None,
-			template_executor: Optional[ToolExecutorProtocol] = None,
-			composite_executor: Optional[ToolExecutorProtocol] = None,
-			external_executor: Optional[ToolExecutorProtocol] = None):
+				 template_executor: Optional[ToolExecutorProtocol] = None,
+				 composite_executor: Optional[ToolExecutorProtocol] = None,
+				 external_executor: Optional[ToolExecutorProtocol] = None):
 		self._db=db
 		self._executors: Dict[ToolImplementationType, ToolExecutorProtocol]={}
 		
@@ -77,9 +77,9 @@ class ToolExecutor:
 	
 	@log_operation(component="ToolExecutor")
 	async def execute(self, tool_slug: str, business_id: Optional[str], input_data: Dict[str, Any],
-			user_id: Optional[str] = None, query_id: Optional[str] = None, session_id: Optional[str] = None, **kwargs
-			# Accept extra kwargs for flexibility
-	) -> ExecutionResult:
+					  user_id: Optional[str] = None, query_id: Optional[str] = None, session_id: Optional[str] = None,
+					  **kwargs# Accept extra kwargs for flexibility
+					  ) -> ExecutionResult:
 		"""
 		Execute a tool.
 		
@@ -110,11 +110,11 @@ class ToolExecutor:
 				raise ToolDisabledError(tool_slug=tool_slug)
 			
 			logger.debug("Executing tool", tool_slug=tool_slug, impl_type=tool.implementation_type.value,
-				business_id=business_id)
+						 business_id=business_id)
 			
 			# 3. Route to correct executor
 			result=await self._route_execution(tool=tool, business_id=business_id, user_id=user_id,
-				input_data=input_data)
+											   input_data=input_data)
 			
 			# 4. Calculate latency
 			latency_ms=int((time.time() - start_time) * 1000)
@@ -122,32 +122,32 @@ class ToolExecutor:
 			
 			# 5. Log execution
 			await self._log_execution(execution_id=execution_id, tool=tool, business_id=business_id, user_id=user_id,
-				input_data=input_data, result=result, query_id=query_id, session_id=session_id)
+									  input_data=input_data, result=result, query_id=query_id, session_id=session_id)
 			
 			# 6. Update analytics
 			await registry.update_tool_analytics(tool_id=tool.tool_id, success=result.success, latency_ms=latency_ms,
-				business_id=business_id)
+												 business_id=business_id)
 			
 			logger.info("Tool execution complete", tool_slug=tool_slug, business_id=business_id, success=result.success,
-				latency_ms=latency_ms)
+						latency_ms=latency_ms)
 			
 			return result
 		
 		except (ToolNotFoundError, ToolDisabledError, ToolExecutionError) as e:
 			latency_ms=int((time.time() - start_time) * 1000)
 			logger.warning("Tool execution failed", tool_slug=tool_slug, business_id=business_id, error=str(e),
-				latency_ms=latency_ms)
+						   latency_ms=latency_ms)
 			return ExecutionResult.error_result(error=str(e), error_code=getattr(e, 'error_code', 'EXECUTION_ERROR'),
-				latency_ms=latency_ms)
+												latency_ms=latency_ms)
 		
 		except Exception as e:
 			latency_ms=int((time.time() - start_time) * 1000)
 			logger.error("Tool execution failed unexpectedly", tool_slug=tool_slug, business_id=business_id,
-				error=str(e), latency_ms=latency_ms)
+						 error=str(e), latency_ms=latency_ms)
 			return ExecutionResult.error_result(error=str(e), error_code="UNEXPECTED_ERROR", latency_ms=latency_ms)
 	
 	async def _route_execution(self, tool: Tool, business_id: Optional[str], user_id: Optional[str],
-			input_data: Dict[str, Any]) -> ExecutionResult:
+							   input_data: Dict[str, Any]) -> ExecutionResult:
 		"""Route execution to the correct executor based on implementation type."""
 		impl_type=tool.implementation_type
 		
@@ -155,7 +155,7 @@ class ToolExecutor:
 		executor=self._executors.get(impl_type)
 		if not executor:
 			return ExecutionResult.error_result(error=f"{impl_type.value} executor not configured",
-				error_code="EXECUTOR_NOT_CONFIGURED")
+												error_code="EXECUTOR_NOT_CONFIGURED")
 		
 		# Build context for executors
 		context={"business_id": business_id, "user_id": user_id}
@@ -164,17 +164,18 @@ class ToolExecutor:
 		return await executor.execute(tool, context, input_data)
 	
 	async def _log_execution(self, execution_id: str, tool: Tool, business_id: Optional[str], user_id: Optional[str],
-			input_data: Dict[str, Any], result: ExecutionResult, query_id: Optional[str] = None,
-			session_id: Optional[str] = None):
+							 input_data: Dict[str, Any], result: ExecutionResult, query_id: Optional[str] = None,
+							 session_id: Optional[str] = None):
 		"""Log tool execution to MongoDB."""
 		try:
 			execution=ToolExecution(execution_id=execution_id, tool_id=tool.tool_id, tool_slug=tool.slug,
-				business_id=business_id, user_id=user_id, query_id=query_id, session_id=session_id, input=input_data,
-				output_summary=self._summarize_output(result.data) if result.success else None,
-				output_size_bytes=len(str(result.data)) if result.data else 0, success=result.success,
-				error_message=result.error if not result.success else None, latency_ms=result.latency_ms,
-				tokens_used=result.tokens_used, implementation_type=tool.implementation_type.value,
-				executed_at=datetime.utcnow())
+									business_id=business_id, user_id=user_id, query_id=query_id, session_id=session_id,
+									input=input_data,
+									output_summary=self._summarize_output(result.data) if result.success else None,
+									output_size_bytes=len(str(result.data)) if result.data else 0,
+									success=result.success, error_message=result.error if not result.success else None,
+									latency_ms=result.latency_ms, tokens_used=result.tokens_used,
+									implementation_type=tool.implementation_type.value, executed_at=datetime.utcnow())
 			
 			await self._db["tool_executions"].insert_one(execution.to_mongo_dict())
 		
@@ -203,13 +204,13 @@ _executor_instance: Optional[ToolExecutor]=None
 
 
 def init_tool_executor(db: AsyncIOMotorDatabase, native_executor: Optional[ToolExecutorProtocol] = None,
-		template_executor: Optional[ToolExecutorProtocol] = None,
-		composite_executor: Optional[ToolExecutorProtocol] = None,
-		external_executor: Optional[ToolExecutorProtocol] = None) -> ToolExecutor:
+					   template_executor: Optional[ToolExecutorProtocol] = None,
+					   composite_executor: Optional[ToolExecutorProtocol] = None,
+					   external_executor: Optional[ToolExecutorProtocol] = None) -> ToolExecutor:
 	"""Initialize the global tool executor."""
 	global _executor_instance
 	_executor_instance=ToolExecutor(db=db, native_executor=native_executor, template_executor=template_executor,
-		composite_executor=composite_executor, external_executor=external_executor)
+									composite_executor=composite_executor, external_executor=external_executor)
 	return _executor_instance
 
 

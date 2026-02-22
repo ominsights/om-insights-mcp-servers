@@ -61,14 +61,15 @@ class ExecutionResult(BaseModel):
 	
 	@classmethod
 	def success_result(cls, data: Dict[str, Any], *, latency_ms: int = 0, tokens_used: int = 0,
-			model_used: Optional[str] = None, resolvers_applied: Optional[List[str]] = None) -> "ExecutionResult":
+					   model_used: Optional[str] = None,
+					   resolvers_applied: Optional[List[str]] = None) -> "ExecutionResult":
 		"""Factory for successful result."""
 		return cls(success=True, status=ExecutionStatus.SUCCESS, data=data, latency_ms=latency_ms,
-			tokens_used=tokens_used, model_used=model_used, resolvers_applied=resolvers_applied or [])
+				   tokens_used=tokens_used, model_used=model_used, resolvers_applied=resolvers_applied or [])
 	
 	@classmethod
 	def error_result(cls, error: str, *, error_code: Optional[str] = None,
-			status: ExecutionStatus = ExecutionStatus.FAILED, latency_ms: int = 0) -> "ExecutionResult":
+					 status: ExecutionStatus = ExecutionStatus.FAILED, latency_ms: int = 0) -> "ExecutionResult":
 		"""Factory for error result."""
 		return cls(success=False, status=status, error=error, error_code=error_code, latency_ms=latency_ms)
 	
@@ -76,7 +77,7 @@ class ExecutionResult(BaseModel):
 		"""Convert to dictionary for API response."""
 		if self.success:
 			return {"success": True, "data": self.data, "latency_ms": self.latency_ms,
-				"tokens_used": self.tokens_used, }
+					"tokens_used": self.tokens_used, }
 		return {"success": False, "error": self.error, "error_code": self.error_code, "latency_ms": self.latency_ms, }
 	
 	def to_legacy_dict(self) -> Dict[str, Any]:

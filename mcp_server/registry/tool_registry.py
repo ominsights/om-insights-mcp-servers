@@ -154,7 +154,7 @@ class ToolRegistry:
 		if self._redis:
 			try:
 				await self._redis.setex("tools:all", 900,  # 15 minutes
-					[t.to_mongo_dict() for t in tools])
+										[t.to_mongo_dict() for t in tools])
 			except Exception as e:
 				logger.warning(f"Failed to update Redis cache: {e}")
 		
@@ -194,7 +194,7 @@ class ToolRegistry:
 		return tool
 	
 	async def get_tools_for_business(self, business_id: str, domain: str = "all", tier: str = "free",
-			category: Optional[str] = None) -> List[Tool]:
+									 category: Optional[str] = None) -> List[Tool]:
 		"""
 		Get tools available for a business based on their domain and tier.
 		
@@ -218,8 +218,8 @@ class ToolRegistry:
 		
 		# Filter by tier
 		tier_hierarchy={"free": ["free"], "starter": ["free"],  # Starter plan = free tier tools
-			"pro": ["free", "pro"], "professional": ["free", "pro"],  # Professional plan = pro tier
-			"enterprise": ["free", "pro", "enterprise"]}
+						"pro": ["free", "pro"], "professional": ["free", "pro"],  # Professional plan = pro tier
+						"enterprise": ["free", "pro", "enterprise"]}
 		allowed_tiers=tier_hierarchy.get(tier.lower(), ["free"])
 		tier_tools=[t for t in domain_tools if t.tier in allowed_tiers]
 		
@@ -236,7 +236,7 @@ class ToolRegistry:
 		return tier_tools
 	
 	async def get_tools_for_user(self, user_id: str, vertical: str = "all", tier: str = "free",
-			category: Optional[str] = None) -> List[Tool]:
+								 category: Optional[str] = None) -> List[Tool]:
 		"""
 		Get tools available for a user.
 		
@@ -254,7 +254,7 @@ class ToolRegistry:
 		"""
 		logger.warning("get_tools_for_user is deprecated. Use get_tools_for_business instead.")
 		return await self.get_tools_for_business(business_id=user_id,  # Use user_id as business_id for compatibility
-			domain=vertical, tier=tier, category=category)
+												 domain=vertical, tier=tier, category=category)
 	
 	async def get_tools_by_category(self, domain: str = "all", tier: str = "free") -> Dict[str, List[Tool]]:
 		"""
@@ -288,7 +288,7 @@ class ToolRegistry:
 		return featured[:limit]
 	
 	async def update_tool_analytics(self, tool_id: str, success: bool, latency_ms: int,
-			business_id: Optional[str] = None):
+									business_id: Optional[str] = None):
 		"""
 		Update tool analytics after execution.
 		
@@ -300,9 +300,9 @@ class ToolRegistry:
 		"""
 		try:
 			# Atomic update
-			await self.collection.update_one({"_id": tool_id},
-				{"$inc": {"analytics.total_executions": 1, "analytics.executions_this_month": 1},
-					"$set": {"analytics.last_executed_at": datetime.utcnow()}})
+			await self.collection.update_one({"_id": tool_id}, {
+				"$inc": {"analytics.total_executions": 1, "analytics.executions_this_month": 1},
+				"$set": {"analytics.last_executed_at": datetime.utcnow()}})
 			
 			# Update success rate (simplified - in production use aggregation)
 			if not success:
@@ -330,12 +330,16 @@ class ToolRegistry:
 			logger.error(f"Failed to update tool analytics: {e}")
 	
 	def invalidate_cache(self):
-		"""Invalidate all caches."""
+		"""Invalidate in-memory cache. Redis invalidation happens in async context."""
+		self._cache.invalidate()
+	
+	async def invalidate_cache_async(self):
+		"""Invalidate all caches including Redis."""
 		self._cache.invalidate()
 		
 		if self._redis:
 			try:
-				asyncio.create_task(self._redis.delete("tools:all"))
+				await self._redis.delete("tools:all")
 			except Exception as e:
 				logger.warning(f"Failed to invalidate Redis cache: {e}")
 

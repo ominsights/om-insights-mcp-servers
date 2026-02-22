@@ -20,6 +20,7 @@ import aioboto3
 from botocore.exceptions import ClientError
 from tenacity import (retry, stop_after_attempt, wait_exponential, retry_if_exception_type, )
 
+from mcp_server.core.interfaces import LLMClientProtocol
 from mcp_server.exceptions import LLMInvocationError
 from shared_layer.logging import StructuredLogger
 
@@ -29,15 +30,7 @@ logger=StructuredLogger.get_logger("mcp-server.llm-client")
 RETRYABLE_ERRORS=["ThrottlingException", "ServiceUnavailableException", "ModelStreamErrorException", ]
 
 
-def is_retryable_error(exception: Exception) -> bool:
-	"""Check if exception is retryable."""
-	if isinstance(exception, ClientError):
-		error_code=exception.response.get("Error", {}).get("Code", "")
-		return error_code in RETRYABLE_ERRORS
-	return False
-
-
-class BedrockLLMClient:
+class BedrockLLMClient(LLMClientProtocol):
 	"""
 	Async AWS Bedrock LLM client.
 	
@@ -163,35 +156,3 @@ class BedrockLLMClient:
 			text=response_body.get("completion", response_body.get("text", ""))
 			tokens=response_body.get("usage", {}).get("total_tokens", 0)
 			return text, tokens
-
-
-class MockLLMClient:
-	"""
-	Mock LLM client for testing.
-	
-	Returns predictable responses without calling Bedrock.
-	"""
-	
-	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
-			temperature: float) -> tuple[str, int]:
-		"""Return mock response based on prompt content."""
-		prompt_lower=prompt.lower()
-		
-		if "summarize" in prompt_lower:
-			response=("This is a mock summary of the document. "
-					  "Key points include: 1) Main topic, 2) Important details, 3) Conclusions.")
-		elif "search" in prompt_lower or "find" in prompt_lower:
-			response="Found relevant information in the documents."
-		elif "analyze" in prompt_lower:
-			response=("Analysis complete. The document contains several key sections "
-					  "with important information relevant to your query.")
-		elif "draft" in prompt_lower or "write" in prompt_lower:
-			response=("Here is a draft based on your requirements:\n\n"
-					  "[Draft content would appear here based on the template and inputs]")
-		else:
-			response=f"Mock response for: {prompt[:100]}..."
-		
-		# Mock token count (roughly 1 token per 4 chars)
-		mock_tokens=(len(prompt) + len(response)) // 4
-		
-		return response, mock_tokens

@@ -34,7 +34,7 @@ class DocumentResolver(BaseResolver):
 	"""
 	
 	def __init__(self, db: AsyncIOMotorDatabase, max_chunks: int = 100, max_content_length: int = 100_000  # ~25k tokens
-	):
+				 ):
 		"""
 		Initialize document resolver.
 		
@@ -80,27 +80,29 @@ class DocumentResolver(BaseResolver):
 		# SECURITY: Enforce business_id for tenant isolation
 		if not business_id and not system_mode:
 			raise ResolverError(message="business_id required for document access", resolver_type=self.resolver_type,
-				input_field=self.input_field, error_code="MISSING_BUSINESS_ID", details={"document_id": document_id})
+								input_field=self.input_field, error_code="MISSING_BUSINESS_ID",
+								details={"document_id": document_id})
 		
 		# 1. Verify document exists and user has access
 		document=await self._get_document(document_id, business_id, system_mode)
 		if not document:
 			raise ResolverError(message=f"Document not found or access denied: {document_id}",
-				resolver_type=self.resolver_type, input_field=self.input_field, error_code="DOCUMENT_NOT_FOUND",
-				details={"document_id": document_id, "business_id": business_id})
+								resolver_type=self.resolver_type, input_field=self.input_field,
+								error_code="DOCUMENT_NOT_FOUND",
+								details={"document_id": document_id, "business_id": business_id})
 		
 		# 2. Fetch document chunks
 		chunks=await self._get_chunks(document_id)
 		if not chunks:
 			raise ResolverError(message=f"No content found for document: {document_id}",
-				resolver_type=self.resolver_type, input_field=self.input_field, error_code="NO_CONTENT",
-				details={"document_id": document_id})
+								resolver_type=self.resolver_type, input_field=self.input_field, error_code="NO_CONTENT",
+								details={"document_id": document_id})
 		
 		# 3. Concatenate chunks into full text
 		content=self._concatenate_chunks(chunks)
 		
 		logger.info("Resolved document", document_id=document_id, business_id=business_id, chunks_count=len(chunks),
-			content_length=len(content))
+					content_length=len(content))
 		
 		return content
 	

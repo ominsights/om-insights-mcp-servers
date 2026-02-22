@@ -6,15 +6,35 @@ Contains protocol definitions (interfaces) that define contracts
 for all major components. Following Context Engine's pattern.
 
 Components:
-- interfaces.py: Protocol definitions for executors, resolvers, validators
+- interfaces.py: Protocol definitions for executors, resolvers, LLM client
 """
 
-from mcp_server.core.interfaces import (# Executor protocols
-	ToolExecutorProtocol, TemplateExecutorProtocol, NativeExecutorProtocol, # Resolver protocols
-	InputResolverProtocol, # Validator protocols
-	InputValidatorProtocol, OutputParserProtocol, )
+from mcp_server.core.interfaces import (
+	# Executor protocols
+	ToolExecutorProtocol,
+	TemplateExecutorProtocol,
+	NativeExecutorProtocol,
+	# Resolver protocols
+	InputResolverProtocol,
+	ResolverRegistryProtocol,
+	# Handler protocols
+	NativeToolProtocol,
+	HandlerRegistryProtocol,
+	# LLM protocol
+	LLMClientProtocol,
+)
 
-__all__=[# Executors
-	"ToolExecutorProtocol", "TemplateExecutorProtocol", "NativeExecutorProtocol", # Resolvers
-	"InputResolverProtocol", # Validators
-	"InputValidatorProtocol", "OutputParserProtocol", ]
+__all__ = [
+	# Executors
+	"ToolExecutorProtocol",
+	"TemplateExecutorProtocol",
+	"NativeExecutorProtocol",
+	# Resolvers
+	"InputResolverProtocol",
+	"ResolverRegistryProtocol",
+	# Handlers
+	"NativeToolProtocol",
+	"HandlerRegistryProtocol",
+	# LLM
+	"LLMClientProtocol",
+]

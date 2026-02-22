@@ -80,7 +80,7 @@ class NativeExecutor:
 			impl=tool.implementation
 			
 			logger.debug("Starting native execution", tool_slug=tool.slug, business_id=business_id,
-				input_keys=list(input_data.keys()))
+						 input_keys=list(input_data.keys()))
 			
 			# 1. Validate inputs against JSON Schema
 			self._validate_input(tool, input_data)
@@ -89,21 +89,21 @@ class NativeExecutor:
 			handler_slug=impl.get("handler")
 			if not handler_slug:
 				raise NativeExecutionError(message="Native tool missing handler", tool_slug=tool.slug,
-					error_code="MISSING_HANDLER")
+										   error_code="MISSING_HANDLER")
 			
 			# 3. Get handler from registry
 			handler=self._handler_registry.get(handler_slug)
 			if not handler:
 				raise NativeExecutionError(message=f"Handler not found: {handler_slug}", tool_slug=tool.slug,
-					handler=handler_slug, error_code="HANDLER_NOT_FOUND")
+										   handler=handler_slug, error_code="HANDLER_NOT_FOUND")
 			
 			# 4. Resolve inputs (SHARED with TemplateExecutor!)
 			enriched_input, resolvers_applied=await self._resolve_inputs(input_data=input_data, context=context,
-				tool_slug=tool.slug)
+																		 tool_slug=tool.slug)
 			
 			if resolvers_applied:
 				logger.info("Input resolution complete", tool_slug=tool.slug, handler=handler_slug,
-					resolvers_applied=resolvers_applied, business_id=business_id)
+							resolvers_applied=resolvers_applied, business_id=business_id)
 			
 			# 5. Execute handler
 			result_data=await handler.execute(context, enriched_input)
@@ -112,11 +112,11 @@ class NativeExecutor:
 			latency_ms=int((time.time() - start_time) * 1000)
 			
 			logger.info("Native execution complete", tool_slug=tool.slug, handler=handler_slug, business_id=business_id,
-				latency_ms=latency_ms)
+						latency_ms=latency_ms)
 			
 			# 7. Return success result (SAME model as TemplateExecutor!)
 			return ExecutionResult.success_result(data=result_data, latency_ms=latency_ms,
-				resolvers_applied=resolvers_applied)
+												  resolvers_applied=resolvers_applied)
 		
 		except (NativeExecutionError, ResolverError, InputValidationError):
 			# Re-raise typed exceptions
@@ -125,10 +125,10 @@ class NativeExecutor:
 		except Exception as e:
 			latency_ms=int((time.time() - start_time) * 1000)
 			logger.error("Native execution failed", tool_slug=tool.slug, handler=handler_slug, business_id=business_id,
-				error=str(e), latency_ms=latency_ms, resolvers_applied=resolvers_applied)
+						 error=str(e), latency_ms=latency_ms, resolvers_applied=resolvers_applied)
 			raise NativeExecutionError(message=f"Native execution failed: {e}", tool_slug=tool.slug,
-				handler=handler_slug, error_code="EXECUTION_FAILED", details={"resolvers_applied": resolvers_applied},
-				cause=e)
+									   handler=handler_slug, error_code="EXECUTION_FAILED",
+									   details={"resolvers_applied": resolvers_applied}, cause=e)
 	
 	async def _resolve_inputs(self, input_data: Dict[str, Any], context: Dict[str, Any], tool_slug: str) -> tuple[
 		Dict[str, Any], List[str]]:
@@ -139,7 +139,7 @@ class NativeExecutor:
 			if isinstance(e, ResolverError):
 				raise
 			raise ResolverError(message=f"Input resolution failed: {e}", resolver_type="unknown", input_field="unknown",
-				tool_slug=tool_slug, cause=e)
+								tool_slug=tool_slug, cause=e)
 	
 	def _validate_input(self, tool: Tool, input_data: Dict[str, Any]) -> None:
 		"""
@@ -163,6 +163,6 @@ class NativeExecutor:
 			field=".".join(str(p) for p in e.absolute_path) if e.absolute_path else "root"
 			
 			raise InputValidationError(message=f"Input validation failed: {e.message}", tool_slug=tool.slug,
-				field=field, expected_type=str(e.schema.get("type")) if e.schema else None,
-				details={"schema_path": list(e.schema_path), "validator": e.validator,
-					"validator_value": str(e.validator_value)[:100]})
+									   field=field, expected_type=str(e.schema.get("type")) if e.schema else None,
+									   details={"schema_path": list(e.schema_path), "validator": e.validator,
+												"validator_value": str(e.validator_value)[:100]})

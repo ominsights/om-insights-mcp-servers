@@ -48,8 +48,8 @@ class TemplateExecutor:
 	"""
 	
 	def __init__(self, llm_client: LLMClientProtocol, resolver_registry: Optional[ResolverRegistry] = None,
-			default_model: str = "anthropic.claude-3-haiku-20240307-v1:0", default_max_tokens: int = 1000,
-			default_temperature: float = 0.3):
+				 default_model: str = "anthropic.claude-3-haiku-20240307-v1:0", default_max_tokens: int = 1000,
+				 default_temperature: float = 0.3):
 		"""
 		Initialize template executor.
 		
@@ -87,7 +87,7 @@ class TemplateExecutor:
 			impl=tool.implementation
 			
 			logger.debug("Starting template execution", tool_slug=tool.slug, business_id=business_id,
-				input_keys=list(input_data.keys()))
+						 input_keys=list(input_data.keys()))
 			
 			# 1. Validate inputs against JSON Schema
 			self._validate_input(tool, input_data)
@@ -96,15 +96,15 @@ class TemplateExecutor:
 			prompt_template=impl.get("prompt_template")
 			if not prompt_template:
 				raise TemplateExecutionError(message="Template tool missing prompt_template", tool_slug=tool.slug,
-					error_code="MISSING_TEMPLATE")
+											 error_code="MISSING_TEMPLATE")
 			
 			# 3. Resolve inputs (document_id → document_text, etc.)
 			enriched_input, resolvers_applied=await self._resolve_inputs(input_data=input_data, context=context,
-				tool_slug=tool.slug)
+																		 tool_slug=tool.slug)
 			
 			if resolvers_applied:
 				logger.info("Input resolution complete", tool_slug=tool.slug, resolvers_applied=resolvers_applied,
-					business_id=business_id)
+							business_id=business_id)
 			
 			# 4. Get template configuration
 			model=impl.get("model", self._default_model)
@@ -117,13 +117,14 @@ class TemplateExecutor:
 			
 			# 6. Call LLM
 			response_text, tokens_used=await self._invoke_llm(prompt=filled_prompt, system_prompt=system_prompt,
-				model=model, max_tokens=max_tokens, temperature=temperature, tool_slug=tool.slug)
+															  model=model, max_tokens=max_tokens,
+															  temperature=temperature, tool_slug=tool.slug)
 			
 			# 7. Calculate latency
 			latency_ms=int((time.time() - start_time) * 1000)
 			
 			logger.info("Template execution complete", tool_slug=tool.slug, business_id=business_id,
-				latency_ms=latency_ms, tokens_used=tokens_used, model=model)
+						latency_ms=latency_ms, tokens_used=tokens_used, model=model)
 			
 			# 8. Return success result
 			return ExecutionResult.success_result(
@@ -137,9 +138,10 @@ class TemplateExecutor:
 		except Exception as e:
 			latency_ms=int((time.time() - start_time) * 1000)
 			logger.error("Template execution failed", tool_slug=tool.slug, business_id=business_id, error=str(e),
-				latency_ms=latency_ms, resolvers_applied=resolvers_applied)
+						 latency_ms=latency_ms, resolvers_applied=resolvers_applied)
 			raise TemplateExecutionError(message=f"Template execution failed: {e}", tool_slug=tool.slug,
-				error_code="EXECUTION_FAILED", details={"resolvers_applied": resolvers_applied}, cause=e)
+										 error_code="EXECUTION_FAILED",
+										 details={"resolvers_applied": resolvers_applied}, cause=e)
 	
 	async def _resolve_inputs(self, input_data: Dict[str, Any], context: Dict[str, Any], tool_slug: str) -> tuple[
 		Dict[str, Any], List[str]]:
@@ -151,7 +153,7 @@ class TemplateExecutor:
 			if isinstance(e, ResolverError):
 				raise
 			raise ResolverError(message=f"Input resolution failed: {e}", resolver_type="unknown", input_field="unknown",
-				tool_slug=tool_slug, cause=e)
+								tool_slug=tool_slug, cause=e)
 	
 	def _validate_input(self, tool: Tool, input_data: Dict[str, Any]) -> None:
 		"""
@@ -175,17 +177,17 @@ class TemplateExecutor:
 			field=".".join(str(p) for p in e.absolute_path) if e.absolute_path else "root"
 			
 			raise InputValidationError(message=f"Input validation failed: {e.message}", tool_slug=tool.slug,
-				field=field, expected_type=str(e.schema.get("type")) if e.schema else None,
-				details={"schema_path": list(e.schema_path), "validator": e.validator,
-					"validator_value": str(e.validator_value)[:100]  # Truncate for safety
-				})
+									   field=field, expected_type=str(e.schema.get("type")) if e.schema else None,
+									   details={"schema_path": list(e.schema_path), "validator": e.validator,
+												"validator_value": str(e.validator_value)[:100]  # Truncate for safety
+												})
 	
 	async def _invoke_llm(self, prompt: str, system_prompt: Optional[str], model: str, max_tokens: int,
-			temperature: float, tool_slug: str) -> tuple[str, int]:
+						  temperature: float, tool_slug: str) -> tuple[str, int]:
 		"""Invoke LLM with error handling."""
 		try:
 			return await self._llm_client.invoke(prompt=prompt, system_prompt=system_prompt, model=model,
-				max_tokens=max_tokens, temperature=temperature)
+												 max_tokens=max_tokens, temperature=temperature)
 		except Exception as e:
 			raise LLMInvocationError(message=f"LLM invocation failed: {e}", model=model, tool_slug=tool_slug, cause=e)
 	

@@ -54,12 +54,14 @@ async def register_tool_gateway(mcp, db) -> int:
 	
 	@mcp.tool()
 	async def get_available_tools(domain: str = Field(default="all",
-		description="Business domain: legal, ca, consulting, healthcare, or all"),
-			tier: str = Field(default="free", description="Subscription tier: free, pro, or enterprise"),
-			category: Optional[str] = Field(default=None,
-				description="Filter by category: search, analysis, generation, lookup"),
-			business_id: Optional[str] = Field(default=None, description="Business identifier for analytics")) -> Dict[
-		str, Any]:
+													  description="Business domain: legal, ca, consulting, healthcare, or all"),
+								  tier: str = Field(default="free",
+													description="Subscription tier: free, pro, or enterprise"),
+								  category: Optional[str] = Field(default=None,
+																  description="Filter by category: search, analysis, generation, lookup"),
+								  business_id: Optional[str] = Field(default=None,
+																	 description="Business identifier for analytics")) -> \
+	Dict[str, Any]:
 		"""
 		Get available tools for a business based on domain and subscription tier.
 		
@@ -71,28 +73,30 @@ async def register_tool_gateway(mcp, db) -> int:
 			→ Returns 7 tools: document_search, precedent_finder, etc.
 		"""
 		tools=await registry.get_tools_for_business(business_id=business_id or "anonymous", domain=domain, tier=tier,
-			category=category)
+													category=category)
 		
 		# Build tool definitions for LLM binding
 		tool_definitions=[{"name": tool.slug, "description": tool.description, "input_schema": tool.input_schema,
-			"category": tool.category, "tier": tool.tier, "vertical": tool.vertical, "tags": tool.tags} for tool in
-			tools]
+						   "category": tool.category, "tier": tool.tier, "vertical": tool.vertical, "tags": tool.tags}
+						  for tool in tools]
 		
 		logger.info("Tool discovery complete", business_id=business_id, domain=domain, tier=tier,
-			tool_count=len(tool_definitions), tool_names=[t["name"] for t in tool_definitions])
+					tool_count=len(tool_definitions), tool_names=[t["name"] for t in tool_definitions])
 		
 		return {"tools": tool_definitions, "count": len(tool_definitions),
-			"context": {"domain": domain, "tier": tier, "category": category}}
+				"context": {"domain": domain, "tier": tier, "category": category}}
 	
 	@mcp.tool()
 	async def execute_tool(tool_name: str = Field(description="Tool name (slug) to execute"),
-			arguments: Dict[str, Any] = Field(default_factory=dict, description="Tool arguments as key-value pairs"),
-			domain: str = Field(default="all", description="Business domain for access control"),
-			tier: str = Field(default="free", description="Subscription tier for access control"),
-			business_id: Optional[str] = Field(default=None, description="Business identifier"),
-			session_id: Optional[str] = Field(default=None, description="Session identifier for context"),
-			query_id: Optional[str] = Field(default=None, description="Query identifier for tracing")) -> Dict[
-		str, Any]:
+						   arguments: Dict[str, Any] = Field(default_factory=dict,
+															 description="Tool arguments as key-value pairs"),
+						   domain: str = Field(default="all", description="Business domain for access control"),
+						   tier: str = Field(default="free", description="Subscription tier for access control"),
+						   business_id: Optional[str] = Field(default=None, description="Business identifier"),
+						   session_id: Optional[str] = Field(default=None,
+															 description="Session identifier for context"),
+						   query_id: Optional[str] = Field(default=None, description="Query identifier for tracing")) -> \
+	Dict[str, Any]:
 		"""
 		Execute a tool with access control validation.
 		
@@ -118,32 +122,32 @@ async def register_tool_gateway(mcp, db) -> int:
 		if not tool.enabled:
 			logger.warning("Tool disabled", tool_name=tool_name, business_id=business_id)
 			return {"success": False, "error": f"Tool is currently disabled: {tool_name}",
-				"error_code": "TOOL_DISABLED"}
+					"error_code": "TOOL_DISABLED"}
 		
 		# Access control: tier check (SINGLE POINT)
 		if not tool.is_available_for_tier(tier):
 			logger.info("Tool access denied - tier", tool_name=tool_name, required_tier=tool.tier, business_tier=tier,
-				business_id=business_id)
+						business_id=business_id)
 			return {"success": False, "error": f"Tool '{tool.name}' requires {tool.tier} subscription",
-				"error_code": "UPGRADE_REQUIRED", "required_tier": tool.tier, "current_tier": tier}
+					"error_code": "UPGRADE_REQUIRED", "required_tier": tool.tier, "current_tier": tier}
 		
 		# Access control: domain check (SINGLE POINT)
 		if not tool.is_available_for_vertical(domain):
 			logger.info("Tool access denied - domain", tool_name=tool_name, tool_domain=tool.vertical,
-				business_domain=domain, business_id=business_id)
+						business_domain=domain, business_id=business_id)
 			return {"success": False, "error": f"Tool '{tool.name}' is not available for {domain} domain",
-				"error_code": "DOMAIN_MISMATCH", "tool_domain": tool.vertical, "business_domain": domain}
+					"error_code": "DOMAIN_MISMATCH", "tool_domain": tool.vertical, "business_domain": domain}
 		
 		# Execute tool (no access control in executor - already validated)
 		try:
 			executor=get_tool_executor()
 			result=await executor.execute(tool_slug=tool_name, business_id=business_id, input_data=arguments,
-				query_id=query_id, session_id=session_id)
+										  query_id=query_id, session_id=session_id)
 			
 			return {"success": result.success, "data": result.data if result.success else None,
-				"error": result.error if not result.success else None,
-				"error_code": result.error_code if not result.success else None, "latency_ms": result.latency_ms,
-				"tokens_used": result.tokens_used}
+					"error": result.error if not result.success else None,
+					"error_code": result.error_code if not result.success else None, "latency_ms": result.latency_ms,
+					"tokens_used": result.tokens_used}
 		
 		except Exception as e:
 			logger.error("Tool execution error", tool_name=tool_name, business_id=business_id, error=str(e))

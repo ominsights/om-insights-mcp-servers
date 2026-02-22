@@ -17,6 +17,7 @@ Usage:
 
 from mcp_server.exceptions import ResolverError
 from mcp_server.executor.resolvers.base import BaseResolver, ResolverRegistry
+from mcp_server.executor.resolvers.client_resolver import ClientResolver
 from mcp_server.executor.resolvers.document_resolver import DocumentResolver
 
-__all__=["BaseResolver", "ResolverRegistry", "ResolverError", "DocumentResolver", ]
+__all__=["BaseResolver", "ResolverRegistry", "ResolverError", "DocumentResolver", "ClientResolver", ]
