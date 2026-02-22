@@ -2,259 +2,357 @@
 Tool Registry
 =============
 
-MCP-specific tool enablement using the shared LayeredFeatureRegistry.
-Determines which tools are available for each business.
+Loads tool definitions from MongoDB - "Tools as Data".
 
-Supports multiple providers:
-- SSM (production with AWS)
-- MongoDB (production without AWS)
-- File (local development)
+Key features:
+- Tools stored in MongoDB, not hardcoded
+- Supports 4 implementation types: NATIVE, TEMPLATE, COMPOSITE, EXTERNAL
+- Business-based access control (domain + tier)
+- Three-layer caching: In-memory → Redis → MongoDB
 
 Usage:
-    from mcp_server.registry.tool_registry import ToolRegistry
+    from mcp_server.registry.tool_registry import get_tool_registry
     
-    # Initialize with MongoDB (recommended)
-    await ToolRegistry.initialize(mongodb_db=db)
+    registry = get_tool_registry()
     
-    # Or with SSM
-    await ToolRegistry.initialize(ssm_client=ssm)
-    
-    # Get enabled tools for a business
-    tools = await ToolRegistry.get_enabled_tools(
-        business_id="drunken_monkey_hyd_001",
-        domain="food_beverage",
-        subdomain="cafe"
+    # Get all tools for a business
+    tools = await registry.get_tools_for_business(
+        business_id="kumar_law_mum_001",
+        domain="legal",
+        tier="pro"
     )
+    
+    # Get a specific tool
+    tool = await registry.get_tool("document_search")
 """
 
-import os
-from typing import List, Optional, Dict
+import asyncio
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Any
 
-from mcp_server.registry.feature import (LayeredFeatureRegistry, SSMLayerProvider, MongoDBLayerProvider,
-                                         FileLayerProvider)
+from motor.motor_asyncio import AsyncIOMotorDatabase
+
+from mcp_server.models.tool import Tool
+from shared_layer.logging import StructuredLogger
+
+logger=StructuredLogger.get_logger("mcp-server.tool-registry")
+
+
+class ToolCache:
+	"""In-memory cache for tool definitions."""
+	
+	def __init__(self, ttl_seconds: int = 300):  # 5 minutes default
+		self._cache: Dict[str, Tool]={}
+		self._all_tools_cache: Optional[List[Tool]]=None
+		self._cache_time: Optional[datetime]=None
+		self._ttl=timedelta(seconds=ttl_seconds)
+	
+	def is_valid(self) -> bool:
+		"""Check if cache is still valid."""
+		if self._cache_time is None:
+			return False
+		return datetime.utcnow() - self._cache_time < self._ttl
+	
+	def get(self, tool_id: str) -> Optional[Tool]:
+		"""Get a tool from cache."""
+		if not self.is_valid():
+			return None
+		return self._cache.get(tool_id)
+	
+	def get_all(self) -> Optional[List[Tool]]:
+		"""Get all tools from cache."""
+		if not self.is_valid():
+			return None
+		return self._all_tools_cache
+	
+	def set(self, tool_id: str, tool: Tool):
+		"""Set a tool in cache."""
+		self._cache[tool_id]=tool
+		self._cache_time=datetime.utcnow()
+	
+	def set_all(self, tools: List[Tool]):
+		"""Set all tools in cache."""
+		self._cache={t.tool_id: t for t in tools}
+		self._all_tools_cache=tools
+		self._cache_time=datetime.utcnow()
+	
+	def invalidate(self):
+		"""Invalidate the cache."""
+		self._cache={}
+		self._all_tools_cache=None
+		self._cache_time=None
 
 
 class ToolRegistry:
-    """
-    MCP tool enablement registry.
-    
-    Uses LayeredFeatureRegistry to compute enabled tools based on:
-    1. Universal tools (all businesses)
-    2. Domain tools (food_beverage, retail, etc.)
-    3. Subdomain tools (cafe, restaurant, etc.)
-    4. Business-specific additions/exclusions
-    
-    Provider priority:
-    1. SSM (if ssm_client provided)
-    2. MongoDB (if mongodb_db provided)
-    3. File (fallback)
-    """
+	"""
+	Tool registry that loads from MongoDB.
+	
+	Features:
+	- Loads tool definitions from `tools` collection
+	- Three-layer caching: In-memory → Redis → MongoDB
+	- Filters by vertical (domain) and tier
+	- Supports all 4 implementation types
+	- Business-based access control
+	"""
+	
+	def __init__(self, db: AsyncIOMotorDatabase, redis_client: Optional[Any] = None, cache_ttl_seconds: int = 300):
+		self._db=db
+		self._redis=redis_client
+		self._cache=ToolCache(ttl_seconds=cache_ttl_seconds)
+		self._collection_name="tools"
+	
+	@property
+	def collection(self):
+		"""Get the tools collection."""
+		return self._db[self._collection_name]
+	
+	async def get_all_tools(self, enabled_only: bool = True) -> List[Tool]:
+		"""
+		Get all tools from the registry.
+		
+		Args:
+			enabled_only: Only return enabled tools
+		
+		Returns:
+			List of Tool objects
+		"""
+		# Check in-memory cache first
+		cached=self._cache.get_all()
+		if cached is not None:
+			if enabled_only:
+				return [t for t in cached if t.enabled]
+			return cached
+		
+		# Check Redis cache (if available)
+		if self._redis:
+			try:
+				redis_data=await self._redis.get("tools:all")
+				if redis_data:
+					tools=[Tool.from_mongo_dict(t) for t in redis_data]
+					self._cache.set_all(tools)
+					if enabled_only:
+						return [t for t in tools if t.enabled]
+					return tools
+			except Exception as e:
+				logger.warning(f"Redis cache miss: {e}")
+		
+		# Load from MongoDB
+		query={"enabled": True} if enabled_only else {}
+		cursor=self.collection.find(query)
+		tools=[]
+		
+		async for doc in cursor:
+			try:
+				tool=Tool.from_mongo_dict(doc)
+				tools.append(tool)
+			except Exception as e:
+				logger.error(f"Failed to parse tool {doc.get('_id')}: {e}")
+		
+		# Update caches
+		self._cache.set_all(tools)
+		
+		if self._redis:
+			try:
+				await self._redis.setex("tools:all", 900,  # 15 minutes
+					[t.to_mongo_dict() for t in tools])
+			except Exception as e:
+				logger.warning(f"Failed to update Redis cache: {e}")
+		
+		return tools
+	
+	async def get_tool(self, tool_id: str) -> Optional[Tool]:
+		"""
+		Get a specific tool by ID or slug.
+		
+		Args:
+			tool_id: Tool ID or slug
+		
+		Returns:
+			Tool object or None
+		"""
+		# Check in-memory cache
+		cached=self._cache.get(tool_id)
+		if cached is not None:
+			return cached
+		
+		# Also check by slug in cache
+		all_cached=self._cache.get_all()
+		if all_cached:
+			for tool in all_cached:
+				if tool.slug==tool_id:
+					return tool
+		
+		# Load from MongoDB
+		doc=await self.collection.find_one({"$or": [{"_id": tool_id}, {"slug": tool_id}]})
+		
+		if not doc:
+			return None
+		
+		tool=Tool.from_mongo_dict(doc)
+		self._cache.set(tool.tool_id, tool)
+		
+		return tool
+	
+	async def get_tools_for_business(self, business_id: str, domain: str = "all", tier: str = "free",
+			category: Optional[str] = None) -> List[Tool]:
+		"""
+		Get tools available for a business based on their domain and tier.
+		
+		This is the primary method for filtering tools - uses business context.
+		
+		Args:
+			business_id: Business ID (for logging/analytics)
+			domain: Business domain (legal, ca, consulting) - maps to tool vertical
+			tier: Business subscription tier (free, pro, enterprise)
+			category: Optional category filter
+		
+		Returns:
+			List of available tools
+		"""
+		all_tools=await self.get_all_tools(enabled_only=True)
+		
+		# Filter by vertical (domain)
+		# Tool vertical "all" is available to all domains
+		# Tool vertical "legal" is only for domain "legal"
+		domain_tools=[t for t in all_tools if t.vertical=="all" or t.vertical==domain]
+		
+		# Filter by tier
+		tier_hierarchy={"free": ["free"], "starter": ["free"],  # Starter plan = free tier tools
+			"pro": ["free", "pro"], "professional": ["free", "pro"],  # Professional plan = pro tier
+			"enterprise": ["free", "pro", "enterprise"]}
+		allowed_tiers=tier_hierarchy.get(tier.lower(), ["free"])
+		tier_tools=[t for t in domain_tools if t.tier in allowed_tiers]
+		
+		# Filter by category if specified
+		if category:
+			tier_tools=[t for t in tier_tools if t.category==category]
+		
+		# Sort by display_order
+		tier_tools.sort(key=lambda t: t.display_order)
+		
+		logger.debug(f"Tools for business {business_id}: domain={domain}, tier={tier}, "
+					 f"found={len(tier_tools)} tools")
+		
+		return tier_tools
+	
+	async def get_tools_for_user(self, user_id: str, vertical: str = "all", tier: str = "free",
+			category: Optional[str] = None) -> List[Tool]:
+		"""
+		Get tools available for a user.
+		
+		DEPRECATED: Use get_tools_for_business instead.
+		Kept for backward compatibility.
+		
+		Args:
+			user_id: User ID
+			vertical: User's vertical
+			tier: User's subscription tier
+			category: Optional category filter
+		
+		Returns:
+			List of available tools
+		"""
+		logger.warning("get_tools_for_user is deprecated. Use get_tools_for_business instead.")
+		return await self.get_tools_for_business(business_id=user_id,  # Use user_id as business_id for compatibility
+			domain=vertical, tier=tier, category=category)
+	
+	async def get_tools_by_category(self, domain: str = "all", tier: str = "free") -> Dict[str, List[Tool]]:
+		"""
+		Get tools grouped by category.
+		
+		Returns:
+			Dict of {category: [tools]}
+		"""
+		tools=await self.get_tools_for_business(business_id="system", domain=domain, tier=tier)
+		
+		by_category: Dict[str, List[Tool]]={}
+		for tool in tools:
+			if tool.category not in by_category:
+				by_category[tool.category]=[]
+			by_category[tool.category].append(tool)
+		
+		return by_category
+	
+	async def get_featured_tools(self, domain: str = "all", tier: str = "free", limit: int = 6) -> List[Tool]:
+		"""
+		Get featured tools for display.
+		
+		Returns:
+			List of featured tools
+		"""
+		tools=await self.get_tools_for_business(business_id="system", domain=domain, tier=tier)
+		
+		featured=[t for t in tools if t.is_featured]
+		featured.sort(key=lambda t: t.display_order)
+		
+		return featured[:limit]
+	
+	async def update_tool_analytics(self, tool_id: str, success: bool, latency_ms: int,
+			business_id: Optional[str] = None):
+		"""
+		Update tool analytics after execution.
+		
+		Args:
+			tool_id: Tool ID
+			success: Whether execution succeeded
+			latency_ms: Execution latency
+			business_id: Business that executed (for future per-business analytics)
+		"""
+		try:
+			# Atomic update
+			await self.collection.update_one({"_id": tool_id},
+				{"$inc": {"analytics.total_executions": 1, "analytics.executions_this_month": 1},
+					"$set": {"analytics.last_executed_at": datetime.utcnow()}})
+			
+			# Update success rate (simplified - in production use aggregation)
+			if not success:
+				tool=await self.get_tool(tool_id)
+				if tool:
+					total=tool.analytics.total_executions + 1
+					current_successes=int(tool.analytics.success_rate * tool.analytics.total_executions)
+					new_rate=current_successes / total if total > 0 else 1.0
+					
+					await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.success_rate": new_rate}})
+			
+			# Update average latency (exponential moving average)
+			tool=await self.get_tool(tool_id)
+			if tool and tool.analytics.avg_latency_ms > 0:
+				alpha=0.1  # Smoothing factor
+				new_avg=alpha * latency_ms + (1 - alpha) * tool.analytics.avg_latency_ms
+				await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.avg_latency_ms": new_avg}})
+			else:
+				await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.avg_latency_ms": latency_ms}})
+			
+			# Invalidate cache
+			self._cache.invalidate()
+		
+		except Exception as e:
+			logger.error(f"Failed to update tool analytics: {e}")
+	
+	def invalidate_cache(self):
+		"""Invalidate all caches."""
+		self._cache.invalidate()
+		
+		if self._redis:
+			try:
+				asyncio.create_task(self._redis.delete("tools:all"))
+			except Exception as e:
+				logger.warning(f"Failed to invalidate Redis cache: {e}")
 
-    # Base path for tool layers
-    BASE_PATH = "/context-engine/tools"
 
-    # Fallback config file path
-    FALLBACK_CONFIG = os.path.join(os.path.dirname(__file__), "..", "config", "tools_fallback.json")
+# Singleton instance
+_registry_instance: Optional[ToolRegistry]=None
 
-    # Singleton instances
-    _registry: Optional[LayeredFeatureRegistry] = None
-    _initialized: bool = False
-    _logger = None
-    _provider_type: str = "file"
 
-    @classmethod
-    async def initialize(cls, ssm_client=None, mongodb_db=None, redis_client=None, logger=None,
-            fallback_path: Optional[str] = None):
-        """
-        Initialize the tool registry.
-        
-        Provider selection (in order of priority):
-        1. SSM if ssm_client provided
-        2. MongoDB if mongodb_db provided
-        3. File fallback
-        
-        Args:
-            ssm_client: boto3 SSM client (optional)
-            mongodb_db: MongoDB database instance (optional)
-            redis_client: Async Redis client for caching (optional)
-            logger: Logger instance
-            fallback_path: Path to fallback JSON config
-        """
-        cls._logger = logger
+def init_tool_registry(db: AsyncIOMotorDatabase, redis_client: Optional[Any] = None) -> ToolRegistry:
+	"""Initialize the global tool registry."""
+	global _registry_instance
+	_registry_instance=ToolRegistry(db, redis_client)
+	return _registry_instance
 
-        # Create cache if Redis provided
-        cache = None
-        if redis_client:
-            from shared_layer.cache.redis_cache import RedisCache
-            cache = RedisCache(redis_client, prefix="context-engine:tools", default_ttl=300, logger=logger)
 
-        # Create file fallback provider (always available)
-        config_path = fallback_path or cls.FALLBACK_CONFIG
-        file_provider = FileLayerProvider(config_path, logger)
-
-        # Determine primary provider
-        primary_provider = None
-
-        # Option 1: SSM (AWS production)
-        if ssm_client is not None:
-            from shared_layer.aws.adapters.ssm_adapter import SSMAdapter
-            ssm_adapter = SSMAdapter(ssm_client, logger)
-            primary_provider = SSMLayerProvider(ssm_adapter, cache, logger=logger)
-            cls._provider_type = "ssm"
-            cls._log("info", "ToolRegistry using SSM provider")
-
-        # Option 2: MongoDB (non-AWS production)
-        elif mongodb_db is not None:
-            primary_provider = MongoDBLayerProvider(mongodb_db, cache, logger=logger)
-            cls._provider_type = "mongodb"
-            cls._log("info", "ToolRegistry using MongoDB provider")
-
-        # Option 3: File fallback (development)
-        else:
-            cls._provider_type = "file"
-            cls._log("info", "ToolRegistry using File provider (fallback)")
-
-        # Create registry
-        if primary_provider:
-            cls._registry = LayeredFeatureRegistry(provider=primary_provider, fallback_provider=file_provider,
-                logger=logger)
-        else:
-            cls._registry = LayeredFeatureRegistry(provider=file_provider, logger=logger)
-
-        cls._initialized = True
-        cls._log("info", f"ToolRegistry initialized with {cls._provider_type} provider")
-
-    @classmethod
-    def _log(cls, level: str, message: str):
-        """Log message if logger is available"""
-        if cls._logger:
-            getattr(cls._logger, level, print)(message)
-
-    @classmethod
-    def _ensure_initialized(cls):
-        """Ensure registry is initialized"""
-        if not cls._initialized:
-            raise RuntimeError("ToolRegistry not initialized. Call initialize() first.")
-
-    @classmethod
-    def get_provider_type(cls) -> str:
-        """Get the current provider type (ssm, mongodb, or file)"""
-        return cls._provider_type
-
-    @classmethod
-    async def get_enabled_tools(cls, business_id: str, domain: str, subdomain: str,
-            custom_tools: Optional[List[str]] = None, disabled_tools: Optional[List[str]] = None) -> List[str]:
-        """
-        Get enabled tools for a business.
-        
-        Args:
-            business_id: Business identifier
-            domain: Business domain (e.g., "food_beverage")
-            subdomain: Business subdomain (e.g., "cafe")
-            custom_tools: Business-specific tool additions
-            disabled_tools: Business-specific tool exclusions
-        
-        Returns:
-            List of enabled tool names
-        """
-        cls._ensure_initialized()
-
-        # Build layer paths
-        layers = cls._registry.build_layer_paths(cls.BASE_PATH, domain, subdomain)
-
-        # Get enabled tools
-        tools = await cls._registry.get_enabled_features(layers=layers, additions=custom_tools or [],
-            exclusions=disabled_tools or [])
-
-        cls._log("debug", f"Business {business_id}: {len(tools)} tools enabled")
-        return tools
-
-    @classmethod
-    async def get_enabled_tools_for_config(cls, business_config) -> List[str]:
-        """
-        Get enabled tools using BusinessConfig object.
-        
-        Args:
-            business_config: BusinessConfig instance
-        
-        Returns:
-            List of enabled tool names
-        """
-        return await cls.get_enabled_tools(business_id=business_config.business_id, domain=business_config.domain,
-            subdomain=business_config.subdomain, custom_tools=getattr(business_config, 'custom_tools', []),
-            disabled_tools=getattr(business_config, 'disabled_tools', []))
-
-    @classmethod
-    async def is_tool_enabled(cls, business_id: str, tool_name: str, domain: str, subdomain: str,
-            custom_tools: Optional[List[str]] = None, disabled_tools: Optional[List[str]] = None) -> bool:
-        """
-        Check if a specific tool is enabled for a business.
-        
-        Args:
-            business_id: Business identifier
-            tool_name: Tool name to check
-            domain: Business domain
-            subdomain: Business subdomain
-            custom_tools: Business-specific additions
-            disabled_tools: Business-specific exclusions
-        
-        Returns:
-            True if tool is enabled
-        """
-        enabled = await cls.get_enabled_tools(business_id, domain, subdomain, custom_tools, disabled_tools)
-        return tool_name in enabled
-
-    @classmethod
-    async def get_layer_tools(cls, layer_path: str) -> List[str]:
-        """
-        Get tools for a specific layer.
-        
-        Args:
-            layer_path: Layer path (e.g., "universal", "food_beverage/cafe")
-        
-        Returns:
-            List of tool names in that layer
-        """
-        cls._ensure_initialized()
-        return await cls._registry.get_layer_features(layer_path)
-
-    @classmethod
-    async def set_layer_tools(cls, layer_path: str, tools: List[str]) -> bool:
-        """
-        Set tools for a layer.
-        
-        Args:
-            layer_path: Layer path
-            tools: List of tool names
-        
-        Returns:
-            True if successful
-        """
-        cls._ensure_initialized()
-        return await cls._registry.set_layer_features(layer_path, tools)
-
-    @classmethod
-    async def get_all_layers(cls) -> Dict[str, List[str]]:
-        """
-        Get all tool layers.
-        
-        Returns:
-            Dict of {layer_path: [tools]}
-        """
-        cls._ensure_initialized()
-        return await cls._registry.get_all_layers(cls.BASE_PATH)
-
-    @classmethod
-    def get_universal_path(cls) -> str:
-        """Get path for universal tools layer"""
-        return f"{cls.BASE_PATH}/universal"
-
-    @classmethod
-    def get_domain_path(cls, domain: str) -> str:
-        """Get path for domain tools layer"""
-        return f"{cls.BASE_PATH}/{domain}"
-
-    @classmethod
-    def get_subdomain_path(cls, domain: str, subdomain: str) -> str:
-        """Get path for subdomain tools layer"""
-        return f"{cls.BASE_PATH}/{domain}/{subdomain}"
+def get_tool_registry() -> ToolRegistry:
+	"""Get the global tool registry instance."""
+	if _registry_instance is None:
+		raise RuntimeError("Tool registry not initialized. Call init_tool_registry() first.")
+	return _registry_instance

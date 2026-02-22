@@ -43,6 +43,7 @@ Enabled Tools = Universal + Domain + Subdomain + custom_tools - disabled_tools
 ```
 
 Example for a cafe:
+
 ```
 universal:           [get_business_info, search_faqs, get_policies, get_promotions]
 + food_beverage:     [search_menu]
@@ -78,6 +79,7 @@ Optional:
 Format: `{business_name_short}_{city_short}_{sequence}`
 
 Examples:
+
 - `drunken_monkey_hyd_001`
 - `starbucks_blr_002`
 - `apollo_clinic_mum_001`
@@ -110,13 +112,13 @@ BusinessRegistry.register_business(config)
 
 ### Step 4: Upload Business Data
 
-| Data Type | Collection | Document ID Pattern |
-|-----------|------------|---------------------|
-| Business Info | `business_data` | `{business_id}` |
-| Menu | `business_data` | `{business_id}` (nested) |
-| FAQs | `static_resources` | `{short_id}_faqs` |
-| Policies | `static_resources` | `{short_id}_policies` |
-| Promotions | `static_resources` | `{short_id}_promotions` |
+| Data Type     | Collection         | Document ID Pattern      |
+|---------------|--------------------|--------------------------|
+| Business Info | `business_data`    | `{business_id}`          |
+| Menu          | `business_data`    | `{business_id}` (nested) |
+| FAQs          | `static_resources` | `{short_id}_faqs`        |
+| Policies      | `static_resources` | `{short_id}_policies`    |
+| Promotions    | `static_resources` | `{short_id}_promotions`  |
 
 ### Step 5: Verify Setup
 
@@ -148,11 +150,11 @@ asyncio.run(test())
 
 Tool layers can be stored in three places:
 
-| Provider | Use Case | Collection/Path |
-|----------|----------|-----------------|
-| MongoDB | Production (non-AWS) | `tool_layers` collection |
-| SSM | Production (AWS) | `/context-engine/tools/*` |
-| File | Development | `config/tools_fallback.json` |
+| Provider | Use Case             | Collection/Path              |
+|----------|----------------------|------------------------------|
+| MongoDB  | Production (non-AWS) | `tool_layers` collection     |
+| SSM      | Production (AWS)     | `/context-engine/tools/*`    |
+| File     | Development          | `config/tools_fallback.json` |
 
 The server auto-selects based on what's configured in `mcp_server.py`.
 
@@ -173,6 +175,7 @@ python scripts/setup_tool_layers_mongodb.py --get food_beverage/cafe
 ```
 
 **Collection Schema:**
+
 ```json
 {
   "_id": "food_beverage/cafe",
@@ -188,6 +191,7 @@ python scripts/setup_tool_layers_mongodb.py --get food_beverage/cafe
 ```
 
 **Update a layer via MongoDB:**
+
 ```javascript
 db.tool_layers.updateOne(
   { _id: "food_beverage/cafe" },
@@ -212,6 +216,7 @@ python scripts/list_tools.py --summary
 ```
 
 Output:
+
 ```
 📦 Tool Registry
 ==================================================
@@ -251,6 +256,7 @@ Total: 8 tools
 ```
 
 **Production (SSM):**
+
 ```bash
 # View layers
 python scripts/setup_ssm_tools.py --list
@@ -284,6 +290,7 @@ BusinessRegistry.update_business("brew_bites_mum_001", {
 ### 1. Create the Tool File
 
 Location based on layer:
+
 - Universal: `mcp_server/tools/universal/`
 - Domain: `mcp_server/tools/domains/{domain}/`
 - Subdomain: `mcp_server/tools/subdomains/{domain}/{subdomain}/`
@@ -353,6 +360,7 @@ from mcp_server.tools.subdomains.food_beverage.cafe import my_tool  # noqa: F401
 ### 3. Add to Layer Config
 
 **Local:** Edit `mcp_server/config/tools_fallback.json`
+
 ```json
 {
   "food_beverage/cafe": ["wifi_info", "loyalty_points", "my_tool"]
@@ -448,6 +456,7 @@ print(f"Allowed: {is_allowed}, Error: {error}")
 ## Database Collections
 
 ### business_registry
+
 ```json
 {
   "_id": "business_id",
@@ -464,6 +473,7 @@ print(f"Allowed: {is_allowed}, Error: {error}")
 ```
 
 ### business_data
+
 ```json
 {
   "_id": "business_id",
@@ -474,6 +484,7 @@ print(f"Allowed: {is_allowed}, Error: {error}")
 ```
 
 ### static_resources
+
 ```json
 {
   "_id": "business_short_id_faqs",
@@ -543,10 +554,10 @@ mcp_server/
 
 ## Support Escalation
 
-| Issue Type | First Response | Escalate To |
-|------------|----------------|-------------|
-| Business can't connect | Check business_id | Backend Team |
-| Wrong data showing | Check MongoDB | Data Team |
-| Tool not working | Check tool layer | Backend Team |
-| Performance issues | Check logs/metrics | DevOps Team |
-| New tool request | Create tool file | Backend Team |
+| Issue Type             | First Response     | Escalate To  |
+|------------------------|--------------------|--------------|
+| Business can't connect | Check business_id  | Backend Team |
+| Wrong data showing     | Check MongoDB      | Data Team    |
+| Tool not working       | Check tool layer   | Backend Team |
+| Performance issues     | Check logs/metrics | DevOps Team  |
+| New tool request       | Create tool file   | Backend Team |

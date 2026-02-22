@@ -5,6 +5,7 @@ This folder contains tools that are specific to individual businesses.
 ## When to Create a Custom Tool
 
 Create a custom tool when:
+
 - A business needs functionality not covered by universal/domain/subdomain tools
 - The tool is unique to that business's operations
 - The business has a special integration (e.g., their own loyalty system)
@@ -88,6 +89,7 @@ BusinessRegistry.update_business("drunken_monkey_hyd_001", {
 ```
 
 Or via MongoDB:
+
 ```javascript
 db.business_registry.updateOne(
     { _id: "drunken_monkey_hyd_001" },

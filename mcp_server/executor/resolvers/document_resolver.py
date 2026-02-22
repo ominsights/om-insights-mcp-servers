@@ -1,0 +1,204 @@
+# mcp_server/executor/resolvers/document_resolver.py
+"""
+Document Resolver
+=================
+
+Resolves document_id → document_text for template tools.
+
+SECURITY: Enforces business_id for tenant isolation.
+- User requests MUST include business_id
+- System/internal tools can use system_mode=True in context
+"""
+
+from typing import Dict, Any, Optional, List
+
+from motor.motor_asyncio import AsyncIOMotorDatabase
+
+from mcp_server.exceptions import ResolverError
+from mcp_server.executor.resolvers.base import BaseResolver
+from shared_layer.logging import StructuredLogger
+
+logger=StructuredLogger.get_logger("mcp-server.document-resolver")
+
+
+class DocumentResolver(BaseResolver):
+	"""
+	Resolves document_id to document content.
+	
+	Fetches document chunks from MongoDB and concatenates them
+	into full document text for template tools.
+	
+	Collections used:
+	- documents: Document metadata (for access control)
+	- document_chunks: Actual content chunks
+	"""
+	
+	def __init__(self, db: AsyncIOMotorDatabase, max_chunks: int = 100, max_content_length: int = 100_000  # ~25k tokens
+	):
+		"""
+		Initialize document resolver.
+		
+		Args:
+			db: MongoDB database connection
+			max_chunks: Maximum chunks to fetch per document
+			max_content_length: Maximum total content length (chars)
+		"""
+		self._db=db
+		self._max_chunks=max_chunks
+		self._max_content_length=max_content_length
+	
+	@property
+	def resolver_type(self) -> str:
+		return "document"
+	
+	@property
+	def input_field(self) -> str:
+		return "document_id"
+	
+	@property
+	def output_field(self) -> str:
+		return "document_text"
+	
+	async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> str:
+		"""
+		Fetch document content from MongoDB.
+		
+		Args:
+			input_value: document_id string
+			context: Execution context with business_id
+		
+		Returns:
+			Full document text content
+		
+		Raises:
+			ResolverError: If business_id missing (security) or document not found
+		"""
+		document_id=str(input_value)
+		business_id=context.get("business_id")
+		system_mode=context.get("system_mode", False)
+		
+		# SECURITY: Enforce business_id for tenant isolation
+		if not business_id and not system_mode:
+			raise ResolverError(message="business_id required for document access", resolver_type=self.resolver_type,
+				input_field=self.input_field, error_code="MISSING_BUSINESS_ID", details={"document_id": document_id})
+		
+		# 1. Verify document exists and user has access
+		document=await self._get_document(document_id, business_id, system_mode)
+		if not document:
+			raise ResolverError(message=f"Document not found or access denied: {document_id}",
+				resolver_type=self.resolver_type, input_field=self.input_field, error_code="DOCUMENT_NOT_FOUND",
+				details={"document_id": document_id, "business_id": business_id})
+		
+		# 2. Fetch document chunks
+		chunks=await self._get_chunks(document_id)
+		if not chunks:
+			raise ResolverError(message=f"No content found for document: {document_id}",
+				resolver_type=self.resolver_type, input_field=self.input_field, error_code="NO_CONTENT",
+				details={"document_id": document_id})
+		
+		# 3. Concatenate chunks into full text
+		content=self._concatenate_chunks(chunks)
+		
+		logger.info("Resolved document", document_id=document_id, business_id=business_id, chunks_count=len(chunks),
+			content_length=len(content))
+		
+		return content
+	
+	async def _get_document(self, document_id: str, business_id: Optional[str], system_mode: bool = False) -> Optional[
+		Dict[str, Any]]:
+		"""
+		Get document metadata and verify access.
+		
+		Access control:
+		- If business_id provided, document must belong to that business
+		- If system_mode=True, allow access without business_id check
+		"""
+		query={"_id": document_id}
+		
+		# Add business_id filter unless in system mode
+		if business_id and not system_mode:
+			query["business_id"]=business_id
+		
+		document=await self._db["documents"].find_one(query)
+		return document
+	
+	async def _get_chunks(self, document_id: str) -> List[Dict[str, Any]]:
+		"""
+		Fetch document chunks ordered by chunk_index.
+		"""
+		cursor=self._db["document_chunks"].find({"document_id": document_id}).sort("chunk_index", 1).limit(
+			self._max_chunks)
+		
+		chunks=await cursor.to_list(length=self._max_chunks)
+		return chunks
+	
+	def _concatenate_chunks(self, chunks: List[Dict[str, Any]]) -> str:
+		"""
+		Concatenate chunks into full document text.
+		
+		Respects max_content_length to avoid context bloat.
+		"""
+		parts=[]
+		total_length=0
+		
+		for chunk in chunks:
+			content=chunk.get("content", "")
+			
+			# Check if adding this chunk would exceed limit
+			if total_length + len(content) > self._max_content_length:
+				# Add truncated content
+				remaining=self._max_content_length - total_length
+				if remaining > 100:  # Only add if meaningful
+					parts.append(content[:remaining])
+					parts.append("\n\n[Document truncated due to length...]")
+				break
+			
+			parts.append(content)
+			total_length+=len(content)
+		
+		return "\n\n".join(parts)
+
+
+class MultiDocumentResolver(BaseResolver):
+	"""
+	Resolves document_ids (list) to document_texts (list).
+	
+	For tools that need to compare or analyze multiple documents.
+	"""
+	
+	def __init__(self, db: AsyncIOMotorDatabase, max_documents: int = 5, max_content_per_doc: int = 20_000):
+		self._db=db
+		self._max_documents=max_documents
+		self._max_content_per_doc=max_content_per_doc
+		self._single_resolver=DocumentResolver(db=db, max_content_length=max_content_per_doc)
+	
+	@property
+	def resolver_type(self) -> str:
+		return "multi_document"
+	
+	@property
+	def input_field(self) -> str:
+		return "document_ids"
+	
+	@property
+	def output_field(self) -> str:
+		return "document_texts"
+	
+	async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> List[Dict[str, str]]:
+		"""
+		Fetch multiple documents.
+		
+		Returns list of {document_id, content} dicts.
+		"""
+		document_ids=input_value[:self._max_documents]
+		results=[]
+		
+		for doc_id in document_ids:
+			try:
+				content=await self._single_resolver._resolve_impl(input_value=doc_id, context=context)
+				results.append({"document_id": doc_id, "content": content})
+			except Exception as e:
+				logger.warning(f"Failed to resolve document {doc_id}: {e}")
+				results.append({"document_id": doc_id, "content": f"[Error: {e}]"})
+		
+		return results

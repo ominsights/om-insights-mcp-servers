@@ -1,156 +1,208 @@
 """
-MCP Tool Registration
-=====================
+MCP Tool Wrappers
+=================
 
-Dynamically registers all BaseTool instances with MCP server.
-NO DUPLICATION - tools are defined once in their respective modules,
-and this file auto-generates MCP wrappers from them.
+Dynamically registers tools from MongoDB with MCP server.
 
-How it works:
-1. BaseTool classes define: name, description, input_model, execute()
-2. This module reads all registered tools from the registry
-3. For each tool, it dynamically creates an MCP-compatible wrapper
-4. The wrapper handles access control and delegates to tool.execute()
+Key features:
+- Tools loaded from MongoDB, not hardcoded
+- Business-based access control (domain + tier)
+- Supports all 4 implementation types
+- Passes business context to executors
 
 Usage:
-    from mcp_server.tools.mcp_wrappers import register_all_mcp_tools
+    from mcp_server.tools.mcp_wrappers import register_tools
     
     mcp = create_mcp_server()
-    count = register_all_mcp_tools(mcp)
+    count = await register_tools(mcp, db)
 """
 
 import inspect
-from typing import Any, Dict, get_type_hints, get_origin, get_args, Union
-from functools import wraps
+import logging
 
-from mcp_server.tools import get_all_tools
-from mcp_server.tools.base import BaseTool
-from mcp_server.middleware.access_control import check_tool_access
-from mcp_server.registry.business_registry import BusinessRegistry
-from mcp_server.registry.tool_registry import ToolRegistry
-import inspect
 from pydantic import Field
 
+from mcp_server.executor.tool_executor import get_tool_executor
+from mcp_server.models.tool import Tool
 
-def _create_mcp_wrapper(tool: BaseTool):
-    """
-    Create an MCP-compatible async wrapper for a BaseTool.
-    
-    The wrapper:
-    1. Extracts parameters from the tool's input_model
-    2. Performs access control check
-    3. Delegates to tool.execute()
-    """
-
-    async def wrapper(**kwargs):
-        # Access control check
-        business_id = kwargs.get("business_id")
-        if business_id and tool.requires_business_id:
-            is_allowed, error = await check_tool_access(business_id, tool.name)
-            if not is_allowed:
-                return {"error": error}
-
-        # Execute the tool
-        try:
-            result = await tool.execute(**kwargs)
-            # Convert Pydantic model to dict if needed
-            if hasattr(result, "model_dump"):
-                return result.model_dump()
-            elif hasattr(result, "dict"):
-                return result.dict()
-            return result
-        except Exception as e:
-            return {"error": str(e)}
-
-    # Set function metadata for MCP
-    wrapper.__name__ = tool.name
-    wrapper.__doc__ = tool.description
-
-    # Build annotations from input_model
-    annotations = {"return": dict}
-    input_model = tool.input_model
-
-    for field_name, field_info in input_model.model_fields.items():
-        annotations[field_name] = field_info.annotation
-
-    wrapper.__annotations__ = annotations
-
-    params = []
-    for field_name, field_info in input_model.model_fields.items():
-        # Determine default value
-        if field_info.default is not None:
-            default = field_info.default
-        elif not field_info.is_required():
-            default = None
-        else:
-            default = inspect.Parameter.empty
-
-        # Create parameter with Field for MCP
-        param = inspect.Parameter(field_name, inspect.Parameter.KEYWORD_ONLY,
-            default=Field(default=default if default != inspect.Parameter.empty else ...,
-                description=field_info.description or ""), annotation=field_info.annotation)
-        params.append(param)
-
-    wrapper.__signature__ = inspect.Signature(params)
-
-    return wrapper
+logger=logging.getLogger(__name__)
 
 
-def _register_meta_tool(mcp, tools: Dict[str, BaseTool]):
-    """Register the get_available_tools meta tool."""
-    from pydantic import Field
+def _create_tool_wrapper(tool: Tool):
+	"""
+	Create an MCP-compatible wrapper for a tool.
+	
+	The wrapper:
+	1. Extracts business context from kwargs
+	2. Validates tier/domain access
+	3. Delegates to tool executor
+	4. Returns result
+	"""
+	
+	async def wrapper(**kwargs):
+		"""Dynamic tool wrapper."""
+		# Extract business context (passed by Context Engine)
+		business_id=kwargs.pop("_business_id", None)
+		business_domain=kwargs.pop("_business_domain", "all")
+		business_tier=kwargs.pop("_business_tier", "free")
+		
+		# Legacy user context (for backward compatibility)
+		user_id=kwargs.pop("_user_id", "anonymous")
+		user_tier=kwargs.pop("_user_tier", None)
+		user_vertical=kwargs.pop("_user_vertical", None)
+		
+		# Use business context if available, fall back to user context
+		effective_domain=business_domain or user_vertical or "all"
+		effective_tier=business_tier or user_tier or "free"
+		
+		# Query context
+		query_id=kwargs.pop("_query_id", None)
+		session_id=kwargs.pop("_session_id", None)
+		
+		# Execute via tool executor
+		try:
+			executor=get_tool_executor()
+			result=await executor.execute(tool_slug=tool.slug, business_id=business_id, user_id=user_id,
+										  input_data=kwargs, business_domain=effective_domain,
+										  business_tier=effective_tier, query_id=query_id, session_id=session_id)
+			
+			if result.success:
+				return result.data
+			else:
+				return {"error": result.error}
+		
+		except Exception as e:
+			logger.exception(f"Tool execution failed: {tool.slug}")
+			return {"error": str(e)}
+	
+	# Set function metadata for MCP
+	wrapper.__name__=tool.slug
+	wrapper.__doc__=tool.description
+	
+	# Build annotations from input_schema
+	annotations={"return": dict}
+	input_schema=tool.input_schema
+	properties=input_schema.get("properties", {})
+	required=input_schema.get("required", [])
+	
+	# Build parameters
+	params=[]
+	for field_name, field_info in properties.items():
+		field_type=_json_type_to_python(field_info.get("type", "string"))
+		annotations[field_name]=field_type
+		
+		# Determine default
+		if field_name in required:
+			default=inspect.Parameter.empty
+		else:
+			default=field_info.get("default")
+		
+		# Create parameter
+		param=inspect.Parameter(field_name, inspect.Parameter.KEYWORD_ONLY,
+								default=Field(default=default if default!=inspect.Parameter.empty else ...,
+											  description=field_info.get("description", "")), annotation=field_type)
+		params.append(param)
+	
+	# Add hidden context parameters (business context)
+	context_params=["_business_id", "_business_domain", "_business_tier", "_user_id", "_user_tier", "_user_vertical",
+					"_query_id", "_session_id"]
+	for hidden_param in context_params:
+		params.append(inspect.Parameter(hidden_param, inspect.Parameter.KEYWORD_ONLY, default=None, annotation=str))
+	
+	wrapper.__annotations__=annotations
+	wrapper.__signature__=inspect.Signature(params)
+	
+	return wrapper
 
-    @mcp.tool()
-    async def get_available_tools(business_id: str = Field(description="Business identifier"), ) -> dict:
-        """
-        Get list of tools available for this business.
-        Call this first to discover which tools you can use.
-        """
-        business = BusinessRegistry.get_business(business_id)
-        if not business:
-            return {"error": f"Business not found: {business_id}", "tools": []}
 
-        enabled_tools = await ToolRegistry.get_enabled_tools(business_id=business_id, domain=business.domain,
-            subdomain=business.subdomain, custom_tools=business.custom_tools, disabled_tools=business.disabled_tools)
-
-        tool_info = []
-        for tool_name in enabled_tools:
-            tool = tools.get(tool_name)
-            if tool:
-                tool_info.append({"name": tool_name, "description": tool.description})
-            else:
-                tool_info.append({"name": tool_name, "description": "(Not yet implemented)"})
-
-        return {"business_id": business_id, "business_name": business.business_name, "domain": business.domain,
-            "subdomain": business.subdomain, "available_tools": tool_info, "total_count": len(tool_info)}
+def _json_type_to_python(json_type: str) -> type:
+	"""Convert JSON Schema type to Python type."""
+	type_map={"string": str, "integer": int, "number": float, "boolean": bool, "array": list, "object": dict}
+	return type_map.get(json_type, str)
 
 
-def register_all_mcp_tools(mcp) -> int:
-    """
-    Register all tools with MCP server.
-    
-    Dynamically creates MCP wrappers for all registered BaseTool instances.
-    No manual wrapper code needed - everything is generated from the tool's
-    input_model and execute() method.
-    
-    Args:
-        mcp: FastMCP server instance
-    
-    Returns:
-        Number of tools registered
-    """
-    tools = get_all_tools()
-    count = 0
+async def register_tools(mcp, db) -> int:
+	"""
+	Register all tools with MCP server.
+	
+	Args:
+		mcp: FastMCP server instance
+		db: MongoDB database
+	
+	Returns:
+		Number of tools registered
+	"""
+	from mcp_server.registry.tool_registry import init_tool_registry
+	
+	# Initialize registry
+	registry=init_tool_registry(db)
+	
+	# Get all enabled tools
+	tools=await registry.get_all_tools(enabled_only=True)
+	
+	count=0
+	for tool in tools:
+		try:
+			wrapper=_create_tool_wrapper(tool)
+			mcp.tool()(wrapper)
+			count+=1
+			logger.info(f"Registered tool: {tool.slug} ({tool.implementation_type.value})")
+		except Exception as e:
+			logger.error(f"Failed to register tool {tool.slug}: {e}")
+	
+	# Register meta tools
+	await _register_meta_tools(mcp, registry)
+	count+=2  # get_available_tools and get_tool_info
+	
+	logger.info(f"Registered {count} tools with MCP server")
+	return count
 
-    # Register each tool dynamically
-    for tool_name, tool in tools.items():
-        wrapper = _create_mcp_wrapper(tool)
-        # Apply MCP decorator
-        mcp.tool()(wrapper)
-        count += 1
 
-    # Register meta tool (special case - not a BaseTool)
-    _register_meta_tool(mcp, tools)
-    count += 1
-
-    return count
+async def _register_meta_tools(mcp, registry):
+	"""Register meta tools for tool discovery."""
+	
+	@mcp.tool()
+	async def get_available_tools(_business_id: str = Field(default=None, description="Business ID"),
+								  _business_domain: str = Field(default="all",
+																description="Business domain (legal, ca)"),
+								  _business_tier: str = Field(default="free",
+															  description="Business tier (free, pro, enterprise)"),
+								  category: str = Field(default=None, description="Filter by category")) -> dict:
+		"""
+		Get list of tools available for this business.
+		Call this first to discover which tools you can use.
+		"""
+		tools=await registry.get_tools_for_business(business_id=_business_id or "anonymous", domain=_business_domain,
+													tier=_business_tier, category=category)
+		
+		return {"business_id": _business_id, "domain": _business_domain, "tier": _business_tier,
+				"available_tools": [t.to_ui_dict() for t in tools], "total_count": len(tools),
+				"categories": list(set(t.category for t in tools))}
+	
+	@mcp.tool()
+	async def get_tool_info(tool_slug: str = Field(description="Tool slug to get info for"),
+							_business_id: str = Field(default=None, description="Business ID"),
+							_business_domain: str = Field(default="all", description="Business domain"),
+							_business_tier: str = Field(default="free", description="Business tier")) -> dict:
+		"""
+		Get detailed information about a specific tool.
+		"""
+		tool=await registry.get_tool(tool_slug)
+		
+		if not tool:
+			return {"error": f"Tool not found: {tool_slug}"}
+		
+		# Check tier access
+		if not tool.is_available_for_tier(_business_tier):
+			return {"error": f"Tool '{tool.name}' requires {tool.tier} tier", "upgrade_required": True,
+					"required_tier": tool.tier, "current_tier": _business_tier}
+		
+		# Check domain access
+		if not tool.is_available_for_vertical(_business_domain):
+			return {"error": f"Tool '{tool.name}' is not available for {_business_domain} domain",
+					"tool_vertical": tool.vertical, "business_domain": _business_domain}
+		
+		return {"tool_id": tool.tool_id, "name": tool.name, "slug": tool.slug, "description": tool.description,
+				"short_description": tool.short_description, "category": tool.category, "tier": tool.tier,
+				"vertical": tool.vertical, "input_schema": tool.input_schema, "tags": tool.tags,
+				"is_featured": tool.is_featured, "icon": tool.icon}

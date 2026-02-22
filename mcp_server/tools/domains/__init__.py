@@ -14,6 +14,6 @@ Structure:
 """
 
 # Import domain modules to trigger registration
-from mcp_server.tools.domains import food_beverage  # noqa: F401
-# from mcp_server.tools.domains import retail  # noqa: F401 (future)
+from mcp_server.tools.domains import \
+	food_beverage  # noqa: F401  # from mcp_server.tools.domains import retail  # noqa: F401 (future)
 # from mcp_server.tools.domains import healthcare  # noqa: F401 (future)

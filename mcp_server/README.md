@@ -4,9 +4,12 @@ Multi-tenant MCP server with layered tool enablement for business data integrati
 
 ## Overview
 
-This MCP server provides AI assistants with tools to access business data (menus, FAQs, policies, etc.) for multiple businesses across different domains (food & beverage, retail, healthcare). Tools are automatically enabled based on business type using a 4-layer system.
+This MCP server provides AI assistants with tools to access business data (menus, FAQs, policies, etc.) for multiple
+businesses across different domains (food & beverage, retail, healthcare). Tools are automatically enabled based on
+business type using a 4-layer system.
 
 **Key Features:**
+
 - Multi-tenant: Single server serves 1000s of businesses
 - Layered tools: Universal → Domain → Subdomain → Custom
 - Zero-code onboarding: Add business via config, not code
@@ -121,17 +124,17 @@ Enabled Tools:
 
 ### Current Tools
 
-| Layer | Tool | Description |
-|-------|------|-------------|
-| Universal | `get_business_info` | Location, hours, contact, amenities |
-| Universal | `search_faqs` | Search frequently asked questions |
-| Universal | `get_policies` | Refund, cancellation, delivery policies |
-| Universal | `get_promotions` | Current offers and discounts |
-| food_beverage | `search_menu` | Search menu items with filters |
-| food_beverage/cafe | `wifi_info` | WiFi network and password |
-| food_beverage/cafe | `loyalty_points` | Loyalty program details |
-| food_beverage/restaurant | `reservations` | Reservation availability |
-| Meta | `get_available_tools` | Discover enabled tools for a business |
+| Layer                    | Tool                  | Description                             |
+|--------------------------|-----------------------|-----------------------------------------|
+| Universal                | `get_business_info`   | Location, hours, contact, amenities     |
+| Universal                | `search_faqs`         | Search frequently asked questions       |
+| Universal                | `get_policies`        | Refund, cancellation, delivery policies |
+| Universal                | `get_promotions`      | Current offers and discounts            |
+| food_beverage            | `search_menu`         | Search menu items with filters          |
+| food_beverage/cafe       | `wifi_info`           | WiFi network and password               |
+| food_beverage/cafe       | `loyalty_points`      | Loyalty program details                 |
+| food_beverage/restaurant | `reservations`        | Reservation availability                |
+| Meta                     | `get_available_tools` | Discover enabled tools for a business   |
 
 ### View All Tools
 
@@ -148,6 +151,7 @@ python scripts/list_tools.py --summary # Layer summary
 ### Key Principle: Don't Duplicate Tool Logic
 
 The MCP server handles ALL tool logic. Your client should:
+
 1. Call `get_available_tools` to discover what's enabled
 2. Let the LLM select tools based on user query
 3. Call tools via MCP protocol
@@ -401,19 +405,20 @@ Tool is automatically registered - no changes to `mcp_wrappers.py` needed.
 
 ### Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MCP_TRANSPORT` | `sse` | Transport type (sse, stdio, streamable-http) |
-| `MCP_PORT` | `8000` | Server port |
-| `MONGODB_URI` | - | MongoDB connection string |
-| `MONGODB_DB` | `summarization` | Database name |
-| `REDIS_URL` | - | Redis URL for caching |
+| Variable        | Default         | Description                                  |
+|-----------------|-----------------|----------------------------------------------|
+| `MCP_TRANSPORT` | `sse`           | Transport type (sse, stdio, streamable-http) |
+| `MCP_PORT`      | `8000`          | Server port                                  |
+| `MONGODB_URI`   | -               | MongoDB connection string                    |
+| `MONGODB_DB`    | `summarization` | Database name                                |
+| `REDIS_URL`     | -               | Redis URL for caching                        |
 
 ### Layer Configuration
 
 Tool layers can be stored in three places (in order of priority):
 
 **1. AWS SSM Parameter Store (production with AWS)**
+
 ```
 /context-engine/tools/universal
 /context-engine/tools/food_beverage
@@ -421,6 +426,7 @@ Tool layers can be stored in three places (in order of priority):
 ```
 
 **2. MongoDB `tool_layers` collection (production without AWS)**
+
 ```bash
 # Setup tool layers in MongoDB
 python scripts/setup_tool_layers_mongodb.py
@@ -433,6 +439,7 @@ python scripts/setup_tool_layers_mongodb.py --demo
 ```
 
 **3. Local JSON file (development fallback)**
+
 ```
 mcp_server/config/tools_fallback.json
 ```

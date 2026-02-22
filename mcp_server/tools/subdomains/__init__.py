@@ -18,5 +18,5 @@ Structure:
 """
 
 # Import subdomain modules to trigger registration
-from mcp_server.tools.subdomains import food_beverage  # noqa: F401
-# from mcp_server.tools.subdomains import retail  # noqa: F401 (future)
+from mcp_server.tools.subdomains import \
+	food_beverage  # noqa: F401  # from mcp_server.tools.subdomains import retail  # noqa: F401 (future)

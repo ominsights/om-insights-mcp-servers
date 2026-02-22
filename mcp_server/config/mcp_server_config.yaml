@@ -1,4 +1,3 @@
-
 llm:
   # Model name (required)
   model: "gpt-4o-mini"
@@ -17,7 +16,7 @@ redis:
   socket_connect_timeout: 5
   socket_timeout: 5
   decode_responses: true
-  
+
 # AWS ElastiCache/Valkey Configuration (for production)
 elasticache:
   # Set endpoint to enable ElastiCache (overrides redis config)

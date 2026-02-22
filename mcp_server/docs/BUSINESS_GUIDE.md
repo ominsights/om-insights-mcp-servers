@@ -2,7 +2,9 @@
 
 ## What is Context Engine?
 
-Context Engine is an AI-powered assistant that helps your customers get information about your business through natural conversation. When a customer asks "What's on your menu?" or "Do you have WiFi?", the AI uses Context Engine to fetch accurate, real-time information from your business data.
+Context Engine is an AI-powered assistant that helps your customers get information about your business through natural
+conversation. When a customer asks "What's on your menu?" or "Do you have WiFi?", the AI uses Context Engine to fetch
+accurate, real-time information from your business data.
 
 ---
 
@@ -26,16 +28,17 @@ Customer gets: "We have Cappuccino (₹180), Cold Brew (₹220)..."
 
 First, tell us what type of business you run:
 
-| Domain | Examples |
-|--------|----------|
+| Domain              | Examples                                              |
+|---------------------|-------------------------------------------------------|
 | **Food & Beverage** | Restaurants, Cafes, Bars, Cloud Kitchens, Food Trucks |
-| **Retail** | Fashion Stores, Electronics, Grocery, General Retail |
-| **Healthcare** | Clinics, Pharmacies, Diagnostic Centers |
-| **Services** | Salons, Spas, Gyms, Professional Services |
+| **Retail**          | Fashion Stores, Electronics, Grocery, General Retail  |
+| **Healthcare**      | Clinics, Pharmacies, Diagnostic Centers               |
+| **Services**        | Salons, Spas, Gyms, Professional Services             |
 
 Then pick your specific category (subdomain):
 
 **Food & Beverage:**
+
 - Cafe
 - Restaurant
 - Bar
@@ -43,6 +46,7 @@ Then pick your specific category (subdomain):
 - Food Truck
 
 **Retail:**
+
 - Fashion
 - Electronics
 - Grocery
@@ -54,18 +58,18 @@ Then pick your specific category (subdomain):
 
 Provide us with your basic business details:
 
-| Field | Example | Required? |
-|-------|---------|-----------|
-| Business Name | "Drunken Monkey" | ✅ Yes |
-| Business ID | "drunken_monkey_hyd_001" | ✅ Yes (we create this) |
-| Domain | "food_beverage" | ✅ Yes |
-| Subdomain | "cafe" | ✅ Yes |
-| City | "Hyderabad" | ✅ Yes |
-| Area | "Banjara Hills" | ✅ Yes |
-| Full Address | "Road No. 12, Banjara Hills..." | ✅ Yes |
-| Phone | "+91 40 2354 7890" | ✅ Yes |
-| Email | "hello@drunkenmonkey.in" | Optional |
-| Website | "https://drunkenmonkey.in" | Optional |
+| Field         | Example                         | Required?              |
+|---------------|---------------------------------|------------------------|
+| Business Name | "Drunken Monkey"                | ✅ Yes                  |
+| Business ID   | "drunken_monkey_hyd_001"        | ✅ Yes (we create this) |
+| Domain        | "food_beverage"                 | ✅ Yes                  |
+| Subdomain     | "cafe"                          | ✅ Yes                  |
+| City          | "Hyderabad"                     | ✅ Yes                  |
+| Area          | "Banjara Hills"                 | ✅ Yes                  |
+| Full Address  | "Road No. 12, Banjara Hills..." | ✅ Yes                  |
+| Phone         | "+91 40 2354 7890"              | ✅ Yes                  |
+| Email         | "hello@drunkenmonkey.in"        | Optional               |
+| Website       | "https://drunkenmonkey.in"      | Optional               |
 
 ---
 
@@ -74,18 +78,22 @@ Provide us with your basic business details:
 Based on your business type, you can provide different types of data:
 
 #### For All Businesses:
+
 - **Business Info**: Location, hours, contact, amenities
 - **FAQs**: Common questions and answers
 - **Policies**: Refund, cancellation, delivery policies
 - **Promotions**: Current offers and discounts
 
 #### For Food & Beverage:
+
 - **Menu**: Items, prices, categories, dietary info
 
 #### For Retail:
+
 - **Products**: Items, prices, categories, availability
 
 #### For Healthcare:
+
 - **Services**: Treatments, doctors, availability
 
 ---
@@ -98,41 +106,41 @@ Tools are organized in layers. Your business automatically gets tools based on y
 
 Every business gets these tools automatically:
 
-| Tool | What It Does |
-|------|--------------|
+| Tool                | What It Does                                   |
+|---------------------|------------------------------------------------|
 | `get_business_info` | Shows your location, hours, contact, amenities |
-| `search_faqs` | Answers common questions |
-| `get_policies` | Shows your refund/cancellation policies |
-| `get_promotions` | Shows current offers and discounts |
+| `search_faqs`       | Answers common questions                       |
+| `get_policies`      | Shows your refund/cancellation policies        |
+| `get_promotions`    | Shows current offers and discounts             |
 
 ### Layer 2: Domain Tools (Based on Your Industry)
 
 **Food & Beverage businesses also get:**
 
-| Tool | What It Does |
-|------|--------------|
+| Tool          | What It Does                                       |
+|---------------|----------------------------------------------------|
 | `search_menu` | Finds menu items by category, price, dietary needs |
 
 **Retail businesses also get:**
 
-| Tool | What It Does |
-|------|--------------|
+| Tool              | What It Does                      |
+|-------------------|-----------------------------------|
 | `search_products` | Finds products by category, price |
-| `check_inventory` | Shows if items are in stock |
+| `check_inventory` | Shows if items are in stock       |
 
 ### Layer 3: Subdomain Tools (Based on Your Specific Type)
 
 **Cafes also get:**
 
-| Tool | What It Does |
-|------|--------------|
-| `wifi_info` | Shows WiFi network name and password |
-| `loyalty_points` | Shows loyalty program details |
+| Tool             | What It Does                         |
+|------------------|--------------------------------------|
+| `wifi_info`      | Shows WiFi network name and password |
+| `loyalty_points` | Shows loyalty program details        |
 
 **Restaurants also get:**
 
-| Tool | What It Does |
-|------|--------------|
+| Tool           | What It Does                   |
+|----------------|--------------------------------|
 | `reservations` | Shows reservation availability |
 
 ### Layer 4: Custom Tools (Just for You)
@@ -163,6 +171,7 @@ Total: 7 tools enabled automatically
 ```
 
 **What Customers Can Ask:**
+
 - "What's your address?" → `get_business_info`
 - "Do you have vegan options?" → `search_menu`
 - "What coffees are under ₹200?" → `search_menu`
@@ -204,20 +213,25 @@ Your Enabled Tools =
 ## How to Update Your Data
 
 ### Option 1: Admin Dashboard (Coming Soon)
+
 Log in to your dashboard and update:
+
 - Menu items
 - FAQs
 - Promotions
 - Business hours
 
 ### Option 2: Send Us Updates
+
 Email your updates to support@contextengine.com:
+
 - New menu items
 - Updated prices
 - New promotions
 - Changed hours
 
 ### Option 3: API Integration
+
 If you have your own system (POS, inventory), we can connect to it automatically.
 
 ---
@@ -278,6 +292,7 @@ Call `get_available_tools` first to see what's enabled for your business:
 ### Example Tool Calls
 
 **Search Menu:**
+
 ```json
 {
   "tool": "search_menu",
@@ -290,6 +305,7 @@ Call `get_available_tools` first to see what's enabled for your business:
 ```
 
 **Get WiFi Info:**
+
 ```json
 {
   "tool": "wifi_info",
@@ -304,22 +320,28 @@ Call `get_available_tools` first to see what's enabled for your business:
 ## Frequently Asked Questions
 
 ### Q: How much does it cost?
+
 Contact us for pricing based on your usage.
 
 ### Q: How long does setup take?
+
 Basic setup: 1-2 business days
 With custom integrations: 1-2 weeks
 
 ### Q: Can I change my business type later?
+
 Yes, contact support to update your domain/subdomain. Your tools will automatically adjust.
 
 ### Q: What if I have multiple locations?
+
 Each location gets its own business_id. We can link them together.
 
 ### Q: Is my data secure?
+
 Yes. We use encryption and follow industry best practices.
 
 ### Q: Can I see what customers are asking?
+
 Yes, we provide analytics on common queries (coming soon).
 
 ---
@@ -334,12 +356,12 @@ Yes, we provide analytics on common queries (coming soon).
 
 ## Quick Reference Card
 
-| I want to... | What to do |
-|--------------|------------|
-| Set up my business | Contact us with your details |
-| Update my menu | Send updates or use dashboard |
-| Add a promotion | Send details or use dashboard |
-| Enable a custom tool | Contact support |
-| Disable a tool | Contact support |
-| See customer queries | Check analytics dashboard |
-| Report an issue | Email support |
+| I want to...         | What to do                    |
+|----------------------|-------------------------------|
+| Set up my business   | Contact us with your details  |
+| Update my menu       | Send updates or use dashboard |
+| Add a promotion      | Send details or use dashboard |
+| Enable a custom tool | Contact support               |
+| Disable a tool       | Contact support               |
+| See customer queries | Check analytics dashboard     |
+| Report an issue      | Email support                 |

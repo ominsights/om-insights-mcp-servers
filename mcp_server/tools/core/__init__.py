@@ -10,6 +10,4 @@ Tools:
 
 from mcp_server.tools.core.document_search import DocumentSearchTool
 
-__all__ = [
-    "DocumentSearchTool",
-]
+__all__=["DocumentSearchTool", ]

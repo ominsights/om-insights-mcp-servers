@@ -46,15 +46,9 @@ Usage:
     faqs = await DataAdapter.get_faqs("business_123", query="wifi")
 """
 
-from mcp_server.adapters.data_adapter import DataAdapter
 from mcp_server.adapters.base import BaseDataSourceAdapter, AdapterConfig
-from mcp_server.adapters.factory import AdapterFactory
 from mcp_server.adapters.cache import DataCache
+from mcp_server.adapters.data_adapter import DataAdapter
+from mcp_server.adapters.factory import AdapterFactory
 
-__all__ = [
-    "DataAdapter",
-    "BaseDataSourceAdapter",
-    "AdapterConfig",
-    "AdapterFactory",
-    "DataCache",
-]
+__all__=["DataAdapter", "BaseDataSourceAdapter", "AdapterConfig", "AdapterFactory", "DataCache", ]

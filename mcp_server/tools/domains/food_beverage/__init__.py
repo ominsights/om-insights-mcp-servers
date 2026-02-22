@@ -13,5 +13,5 @@ Layer: domain (food_beverage)
 """
 
 # Import tool modules to trigger registration
-from mcp_server.tools.domains.food_beverage import menu  # noqa: F401
-# from mcp_server.tools.domains.food_beverage import dietary  # noqa: F401 (future)
+from mcp_server.tools.domains.food_beverage import \
+	menu  # noqa: F401  # from mcp_server.tools.domains.food_beverage import dietary  # noqa: F401 (future)

@@ -66,6 +66,7 @@ No code changes! Add to MongoDB `business_registry` collection.
 6. Add MCP wrapper in `app.py`
 
 Example:
+
 ```python
 # tools/retail/products.py
 from mcp_server.tools.base import BaseTool, register_tool

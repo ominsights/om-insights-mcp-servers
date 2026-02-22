@@ -52,44 +52,45 @@ Example:
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional, Type, List
+from typing import Dict, Optional, Type, List
+
 from pydantic import BaseModel
 
 
 class BaseTool(ABC):
-    """
-    Base class for all MCP tools.
-    
-    Each tool must define:
-    - name: Tool identifier (used for registration and access control)
-    - description: What the tool does (shown to LLM)
-    - input_model: Pydantic model for input validation
-    - output_model: Pydantic model for output
-    - execute(): The actual tool logic
-    """
-
-    name: str = ""
-    description: str = ""
-
-    # Whether this tool requires business_id for access control
-    requires_business_id: bool = True
-
-    @property
-    @abstractmethod
-    def input_model(self) -> Type[BaseModel]:
-        """Pydantic model for input validation"""
-        pass
-
-    @property
-    @abstractmethod
-    def output_model(self) -> Type[BaseModel]:
-        """Pydantic model for output"""
-        pass
-
-    @abstractmethod
-    async def execute(self, **kwargs) -> BaseModel:
-        """Execute the tool logic"""
-        pass
+	"""
+	Base class for all MCP tools.
+	
+	Each tool must define:
+	- name: Tool identifier (used for registration and access control)
+	- description: What the tool does (shown to LLM)
+	- input_model: Pydantic model for input validation
+	- output_model: Pydantic model for output
+	- execute(): The actual tool logic
+	"""
+	
+	name: str=""
+	description: str=""
+	
+	# Whether this tool requires business_id for access control
+	requires_business_id: bool=True
+	
+	@property
+	@abstractmethod
+	def input_model(self) -> Type[BaseModel]:
+		"""Pydantic model for input validation"""
+		pass
+	
+	@property
+	@abstractmethod
+	def output_model(self) -> Type[BaseModel]:
+		"""Pydantic model for output"""
+		pass
+	
+	@abstractmethod
+	async def execute(self, **kwargs) -> BaseModel:
+		"""Execute the tool logic"""
+		pass
 
 
 # =============================================================================
@@ -97,45 +98,45 @@ class BaseTool(ABC):
 # =============================================================================
 
 # Global tool registry - stores BaseTool instances by name
-_tool_registry: Dict[str, BaseTool] = {}
+_tool_registry: Dict[str, BaseTool]={}
 
 
 def register_tool(tool_class: Type[BaseTool]) -> Type[BaseTool]:
-    """
-    Decorator to register a tool class.
-    
-    Usage:
-        @register_tool
-        class MyTool(BaseTool):
-            name = "my_tool"
-            ...
-    """
-    instance = tool_class()
-    if not instance.name:
-        raise ValueError(f"Tool class {tool_class.__name__} must define 'name'")
-    _tool_registry[instance.name] = instance
-    return tool_class
+	"""
+	Decorator to register a tool class.
+	
+	Usage:
+		@register_tool
+		class MyTool(BaseTool):
+			name = "my_tool"
+			...
+	"""
+	instance=tool_class()
+	if not instance.name:
+		raise ValueError(f"Tool class {tool_class.__name__} must define 'name'")
+	_tool_registry[instance.name]=instance
+	return tool_class
 
 
 def get_all_tools() -> Dict[str, BaseTool]:
-    """Get all registered tools"""
-    return _tool_registry
+	"""Get all registered tools"""
+	return _tool_registry
 
 
 def get_tool(name: str) -> Optional[BaseTool]:
-    """Get a specific tool by name"""
-    return _tool_registry.get(name)
+	"""Get a specific tool by name"""
+	return _tool_registry.get(name)
 
 
 def get_tool_names() -> List[str]:
-    """Get list of all registered tool names"""
-    return list(_tool_registry.keys())
+	"""Get list of all registered tool names"""
+	return list(_tool_registry.keys())
 
 
 # Legacy function for backward compatibility
 def register_tools_with_mcp(mcp) -> int:
-    """
-    DEPRECATED: Use mcp_wrappers.register_all_mcp_tools() instead.
-    """
-    from mcp_server.tools.mcp_wrappers import register_all_mcp_tools
-    return register_all_mcp_tools(mcp)
+	"""
+	DEPRECATED: Use mcp_wrappers.register_all_mcp_tools() instead.
+	"""
+	from mcp_server.tools.mcp_wrappers import register_all_mcp_tools
+	return register_all_mcp_tools(mcp)

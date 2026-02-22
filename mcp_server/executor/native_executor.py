@@ -1,196 +1,168 @@
+# mcp_server/executor/native_executor.py
 """
 Native Executor
 ===============
 
-Executes NATIVE tools - Python code handlers.
+Production-ready NATIVE tool executor with input resolution.
 
-Native tools are for complex logic that can't be done with templates:
+NATIVE TOOLS = DOMAIN EXPERTISE AT SCALE
 - Vector search (document_search)
-- Multi-step reasoning
-- Complex data transformations
-- External API orchestration
+- Legal clause analysis
+- CA compliance checks
+- Custom algorithms
 
-How it works:
-1. Load handler class from implementation.handler path
-2. Instantiate handler
-3. Call handler.execute() with input data
-4. Return result
+Pipeline (mirrors TemplateExecutor):
+1. Validate inputs (JSON Schema) - SHARED
+2. Resolve inputs (document_id → content) - SHARED
+3. Get handler from registry
+4. Call handler.execute()
+5. Return structured result
 """
 
-import importlib
-import logging
-from typing import Dict, Any, Optional, Type
+import time
+from typing import Dict, Any, Optional, List
 
+import jsonschema
+from jsonschema import ValidationError as JsonSchemaValidationError
+
+from mcp_server.exceptions import NativeExecutionError, ResolverError, InputValidationError
+from mcp_server.executor.handlers.registry import HandlerRegistry
+from mcp_server.executor.resolvers.base import ResolverRegistry
+from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool
-from mcp_server.executor.tool_executor import ExecutionResult
+from shared_layer.logging import StructuredLogger, log_operation
 
-logger = logging.getLogger(__name__)
-
-
-class BaseNativeTool:
-    """
-    Base class for native tool implementations.
-    
-    All native tools must inherit from this and implement execute().
-    """
-    
-    def __init__(self, db: Any = None, **kwargs):
-        """
-        Initialize the tool.
-        
-        Args:
-            db: Database connection
-            **kwargs: Additional dependencies
-        """
-        self._db = db
-        self._kwargs = kwargs
-    
-    async def execute(
-        self,
-        user_id: str,
-        **input_data
-    ) -> Dict[str, Any]:
-        """
-        Execute the tool logic.
-        
-        Args:
-            user_id: User executing the tool
-            **input_data: Tool input parameters
-        
-        Returns:
-            Dict with tool output
-        """
-        raise NotImplementedError("Native tools must implement execute()")
+logger=StructuredLogger.get_logger("mcp-server.native-executor")
 
 
 class NativeExecutor:
-    """
-    Executes NATIVE tools by loading and calling Python handlers.
-    
-    Features:
-    - Dynamic handler loading from module path
-    - Handler caching for performance
-    - Dependency injection (db, etc.)
-    """
-    
-    def __init__(
-        self,
-        db: Any = None,
-        handler_cache: Optional[Dict[str, BaseNativeTool]] = None
-    ):
-        self._db = db
-        self._handler_cache = handler_cache or {}
-    
-    async def execute(
-        self,
-        tool: Tool,
-        user_id: str,
-        input_data: Dict[str, Any]
-    ) -> ExecutionResult:
-        """
-        Execute a NATIVE tool.
-        
-        Args:
-            tool: Tool definition
-            user_id: User executing the tool
-            input_data: Input parameters
-        
-        Returns:
-            ExecutionResult with handler output
-        """
-        try:
-            impl = tool.implementation
-            
-            # 1. Get handler path
-            handler_path = impl.get("handler")
-            if not handler_path:
-                return ExecutionResult(
-                    success=False,
-                    error="Native tool missing handler path"
-                )
-            
-            # 2. Load or get cached handler
-            handler = await self._get_handler(handler_path)
-            if not handler:
-                return ExecutionResult(
-                    success=False,
-                    error=f"Failed to load handler: {handler_path}"
-                )
-            
-            # 3. Execute handler
-            result = await handler.execute(user_id=user_id, **input_data)
-            
-            # 4. Return result
-            return ExecutionResult(
-                success=True,
-                data=result
-            )
-            
-        except Exception as e:
-            logger.exception(f"Native execution failed: {tool.slug}")
-            return ExecutionResult(
-                success=False,
-                error=str(e)
-            )
-    
-    async def _get_handler(self, handler_path: str) -> Optional[BaseNativeTool]:
-        """
-        Get or load a handler.
-        
-        Args:
-            handler_path: Full module path to handler class
-                         e.g., "tools.core.document_search.DocumentSearchTool"
-        
-        Returns:
-            Handler instance or None
-        """
-        # Check cache
-        if handler_path in self._handler_cache:
-            return self._handler_cache[handler_path]
-        
-        try:
-            # Parse module and class name
-            parts = handler_path.rsplit(".", 1)
-            if len(parts) != 2:
-                logger.error(f"Invalid handler path: {handler_path}")
-                return None
-            
-            module_path, class_name = parts
-            
-            # Import module
-            module = importlib.import_module(module_path)
-            
-            # Get class
-            handler_class: Type[BaseNativeTool] = getattr(module, class_name)
-            
-            # Instantiate with dependencies
-            handler = handler_class(db=self._db)
-            
-            # Cache
-            self._handler_cache[handler_path] = handler
-            
-            return handler
-            
-        except ImportError as e:
-            logger.error(f"Failed to import handler module: {handler_path} - {e}")
-            return None
-        except AttributeError as e:
-            logger.error(f"Handler class not found: {handler_path} - {e}")
-            return None
-        except Exception as e:
-            logger.exception(f"Failed to load handler: {handler_path}")
-            return None
-    
-    def clear_cache(self):
-        """Clear the handler cache."""
-        self._handler_cache = {}
-    
-    def register_handler(self, handler_path: str, handler: BaseNativeTool):
-        """
-        Manually register a handler (useful for testing).
-        
-        Args:
-            handler_path: Handler path
-            handler: Handler instance
-        """
-        self._handler_cache[handler_path] = handler
+	"""
+	Production-ready native executor with input resolution.
+	
+	Features:
+	- Automatic input resolution (shared with TemplateExecutor)
+	- Handler registry for plug-and-play tools
+	- Structured error handling with typed exceptions
+	- Execution logging with StructuredLogger
+	- DI-ready (all dependencies injectable)
+	"""
+	
+	def __init__(self, handler_registry: HandlerRegistry, resolver_registry: Optional[ResolverRegistry] = None, ):
+		"""
+		Initialize native executor.
+		
+		Args:
+			handler_registry: Registry of native tool handlers
+			resolver_registry: Registry of input resolvers (shared)
+		"""
+		self._handler_registry=handler_registry
+		self._resolver_registry=resolver_registry or ResolverRegistry()
+	
+	@log_operation(component="NativeExecutor")
+	async def execute(self, tool: Tool, context: Dict[str, Any], input_data: Dict[str, Any]) -> ExecutionResult:
+		"""
+		Execute a NATIVE tool.
+		
+		Args:
+			tool: Tool definition from MongoDB
+			context: Execution context (business_id, user_id)
+			input_data: Input parameters from user
+		
+		Returns:
+			ExecutionResult with handler output
+		"""
+		start_time=time.time()
+		resolvers_applied: List[str]=[]
+		business_id=context.get("business_id")
+		handler_slug=None
+		
+		try:
+			impl=tool.implementation
+			
+			logger.debug("Starting native execution", tool_slug=tool.slug, business_id=business_id,
+				input_keys=list(input_data.keys()))
+			
+			# 1. Validate inputs against JSON Schema
+			self._validate_input(tool, input_data)
+			
+			# 2. Get handler slug from tool implementation
+			handler_slug=impl.get("handler")
+			if not handler_slug:
+				raise NativeExecutionError(message="Native tool missing handler", tool_slug=tool.slug,
+					error_code="MISSING_HANDLER")
+			
+			# 3. Get handler from registry
+			handler=self._handler_registry.get(handler_slug)
+			if not handler:
+				raise NativeExecutionError(message=f"Handler not found: {handler_slug}", tool_slug=tool.slug,
+					handler=handler_slug, error_code="HANDLER_NOT_FOUND")
+			
+			# 4. Resolve inputs (SHARED with TemplateExecutor!)
+			enriched_input, resolvers_applied=await self._resolve_inputs(input_data=input_data, context=context,
+				tool_slug=tool.slug)
+			
+			if resolvers_applied:
+				logger.info("Input resolution complete", tool_slug=tool.slug, handler=handler_slug,
+					resolvers_applied=resolvers_applied, business_id=business_id)
+			
+			# 5. Execute handler
+			result_data=await handler.execute(context, enriched_input)
+			
+			# 6. Calculate latency
+			latency_ms=int((time.time() - start_time) * 1000)
+			
+			logger.info("Native execution complete", tool_slug=tool.slug, handler=handler_slug, business_id=business_id,
+				latency_ms=latency_ms)
+			
+			# 7. Return success result (SAME model as TemplateExecutor!)
+			return ExecutionResult.success_result(data=result_data, latency_ms=latency_ms,
+				resolvers_applied=resolvers_applied)
+		
+		except (NativeExecutionError, ResolverError, InputValidationError):
+			# Re-raise typed exceptions
+			raise
+		
+		except Exception as e:
+			latency_ms=int((time.time() - start_time) * 1000)
+			logger.error("Native execution failed", tool_slug=tool.slug, handler=handler_slug, business_id=business_id,
+				error=str(e), latency_ms=latency_ms, resolvers_applied=resolvers_applied)
+			raise NativeExecutionError(message=f"Native execution failed: {e}", tool_slug=tool.slug,
+				handler=handler_slug, error_code="EXECUTION_FAILED", details={"resolvers_applied": resolvers_applied},
+				cause=e)
+	
+	async def _resolve_inputs(self, input_data: Dict[str, Any], context: Dict[str, Any], tool_slug: str) -> tuple[
+		Dict[str, Any], List[str]]:
+		"""Resolve inputs using registered resolvers (shared logic)."""
+		try:
+			return await self._resolver_registry.resolve_all(input_data, context)
+		except Exception as e:
+			if isinstance(e, ResolverError):
+				raise
+			raise ResolverError(message=f"Input resolution failed: {e}", resolver_type="unknown", input_field="unknown",
+				tool_slug=tool_slug, cause=e)
+	
+	def _validate_input(self, tool: Tool, input_data: Dict[str, Any]) -> None:
+		"""
+		Validate input against tool's JSON Schema.
+		
+		Args:
+			tool: Tool definition with input_schema
+			input_data: Input data to validate
+		
+		Raises:
+			InputValidationError: If validation fails
+		"""
+		input_schema=tool.input_schema
+		if not input_schema:
+			return  # No schema = no validation
+		
+		try:
+			jsonschema.validate(instance=input_data, schema=input_schema)
+		except JsonSchemaValidationError as e:
+			# Extract field name from validation path
+			field=".".join(str(p) for p in e.absolute_path) if e.absolute_path else "root"
+			
+			raise InputValidationError(message=f"Input validation failed: {e.message}", tool_slug=tool.slug,
+				field=field, expected_type=str(e.schema.get("type")) if e.schema else None,
+				details={"schema_path": list(e.schema_path), "validator": e.validator,
+					"validator_value": str(e.validator_value)[:100]})
