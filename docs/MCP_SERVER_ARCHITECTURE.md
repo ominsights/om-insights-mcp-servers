@@ -1,380 +1,160 @@
-# OmInsights MCP Server - Architecture Documentation
+# MCP Server Architecture
 
-> **Version:** 2.1.0 (February 2026)  
-> **Production Readiness:** 8.5/10  
-> **Status:** Ready for MVP, scaling path defined
-
----
-
-## Quick Start for New Developers
-
-```bash
-# 1. Install dependencies
-cd om-insights-mcp-servers
-pip install -r requirements.txt
-
-# 2. Set environment
-export MONGODB_URI="mongodb://localhost:27017"
-export AWS_REGION="us-east-1"
-
-# 3. Seed tools
-python -m scripts.seed_tools
-
-# 4. Run server
-python -m mcp_server.app --transport sse --port 8001
-```
-
-**What you just started:** The tool execution engine for OmInsights WorkBench.
+> **Version:** 2.1.0 | **Status:** Production Ready (8.5/10)  
+> **Last Updated:** March 2026
 
 ---
 
-## 1. Why MCP Server Exists
+## Table of Contents
 
-### The Business Problem
-
-OmInsights WorkBench helps professionals (lawyers, CAs) work faster with AI tools. Every user query eventually needs to:
-
-- Search documents
-- Analyze contracts
-- Find precedents
-- Generate drafts
-
-**MCP Server is WHERE these tools live and HOW they execute.**
-
-### The Technical Solution
-
-```
-User: "Find cases about limitation period for recovery suits"
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────┐
-│  Context Engine (AI Brain)                                   │
-│  - Understands query                                         │
-│  - Selects tools via LLM                                     │
-│  - Manages conversation memory                               │
-└─────────────────────────────────────────────────────────────┘
-         │
-         │ MCP Protocol: "execute_tool(precedent_finder, {...})"
-         ▼
-┌─────────────────────────────────────────────────────────────┐
-│  MCP Server (This Service)                                   │
-│  - Validates access (tier, domain)                           │
-│  - Executes tool                                             │
-│  - Returns structured result                                 │
-└─────────────────────────────────────────────────────────────┘
-         │
-         ▼
-Context Engine → LLM → Final Response → User
-```
-
-### Why Not Just Put Tools in Context Engine?
-
-| Concern                    | Solution                                                       |
-|----------------------------|----------------------------------------------------------------|
-| **Separation of concerns** | Context Engine = AI orchestration, MCP Server = tool execution |
-| **Scaling**                | Tools can scale independently                                  |
-| **Tools as Data**          | Add TEMPLATE tools without code deploy                         |
-| **Multi-client**           | Other services can call MCP Server directly                    |
+1. [Overview](#1-overview)
+2. [System Architecture](#2-system-architecture)
+3. [End-to-End Flow](#3-end-to-end-flow)
+4. [The Gateway Pattern](#4-the-gateway-pattern)
+5. [Executor Architecture](#5-executor-architecture)
+6. [Data Models](#6-data-models)
+7. [Security](#7-security)
+8. [Design Decisions](#8-design-decisions)
+9. [Production Readiness](#9-production-readiness)
+10. [Future Roadmap](#10-future-roadmap)
 
 ---
 
-## 2. End-to-End Flow: Document Search Example
+## 1. Overview
 
-This section explains exactly what happens when a user searches their documents, from frontend to final response.
+### What MCP Server Does
 
-### The Complete Journey
+MCP Server is the **tool execution engine** for OmInsights WorkBench. It:
 
-```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│  USER: "Find all clauses about termination in my rental agreement"              │
-└─────────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                                        ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│  STEP 1: ADMIN PORTAL (Angular - Port 4200)                                     │
-│  ──────────────────────────────────────────                                     │
-│  • User types query in WorkBench chat                                           │
-│  • Frontend sends POST to Context Engine:                                       │
-│                                                                                 │
-│    POST /api/v1/query                                                           │
-│    {                                                                            │
-│      "query": "Find all clauses about termination in my rental agreement",      │
-│      "session_id": "sess_abc123",                                               │
-│      "business_id": "kumar_law_mum_001"                                         │
-│    }                                                                            │
-└─────────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                                        ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│  STEP 2: CONTEXT ENGINE (Python - Port 8000)                                    │
-│  ───────────────────────────────────────────                                    │
-│                                                                                 │
-│  Phase 1: LOAD TOOLS                                                            │
-│  • Calls MCP Server: get_available_tools(business_id, domain="legal", tier)     │
-│  • Gets back list of tools user can access                                      │
-│                                                                                 │
-│  Phase 2: SELECT TOOL (LLM decides)                                             │
-│  • Sends to Claude: "User wants X. Available tools: [list]. Which tool?"        │
-│  • Claude responds: "Use document_search with query='termination clauses'"      │
-│                                                                                 │
-│  Phase 3: EXECUTE TOOL                                                          │
-│  • Calls MCP Server: execute_tool("document_search", {query, business_id})      │
-│                                                                                 │
-│  Phase 4: GENERATE RESPONSE                                                     │
-│  • Gets tool result (matching document chunks)                                  │
-│  • Sends to Claude: "Here's what the tool found. Generate helpful response."    │
-│  • Claude creates natural language answer with citations                        │
-└─────────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                                        ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│  STEP 3: MCP SERVER (Python - Port 8001)                                        │
-│  ──────────────────────────────────────────                                     │
-│                                                                                 │
-│  3a. get_available_tools() - DISCOVERY                                          │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │ • Queries MongoDB "tools" collection                                    │    │
-│  │ • Filters by: vertical (legal/ca/all), tier (free/pro/enterprise)       │    │
-│  │ • Returns: [{tool_id, name, description, input_schema}, ...]            │    │
-│  │                                                                         │    │
-│  │ Example response:                                                       │    │
-│  │ [                                                                       │    │
-│  │   {tool_id: "document_search", type: NATIVE, desc: "Search docs..."},   │    │
-│  │   {tool_id: "contract_analyzer", type: TEMPLATE, desc: "Analyze..."},   │    │
-│  │   {tool_id: "summarize", type: TEMPLATE, desc: "Summarize..."},         │    │
-│  │ ]                                                                       │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-│                                                                                 │
-│  3b. execute_tool() - EXECUTION                                                 │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │ Context Engine calls: execute_tool("document_search", {...})            │    │
-│  │                                                                         │    │
-│  │ 1. Load tool from MongoDB                                               │    │
-│  │ 2. Read implementation_type field → "NATIVE"                            │    │
-│  │ 3. Route to NativeExecutor                                              │    │
-│  │ 4. NativeExecutor calls DocumentSearchHandler                           │    │
-│  │ 5. Handler queries vector store                                         │    │
-│  │ 6. Return: {success, data, latency_ms, tokens_used}                     │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-└─────────────────────────────────────────────────────────────────────────────────┘
-```
+- Stores tool definitions in MongoDB ("Tools as Data")
+- Filters tools by business domain and subscription tier
+- Executes tools (NATIVE Python handlers or TEMPLATE LLM prompts)
+- Returns structured results to Context Engine
 
-### How MCP Server Decides: NATIVE vs TEMPLATE
+### Why It Exists Separately
 
-The decision is NOT made by MCP Server - it's stored in the tool definition:
+| Concern | Solution |
+|---------|----------|
+| Separation of concerns | Context Engine = AI orchestration, MCP Server = tool execution |
+| Independent scaling | Tools can scale separately from AI processing |
+| Tools as Data | Add TEMPLATE tools without code deploy |
+| Multi-client support | Other services can call MCP Server directly |
 
-```
-execute_tool("document_search", {...})
-        │
-        ▼
-┌───────────────────────────────┐
-│  1. Load tool from MongoDB    │
-│     tool.implementation_type  │
-│     = "NATIVE"                │  ← STORED IN DATABASE
-└───────────────────────────────┘
-        │
-        ▼
-┌───────────────────────────────┐
-│  2. _route_execution()        │
-│     impl_type = NATIVE        │
-└───────────────────────────────┘
-        │
-        ▼
-┌───────────────────────────────────────────────────────────────┐
-│  3. Switch on implementation_type                             │
-│                                                               │
-│     NATIVE ──────► NativeExecutor.execute()                   │
-│                    → Calls Python handler (DocumentSearch)    │
-│                    → Queries vector store                     │
-│                                                               │
-│     TEMPLATE ────► TemplateExecutor.execute()                 │
-│                    → Fills prompt template                    │
-│                    → Calls Bedrock Claude                     │
-│                                                               │
-│     COMPOSITE ───► (Not implemented yet)                      │
-│     EXTERNAL ────► (Not implemented yet)                      │
-└───────────────────────────────────────────────────────────────┘
-```
+### Key Insight
 
-### Tool Definition Examples (MongoDB)
-
-**NATIVE Tool** - Runs Python code:
-```javascript
-{
-  "_id": "document_search",
-  "name": "Document Search",
-  "implementation_type": "NATIVE",      // ← This decides routing
-  "vertical": "all",
-  "tier": "free",
-  "input_schema": {
-    "type": "object",
-    "properties": {
-      "query": {"type": "string"},
-      "document_ids": {"type": "array"}
-    },
-    "required": ["query"]
-  },
-  "handler_config": {
-    "handler_name": "document_search",  // Which Python handler to call
-    "resolvers": ["client"]
-  }
-}
-```
-
-**TEMPLATE Tool** - Runs LLM with prompt:
-```javascript
-{
-  "_id": "contract_analyzer",
-  "name": "Contract Analyzer",
-  "implementation_type": "TEMPLATE",    // ← This decides routing
-  "vertical": "legal",
-  "tier": "pro",
-  "input_schema": {
-    "type": "object",
-    "properties": {
-      "document_id": {"type": "string"},
-      "focus_areas": {"type": "array"}
-    },
-    "required": ["document_id"]
-  },
-  "template_config": {
-    "prompt_template": "Analyze this contract:\n\n{{document_text}}\n\nFocus on: {{focus_areas}}",
-    "resolvers": ["document"],          // Resolve document_id → content
-    "model_id": "anthropic.claude-3-sonnet"
-  }
-}
-```
-
-### Summary: Who Decides What
-
-| Decision | Who Decides | How |
-|----------|-------------|-----|
-| Which tools user can see | MCP Server | Filters by domain/tier in `get_available_tools()` |
-| Which tool to use for query | Context Engine + LLM | Claude picks based on user intent |
-| How to execute the tool | MCP Server | Reads `implementation_type` from MongoDB |
-
-**Key insight:** MCP Server is "dumb" - it just serves tools and executes what it's told. The "intelligence" (which tool to use) lives in Context Engine's LLM.
+**MCP Server is "dumb"** - it just serves tools and executes what it's told.  
+**Context Engine is "smart"** - it decides which tool to use via LLM.
 
 ---
 
-## 3. Architecture Overview
-
-### System Context
+## 2. System Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                         CONTEXT ENGINE                                   │
-│                   (AI Brain - Port 8000)                                 │
+│                         CONTEXT ENGINE (Port 8000)                       │
 │                                                                          │
 │  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐                  │
-│  │ MCPToolLoader│───▶│LLMToolSelector│───▶│ToolInvoker │                  │
-│  │ (discovery) │    │ (selection) │    │ (execution) │                  │
+│  │MCPToolLoader│───▶│LLMToolSelect│───▶│ToolInvoker  │                  │
 │  └─────────────┘    └─────────────┘    └─────────────┘                  │
 │         │                                      │                         │
 └─────────│──────────────────────────────────────│─────────────────────────┘
-          │                                      │
           │ get_available_tools()                │ execute_tool()
           ▼                                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                           MCP SERVER                                     │
-│                      (Tool Engine - Port 8001)                           │
+│                         MCP SERVER (Port 8001)                           │
 │                                                                          │
 │  ┌──────────────────────────────────────────────────────────────────┐   │
 │  │                      TOOL GATEWAY                                 │   │
-│  │  get_available_tools() - Discovery with domain/tier filtering     │   │
-│  │  execute_tool() - Execution with access control (SINGLE POINT)    │   │
+│  │  • get_available_tools() - Discovery with domain/tier filtering   │   │
+│  │  • execute_tool() - Execution with access control                 │   │
 │  └──────────────────────────────────────────────────────────────────┘   │
 │                                    │                                     │
 │  ┌──────────────────────────────────────────────────────────────────┐   │
-│  │                       TOOL EXECUTOR                               │   │
-│  │  Routes to correct executor based on implementation type          │   │
+│  │                       TOOL EXECUTOR (Router)                      │   │
 │  └──────────────────────────────────────────────────────────────────┘   │
 │                                    │                                     │
-│         ┌──────────────┬──────────────┬──────────────┬──────────────┐   │
-│         │   TEMPLATE   │    NATIVE    │  COMPOSITE   │   EXTERNAL   │   │
-│         │   Executor   │   Executor   │   Executor   │   Executor   │   │
-│         │  ✅ Ready    │  ✅ Ready    │  🔜 Future   │  🔜 Future   │   │
-│         └──────────────┴──────────────┴──────────────┴──────────────┘   │
-│                │               │                                         │
-│         ┌──────┴───────┐ ┌────┴─────┐                                   │
-│         │ LLM Client   │ │ Handlers │                                   │
-│         │ (Bedrock)    │ │ Registry │                                   │
-│         └──────────────┘ └──────────┘                                   │
-│                                                                          │
-│         ┌────────────────────────────────────────────────────────────┐  │
-│         │              SHARED: RESOLVER REGISTRY                      │  │
-│         │  document_id → document_text (tenant-isolated)              │  │
-│         └────────────────────────────────────────────────────────────┘  │
+│         ┌──────────────────────────┴──────────────────────────┐         │
+│         │                                                      │         │
+│  ┌──────▼──────┐                                      ┌───────▼──────┐  │
+│  │  TEMPLATE   │                                      │    NATIVE    │  │
+│  │  Executor   │                                      │   Executor   │  │
+│  │             │                                      │              │  │
+│  │ • Fill prompt                                      │ • Get handler│  │
+│  │ • Call LLM  │                                      │ • Execute    │  │
+│  └──────┬──────┘                                      └───────┬──────┘  │
+│         │                                                      │         │
+│         └──────────────────┬───────────────────────────────────┘         │
+│                            │                                             │
+│                   ┌────────▼────────┐                                    │
+│                   │ RESOLVER REGISTRY│ (Shared)                          │
+│                   │ document_id → text                                   │
+│                   │ client_id → profile                                  │
+│                   └─────────────────┘                                    │
 │                                                                          │
 └─────────────────────────────────────────────────────────────────────────┘
                     │               │
                     ▼               ▼
             ┌───────────┐   ┌───────────┐
-            │  MongoDB  │   │  Bedrock  │
-            │ (tools,   │   │   (LLM)   │
-            │  docs)    │   │           │
+            │  MongoDB  │   │  OpenAI/  │
+            │  (tools)  │   │  Bedrock  │
             └───────────┘   └───────────┘
 ```
 
-### Key Design Decisions
-
-| Decision                      | Why                                                          |
-|-------------------------------|--------------------------------------------------------------|
-| **Two-tool gateway**          | Clean contract: discover tools, execute tools. Nothing else. |
-| **Access control in gateway** | Single point of enforcement. Executors trust the gateway.    |
-| **Shared resolver registry**  | Both template and native executors need document resolution. |
-| **DI container**              | Testable, configurable, follows Context Engine pattern.      |
-| **Typed exceptions**          | Consistent error handling across the platform.               |
-
 ---
 
-## 3. The Gateway Pattern
+## 3. End-to-End Flow
 
-### Why Two Tools?
+### Example: User Searches Documents
 
-Context Engine only needs to know two things:
+```
+User: "Find all clauses about termination in my rental agreement"
+```
 
-1. **What tools can this business use?** → `get_available_tools()`
-2. **Execute this tool** → `execute_tool()`
+#### Step 1: Admin Portal → Context Engine
 
-Everything else (routing, validation, logging) is MCP Server's internal concern.
+```http
+POST /api/v1/query
+{
+  "query": "Find all clauses about termination...",
+  "session_id": "sess_abc123",
+  "business_id": "kumar_law_001"
+}
+```
 
-### get_available_tools
+#### Step 2: Context Engine → MCP Server (Discovery)
 
 ```python
 # Context Engine calls:
-result = await session.call_tool("get_available_tools", {
-    "domain": "legal",      # Business vertical
-    "tier": "pro",          # Subscription tier
+tools = await mcp.call_tool("get_available_tools", {
+    "domain": "legal",
+    "tier": "pro",
     "business_id": "kumar_law_001"
 })
 
 # MCP Server returns:
 {
     "tools": [
-        {
-            "name": "precedent_finder",
-            "description": "Find relevant case precedents...",
-            "input_schema": {...},  # JSON Schema for LLM binding
-            "category": "search",
-            "tier": "pro",
-            "vertical": "legal"
-        },
-        ...
+        {"name": "document_search", "type": "NATIVE", ...},
+        {"name": "contract_analyzer", "type": "TEMPLATE", ...},
+        {"name": "precedent_finder", "type": "TEMPLATE", ...}
     ],
     "count": 7
 }
 ```
 
-### execute_tool
+#### Step 3: Context Engine (LLM Selection)
+
+```
+LLM decides: "Use document_search with query='termination clauses'"
+```
+
+#### Step 4: Context Engine → MCP Server (Execution)
 
 ```python
 # Context Engine calls:
-result = await session.call_tool("execute_tool", {
-    "tool_name": "precedent_finder",
-    "arguments": {"query": "limitation period", "court": "supreme_court"},
-    "domain": "legal",
-    "tier": "pro",
+result = await mcp.call_tool("execute_tool", {
+    "tool_name": "document_search",
+    "arguments": {"query": "termination clauses"},
     "business_id": "kumar_law_001"
 })
 
@@ -383,143 +163,345 @@ result = await session.call_tool("execute_tool", {
     "success": true,
     "data": {"results": [...]},
     "latency_ms": 450,
-    "tokens_used": 150
+    "tokens_used": 0
 }
 ```
 
-### Access Control (Single Point)
+#### Step 5: Context Engine → User
 
-All access control happens in `tool_gateway.py`:
+Context Engine feeds tool results to LLM, generates natural language response.
 
-```python
-# Tier check
-if not tool.is_available_for_tier(tier):
-    return {"success": False, "error_code": "UPGRADE_REQUIRED"}
+### How Routing Works
 
-# Domain check
-if not tool.is_available_for_vertical(domain):
-    return {"success": False, "error_code": "DOMAIN_MISMATCH"}
+The routing decision is stored in the tool definition, not computed:
 
-# If we get here, execute (no more checks needed)
-result = await executor.execute(...)
+```
+execute_tool("document_search")
+        │
+        ▼
+┌───────────────────────────────┐
+│ 1. Load tool from MongoDB     │
+│    tool.implementation.type   │
+│    = "native"                 │  ← STORED IN DATABASE
+└───────────────────────────────┘
+        │
+        ▼
+┌───────────────────────────────────────────────────────────────┐
+│ 2. Route based on implementation type                         │
+│                                                               │
+│    NATIVE ──────► NativeExecutor                              │
+│                   → Get handler from registry                 │
+│                   → Execute Python code                       │
+│                                                               │
+│    TEMPLATE ────► TemplateExecutor                            │
+│                   → Fill prompt template                      │
+│                   → Call LLM (OpenAI/Bedrock)                 │
+└───────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 4. Executor Architecture
+## 4. The Gateway Pattern
 
-### The Router Pattern
+### Why Two Tools?
+
+Context Engine only needs two operations:
+1. **Discover** what tools a business can use
+2. **Execute** a specific tool
+
+Everything else (routing, validation, logging) is MCP Server's internal concern.
+
+### get_available_tools
+
+```python
+@mcp.tool()
+async def get_available_tools(
+    domain: str = "all",      # legal, ca, consulting
+    tier: str = "free",       # free, pro, enterprise
+    business_id: str = None
+) -> Dict[str, Any]:
+    """
+    Returns tools filtered by domain and tier.
+    Used by Context Engine for LLM tool binding.
+    """
+    tools = await registry.get_tools_for_business(
+        business_id=business_id,
+        domain=domain,
+        tier=tier
+    )
+    
+    return {
+        "tools": [tool.to_mcp_schema() for tool in tools],
+        "count": len(tools)
+    }
+```
+
+### execute_tool
+
+```python
+@mcp.tool()
+async def execute_tool(
+    tool_name: str,
+    arguments: Dict[str, Any],
+    domain: str = "all",
+    tier: str = "free",
+    business_id: str = None
+) -> Dict[str, Any]:
+    """
+    Execute a tool with access control.
+    All tool executions go through this gateway.
+    """
+    tool = await registry.get_tool(tool_name)
+    
+    # ACCESS CONTROL (Single Point)
+    if not tool.is_available_for_tier(tier):
+        return {"success": False, "error_code": "UPGRADE_REQUIRED"}
+    
+    if not tool.is_available_for_vertical(domain):
+        return {"success": False, "error_code": "DOMAIN_MISMATCH"}
+    
+    # Execute (no more access checks needed)
+    result = await executor.execute(tool_name, business_id, arguments)
+    
+    return result.to_dict()
+```
+
+### Access Control in One Place
+
+All access control happens in `tool_gateway.py`. Executors trust the gateway.
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      TOOL GATEWAY                            │
+│                                                              │
+│  ┌─────────────────────────────────────────────────────┐    │
+│  │ ACCESS CONTROL (Single Point)                        │    │
+│  │                                                      │    │
+│  │ 1. Tier check: tool.tier ≤ user.tier?               │    │
+│  │ 2. Domain check: tool.vertical matches user.domain? │    │
+│  │                                                      │    │
+│  │ If either fails → Return error                       │    │
+│  │ If both pass → Execute tool                          │    │
+│  └─────────────────────────────────────────────────────┘    │
+│                                                              │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 5. Executor Architecture
+
+### ToolExecutor (Router)
 
 `ToolExecutor` is a router, not an executor:
 
 ```python
 class ToolExecutor:
-    def __init__(self, native_executor, template_executor, ...):
+    def __init__(self, native_executor, template_executor):
         self._executors = {
             ToolImplementationType.NATIVE: native_executor,
             ToolImplementationType.TEMPLATE: template_executor,
-            # Future: composite_executor, external_executor
         }
     
     async def execute(self, tool_slug, business_id, input_data):
+        # 1. Load tool from registry
         tool = await registry.get_tool(tool_slug)
+        
+        # 2. Route to correct executor
         executor = self._executors[tool.implementation_type]
+        
+        # 3. Execute and return
         return await executor.execute(tool, context, input_data)
 ```
 
-### Template Executor (Our Scaling Superpower)
+### TemplateExecutor
 
-TEMPLATE tools are LLM prompt wrappers. Add new tools by inserting MongoDB documents:
-
-```javascript
-// Add this to MongoDB → Tool is live immediately
-db.tools.insertOne({
-    "slug": "contract_summary",
-    "implementation": {
-        "type": "template",
-        "prompt_template": "Summarize this contract:\n\n{document_text}",
-        "model": "anthropic.claude-3-haiku-20240307-v1:0"
-    }
-})
-```
-
-**Pipeline:**
-
-```
-1. Validate input (JSON Schema)
-2. Resolve inputs (document_id → document_text)
-3. Fill prompt template
-4. Call LLM (Bedrock)
-5. Return structured result
-```
-
-### Native Executor (Domain Expertise)
-
-NATIVE tools are Python handlers for complex logic:
+Executes TEMPLATE tools (LLM prompt wrappers):
 
 ```python
-class DocumentSearchHandler(BaseNativeHandler):
-    slug = "document_search"
-    
-    async def execute(self, context, input_data):
-        # Vector search, ranking, filtering...
-        return {"results": [...]}
+class TemplateExecutor:
+    async def execute(self, tool, context, input_data):
+        # 1. Validate input (JSON Schema)
+        self._validate_input(tool, input_data)
+        
+        # 2. Resolve inputs (document_id → document_text)
+        enriched_input = await self._resolver_registry.resolve_all(input_data, context)
+        
+        # 3. Fill prompt template
+        prompt = self._fill_template(tool.implementation["prompt_template"], enriched_input)
+        
+        # 4. Call LLM
+        response, tokens = await self._llm_client.invoke(prompt, ...)
+        
+        # 5. Return result
+        return ExecutionResult.success_result(
+            data={"response": response},
+            tokens_used=tokens
+        )
 ```
 
-**Pipeline:**
+### NativeExecutor
 
-```
-1. Validate input (JSON Schema)
-2. Resolve inputs (document_id → document_text)
-3. Get handler from registry
-4. Execute handler
-5. Return structured result
+Executes NATIVE tools (Python handlers):
+
+```python
+class NativeExecutor:
+    async def execute(self, tool, context, input_data):
+        # 1. Validate input (JSON Schema)
+        self._validate_input(tool, input_data)
+        
+        # 2. Resolve inputs (shared with TemplateExecutor)
+        enriched_input = await self._resolver_registry.resolve_all(input_data, context)
+        
+        # 3. Get handler from registry
+        handler = self._handler_registry.get(tool.implementation["handler"])
+        
+        # 4. Execute handler
+        result_data = await handler.execute(context, enriched_input)
+        
+        # 5. Return result
+        return ExecutionResult.success_result(data=result_data)
 ```
 
 ### Shared Resolver Registry
 
-Both executors share the same resolver registry:
+Both executors share the same resolver registry (DRY):
 
 ```python
 # DI Container
-resolver_registry=providers.Singleton(_create_resolver_registry, document_resolver=document_resolver, )
+resolver_registry = providers.Singleton(_create_resolver_registry, ...)
 
-template_executor=providers.Singleton(TemplateExecutor, resolver_registry=resolver_registry,  # SHARED
+template_executor = providers.Singleton(
+    TemplateExecutor,
+    resolver_registry=resolver_registry,  # SHARED
 )
 
-native_executor=providers.Singleton(NativeExecutor, resolver_registry=resolver_registry,  # SHARED
+native_executor = providers.Singleton(
+    NativeExecutor,
+    resolver_registry=resolver_registry,  # SHARED
 )
 ```
 
-**Why shared?** Both need to resolve `document_id → document_text`. DRY.
+---
+
+## 6. Data Models
+
+### Tool (MongoDB)
+
+```javascript
+{
+  "_id": "document_search",
+  "tool_id": "document_search",
+  "name": "Document Search",
+  "slug": "document_search",
+  "description": "Search across uploaded documents using semantic search",
+  "short_description": "Search your documents",
+  "version": "1.0.0",
+  
+  // Classification
+  "vertical": "all",           // all, legal, ca
+  "category": "search",        // search, analysis, generation, lookup
+  "tier": "free",              // free, pro, enterprise
+  "tags": ["search", "documents"],
+  
+  // UI
+  "icon": "search",
+  "display_order": 10,
+  "is_featured": true,
+  
+  // Schema
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string", "description": "Search query"},
+      "max_results": {"type": "integer", "default": 10}
+    },
+    "required": ["query"]
+  },
+  
+  // Implementation
+  "implementation": {
+    "type": "native",          // or "template"
+    "handler": "document_search"
+  },
+  
+  // State
+  "enabled": true,
+  "deprecated": false,
+  
+  // Analytics
+  "analytics": {
+    "total_executions": 1500,
+    "success_rate": 0.98,
+    "avg_latency_ms": 450
+  }
+}
+```
+
+### ExecutionResult
+
+```python
+class ExecutionResult(BaseModel):
+    success: bool
+    status: ExecutionStatus  # success, failed, timeout
+    data: Dict[str, Any]     # Result data (if success)
+    error: Optional[str]     # Error message (if failed)
+    error_code: Optional[str]
+    latency_ms: int
+    tokens_used: int         # For TEMPLATE tools
+    model_used: Optional[str]
+    resolvers_applied: List[str]
+```
+
+### ToolExecution (Audit Log)
+
+```python
+class ToolExecution(BaseModel):
+    execution_id: str
+    tool_id: str
+    tool_slug: str
+    business_id: str
+    user_id: Optional[str]
+    query_id: Optional[str]
+    
+    input: Dict[str, Any]
+    output_summary: str
+    
+    success: bool
+    error_message: Optional[str]
+    latency_ms: int
+    tokens_used: int
+    
+    implementation_type: str
+    executed_at: datetime
+```
 
 ---
 
-## 5. Security: Tenant Isolation
+## 7. Security
 
-### business_id Enforcement
+### Tenant Isolation
 
 Document resolver requires `business_id` by default:
 
 ```python
-async def _resolve_impl(self, input_value, context):
+async def _resolve_impl(self, document_id, context):
     business_id = context.get("business_id")
-    system_mode = context.get("system_mode", False)
     
-    # SECURITY: Enforce business_id for tenant isolation
-    if not business_id and not system_mode:
-        raise ResolverError(
-            message="business_id required for document access",
-            error_code="MISSING_BUSINESS_ID"
-        )
+    # SECURITY: Enforce tenant isolation
+    if not business_id and not context.get("system_mode"):
+        raise ResolverError("business_id required for document access")
     
     # Query with business_id filter
-    document = await self._get_document(document_id, business_id)
+    document = await self._db["documents"].find_one({
+        "_id": document_id,
+        "business_id": business_id  # Tenant isolation
+    })
 ```
 
 ### System Mode Escape Hatch
 
-For internal/admin tools that need cross-tenant access:
+For internal/admin tools:
 
 ```python
 context = {
@@ -528,64 +510,40 @@ context = {
 }
 ```
 
+### Access Control Summary
+
+| Check | Where | How |
+|-------|-------|-----|
+| Tier | Gateway | `tool.is_available_for_tier(user_tier)` |
+| Domain | Gateway | `tool.is_available_for_vertical(user_domain)` |
+| Tenant | Resolvers | `business_id` filter on all queries |
+
 ---
 
-## 6. DI Container Pattern
+## 8. Design Decisions
 
-### Following Context Engine's Pattern
+### Why DI Container?
 
-MCP Server's `ExecutorContainer` mirrors Context Engine's `MCPClientContainer`:
+Following Context Engine's pattern for consistency:
 
 ```python
 class ExecutorContainer(containers.DeclarativeContainer):
-    # Configuration
     config = providers.Configuration()
-    
-    # External dependencies
     db = providers.Dependency()
     
-    # Shared infrastructure
     resolver_registry = providers.Singleton(...)
-    
-    # Executors
-    template_executor = providers.Singleton(
-        TemplateExecutor,
-        llm_client=llm_client,
-        resolver_registry=resolver_registry,
-    )
-    
-    native_executor = providers.Singleton(
-        NativeExecutor,
-        handler_registry=handler_registry,
-        resolver_registry=resolver_registry,
-    )
+    template_executor = providers.Singleton(TemplateExecutor, ...)
+    native_executor = providers.Singleton(NativeExecutor, ...)
 ```
 
-### Usage in app.py
+Benefits:
+- Testable (inject mocks)
+- Configurable (swap implementations)
+- Consistent with platform patterns
 
-```python
-@asynccontextmanager
-async def server_lifespan(server):
-	# Initialize container
-	container=ExecutorContainer()
-	container.config.from_dict(DEFAULT_CONFIG)
-	container.db.override(providers.Object(db))
-	
-	# Get executors from DI
-	template_executor=container.template_executor()
-	native_executor=container.native_executor()
-	
-	# Initialize tool executor with DI-provided executors
-	executor=init_tool_executor(db=db, template_executor=template_executor, native_executor=native_executor)
-```
+### Why Typed Exceptions?
 
----
-
-## 7. Exception Hierarchy
-
-### Typed Exceptions
-
-All exceptions inherit from `OmInsightsException`:
+Clear error handling across the platform:
 
 ```
 OmInsightsException (shared_layer)
@@ -596,337 +554,141 @@ OmInsightsException (shared_layer)
     ├── LLMInvocationError
     ├── InputValidationError
     ├── ToolNotFoundError
-    ├── ToolAccessDeniedError
     └── ToolDisabledError
 ```
 
-### Usage
+### Why YAML Config?
 
-```python
-raise InputValidationError(message="Input validation failed: 'query' is required", tool_slug="document_search",
-	field="query", expected_type="string")
+Single source of truth for configuration:
+
+```yaml
+# mcp_server/config/mcp_server_config.yaml
+llm:
+  provider: "openai"  # or "bedrock"
+  openai_api_key: "sk-..."
+  openai_model: "gpt-4o-mini"
+
+resolver:
+  max_chunks: 10
+  max_content_length: 50000
 ```
 
-### Error Response Format
-
-```json
-{
-    "success": false,
-    "error": "Input validation failed: 'query' is required",
-    "error_code": "INPUT_VALIDATION_ERROR",
-    "details": {
-        "tool_slug": "document_search",
-        "field": "query"
-    }
-}
-```
+Environment variables override YAML for deployment flexibility.
 
 ---
 
-## 8. Production Readiness Assessment
+## 9. Production Readiness
 
 ### Score: 8.5/10
 
-| Category           | Score | Notes                                    |
-|--------------------|-------|------------------------------------------|
-| **Architecture**   | 9/10  | Clean gateway, DI, protocols             |
-| **Security**       | 9/10  | Tenant isolation, access control         |
-| **Error Handling** | 9/10  | Typed exceptions, consistent format      |
-| **Observability**  | 7/10  | Logging good, metrics missing            |
-| **Resilience**     | 7/10  | Retry logic, no circuit breaker          |
-| **Scalability**    | 8/10  | Template tools scale, handlers need work |
+| Category | Score | Notes |
+|----------|-------|-------|
+| Architecture | 9/10 | Clean gateway, DI, protocols |
+| Security | 9/10 | Tenant isolation, access control |
+| Error Handling | 9/10 | Typed exceptions, consistent format |
+| Observability | 7/10 | Logging good, metrics missing |
+| Resilience | 7/10 | Retry logic, no circuit breaker |
 
-### What's Production Ready ✅
+### What's Ready ✅
 
-1. **Gateway pattern** - Clean contract with Context Engine
-2. **Access control** - Single point of enforcement
-3. **Input validation** - JSON Schema validation
-4. **Tenant isolation** - business_id enforcement
-5. **Typed exceptions** - Consistent error handling
-6. **DI container** - Testable, configurable
-7. **Async LLM client** - Non-blocking with retry
+- Gateway pattern with clean contract
+- Access control in single point
+- JSON Schema input validation
+- Tenant isolation via business_id
+- Typed exceptions
+- DI container
+- Async LLM client with retry
 
-### What's Missing for Scale ⚠️
+### What's Missing ⚠️
 
-| Gap                     | Priority | Effort  | Impact                      |
-|-------------------------|----------|---------|-----------------------------|
-| Circuit breaker for LLM | High     | 1 day   | Prevents cascading failures |
-| Langfuse integration    | Medium   | 1 day   | Full observability          |
-| Rate limiting           | Medium   | 0.5 day | Prevents abuse              |
-| Composite executor      | Medium   | 2 days  | Tool chaining               |
-| External executor       | Low      | 2 days  | Third-party APIs            |
+| Gap | Priority | Effort |
+|-----|----------|--------|
+| Circuit breaker for LLM | High | 1 day |
+| Langfuse integration | Medium | 1 day |
+| Rate limiting | Medium | 0.5 day |
+| Composite executor | Medium | 2 days |
+| External executor | Low | 2 days |
 
 ---
 
-## 9. Future: Composite & External Executors
+## 10. Future Roadmap
 
 ### Composite Executor (Tool Chains)
 
-For workflows that chain multiple tools:
-
 ```javascript
-// MongoDB tool definition
 {
-    "slug": "find_and_summarize",
-    "implementation": {
-        "type": "composite",
-        "steps": [
-            {
-                "tool": "document_search",
-                "input_map": {"query": "$.query"}
-            },
-            {
-                "tool": "document_summary",
-                "input_map": {"document_id": "$.steps[0].results[0].id"}
-            }
-        ],
-        "output_map": {
-            "search_results": "$.steps[0].results",
-            "summary": "$.steps[1].summary"
-        }
-    }
+  "slug": "find_and_summarize",
+  "implementation": {
+    "type": "composite",
+    "steps": [
+      {"tool": "document_search", "input_map": {"query": "$.query"}},
+      {"tool": "document_summary", "input_map": {"document_id": "$.steps[0].results[0].id"}}
+    ]
+  }
 }
-```
-
-**Implementation approach:**
-
-```python
-class CompositeExecutor:
-    async def execute(self, tool, context, input_data):
-        results = {}
-        for i, step in enumerate(tool.implementation["steps"]):
-            # Map inputs from previous steps
-            step_input = self._map_inputs(step["input_map"], input_data, results)
-            
-            # Execute step tool
-            step_result = await self._tool_executor.execute(
-                tool_slug=step["tool"],
-                business_id=context["business_id"],
-                input_data=step_input
-            )
-            results[f"steps[{i}]"] = step_result.data
-        
-        # Map final output
-        return self._map_outputs(tool.implementation["output_map"], results)
 ```
 
 ### External Executor (Third-Party APIs)
 
-For calling external services:
-
 ```javascript
-// MongoDB tool definition
 {
-    "slug": "indian_kanoon_search",
-    "implementation": {
-        "type": "external",
-        "endpoint": "https://api.indiankanoon.org/search",
-        "method": "POST",
-        "headers": {
-            "Authorization": "Bearer ${IK_API_KEY}"
-        },
-        "request_template": {
-            "query": "$.query",
-            "pagenum": "$.page"
-        },
-        "response_map": {
-            "results": "$.docs",
-            "total": "$.total"
-        },
-        "timeout_seconds": 30
-    }
+  "slug": "indian_kanoon_search",
+  "implementation": {
+    "type": "external",
+    "endpoint": "https://api.indiankanoon.org/search",
+    "method": "POST",
+    "headers": {"Authorization": "Bearer ${IK_API_KEY}"},
+    "request_template": {"query": "$.query"},
+    "response_map": {"results": "$.docs"}
+  }
 }
 ```
 
-**Implementation approach:**
+### Circuit Breaker
 
 ```python
-class ExternalExecutor:
-    async def execute(self, tool, context, input_data):
-        impl = tool.implementation
-        
-        # Build request
-        url = impl["endpoint"]
-        headers = self._resolve_env_vars(impl["headers"])
-        body = self._map_request(impl["request_template"], input_data)
-        
-        # Call external API
-        async with httpx.AsyncClient() as client:
-            response = await client.request(
-                method=impl["method"],
-                url=url,
-                headers=headers,
-                json=body,
-                timeout=impl.get("timeout_seconds", 30)
-            )
-        
-        # Map response
-        return self._map_response(impl["response_map"], response.json())
+from tenacity import CircuitBreaker
+
+breaker = CircuitBreaker(fail_max=5, reset_timeout=60)
+
+@breaker
+async def invoke_llm(self, prompt, ...):
+    return await self._client.invoke(prompt, ...)
 ```
 
 ---
 
-## 10. Project Structure
+## Quick Reference
 
-```
-om-insights-mcp-servers/
-├── mcp_server/
-│   ├── app.py                      # FastMCP entry point
-│   │
-│   ├── core/
-│   │   └── interfaces.py           # Protocol definitions
-│   │
-│   ├── di/
-│   │   └── executor_container.py   # DI container
-│   │
-│   ├── executor/
-│   │   ├── tool_executor.py        # Main router
-│   │   ├── template_executor.py    # TEMPLATE tools ✅
-│   │   ├── native_executor.py      # NATIVE tools ✅
-│   │   ├── llm_client.py           # Bedrock client
-│   │   │
-│   │   ├── resolvers/
-│   │   │   ├── base.py             # ResolverRegistry
-│   │   │   └── document_resolver.py
-│   │   │
-│   │   └── handlers/
-│   │       ├── base.py             # BaseNativeHandler
-│   │       ├── registry.py         # HandlerRegistry
-│   │       └── core/
-│   │           └── document_search.py
-│   │
-│   ├── exceptions/
-│   │   └── tool_exceptions.py      # Typed exceptions
-│   │
-│   ├── models/
-│   │   ├── tool.py                 # Tool definition
-│   │   ├── execution.py            # Execution log
-│   │   └── execution_result.py     # Result model
-│   │
-│   ├── registry/
-│   │   └── tool_registry.py        # MongoDB tool registry
-│   │
-│   └── tools/
-│       └── tool_gateway.py         # MCP gateway (2 tools)
-│
-├── shared_layer/                   # Platform shared utilities
-├── scripts/
-│   └── seed_tools.py
-├── requirements.txt
-└── MCP_SERVER_ARCHITECTURE.md      # This document
-```
-
----
-
-## 11. Quick Reference
-
-### Adding a TEMPLATE Tool (No Deploy)
+### Adding a TEMPLATE Tool
 
 ```javascript
-// Insert into MongoDB
 db.tools.insertOne({
-    "tool_id": "contract_risk_analyzer",
-    "name": "Contract Risk Analyzer",
-    "slug": "contract_risk_analyzer",
-    "description": "Analyze contract for potential risks and red flags",
-    "vertical": "legal",
-    "tier": "pro",
-    "category": "analysis",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "document_id": {"type": "string", "description": "Contract document ID"}
-        },
-        "required": ["document_id"]
-    },
-    "implementation": {
-        "type": "template",
-        "prompt_template": "Analyze this contract for risks:\n\n{document_text}\n\nIdentify:\n1. Liability risks\n2. Termination clauses\n3. Indemnification issues",
-        "model": "anthropic.claude-3-haiku-20240307-v1:0",
-        "max_tokens": 2000,
-        "system_prompt": "You are a legal expert specializing in contract analysis."
-    },
-    "enabled": true
+  "_id": "my_tool",
+  "slug": "my_tool",
+  "implementation": {
+    "type": "template",
+    "prompt_template": "...",
+    "model": "gpt-4o-mini"
+  },
+  "enabled": true
 })
-```
-
-**Tool is live immediately.**
-
-### Adding a NATIVE Handler (Requires Deploy)
-
-```python
-# mcp_server/executor/handlers/legal/clause_finder.py
-class ClauseFinderHandler(BaseNativeHandler):
-    slug = "clause_finder"
-    
-    async def execute(self, context, input_data):
-        document_text = input_data["document_text"]  # Already resolved
-        clause_type = input_data["clause_type"]
-        
-        # Your complex logic here
-        clauses = self._find_clauses(document_text, clause_type)
-        
-        return {"clauses": clauses, "count": len(clauses)}
-
-# Register in DI container
-handler_registry.register(ClauseFinderHandler(db=db))
 ```
 
 ### Running Tests
 
 ```bash
-# All executor tests
-python -m pytest mcp_server/executor/tests/ -v
+python3 -m pytest tests/ -v
+```
 
-# Specific test
-python -m pytest mcp_server/executor/tests/test_template_executor.py -v
+### Configuration
+
+```yaml
+# mcp_server/config/mcp_server_config.yaml
+llm:
+  provider: "openai"  # Change to "bedrock" for production
 ```
 
 ---
 
-## 12. Alignment with Context Engine
-
-### Contract Summary
-
-| Context Engine Expects               | MCP Server Provides          |
-|--------------------------------------|------------------------------|
-| `get_available_tools(domain, tier)`  | ✅ Returns filtered tool list |
-| `execute_tool(tool_name, arguments)` | ✅ Returns ExecutionResult    |
-| `success`, `data`, `error` fields    | ✅ ExecutionResult has these  |
-| `latency_ms`, `tokens_used`          | ✅ Tracked and returned       |
-| Business filtering by domain/tier    | ✅ Gateway handles this       |
-
-### Data Flow
-
-```
-Context Engine                         MCP Server
-─────────────────────────────────────────────────────────────────
-1. MCPToolLoader.load()           →    get_available_tools()
-                                       ↓
-                                       Filter by domain/tier
-                                       ↓
-                                  ←    {tools: [...]}
-
-2. LLMToolSelector.select()            (LLM picks tools)
-
-3. ToolInvoker.execute()          →    execute_tool()
-                                       ↓
-                                       Access control check
-                                       ↓
-                                       Route to executor
-                                       ↓
-                                       Validate input
-                                       ↓
-                                       Resolve inputs
-                                       ↓
-                                       Execute (LLM or handler)
-                                       ↓
-                                  ←    {success, data, latency_ms}
-
-4. ToolMessage                         (Context Engine builds prompt)
-```
-
----
-
-*Last updated: February 2026*  
 *Maintained by OmInsights Engineering Team*
