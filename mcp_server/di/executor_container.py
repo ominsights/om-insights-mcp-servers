@@ -139,7 +139,8 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# ═══════════════════════════════════════════════════════════════════════════
 	
 	db=providers.Dependency()
-	vector_store=providers.Dependency()
+	# vector_store is optional - native handlers will use mock search if not provided
+	vector_store=providers.Dependency(default=None)
 	
 	# ═══════════════════════════════════════════════════════════════════════════
 	# SHARED: RESOLVERS (used by BOTH executors)

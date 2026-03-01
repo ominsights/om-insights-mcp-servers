@@ -20,7 +20,7 @@ from typing import Optional, Dict, Any
 from dependency_injector import providers
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from mcp_server.di.executor_container import ExecutorContainer, DEFAULT_CONFIG
+from mcp_server.di.executor_container import ExecutorContainer, load_config
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.container")
@@ -51,8 +51,9 @@ class ContainerManager:
 		if cls._instance is None:
 			cls._instance=ExecutorContainer()
 			
-			# Apply configuration
-			merged_config={**DEFAULT_CONFIG, **(config or {})}
+			# Load default config from YAML, merge with any overrides
+			default_config = load_config()
+			merged_config={**default_config, **(config or {})}
 			cls._instance.config.from_dict(merged_config)
 			
 			# Inject database

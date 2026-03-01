@@ -49,8 +49,8 @@ def get_database_name() -> str:
 	"""Get database name from environment or config."""
 	global _config
 	if _config and "mongo" in _config:
-		return os.getenv("MONGODB_DATABASE", _config["mongo"].get("database", "ominsights"))
-	return os.getenv("MONGODB_DATABASE", "ominsights")
+		return os.getenv("MONGODB_DATABASE", _config["mongo"].get("database", "mcp-server"))
+	return os.getenv("MONGODB_DATABASE", "mcp-server")
 
 
 @asynccontextmanager
@@ -102,8 +102,9 @@ async def server_lifespan(server: FastMCP):
 	# Inject database dependency
 	_container.db.override(providers.Object(_db))
 	
-	# Note: vector_store will be None until we integrate it
+	# Explicitly set vector_store to None until we integrate it
 	# Handlers will use mock search until then
+	_container.vector_store.override(providers.Object(None))
 	
 	logger.info("DI Container initialized")
 	
@@ -147,13 +148,13 @@ async def server_lifespan(server: FastMCP):
 			_db_client.close()
 
 
-def create_mcp_server(name: str = "OmInsights MCP Server", version: str = "2.1.0") -> FastMCP:
+def create_mcp_server(name: str = "OmInsights MCP Server", port: int = 8001) -> FastMCP:
 	"""
 	Create and configure the MCP server.
 	
 	Args:
 		name: Server name
-		version: Server version
+		port: Server port
 	
 	Returns:
 		Configured FastMCP instance
@@ -163,7 +164,7 @@ def create_mcp_server(name: str = "OmInsights MCP Server", version: str = "2.1.0
 	if _mcp_instance is not None:
 		return _mcp_instance
 	
-	_mcp_instance=FastMCP(name=name, version=version, lifespan=server_lifespan, json_response=True)
+	_mcp_instance=FastMCP(name=name, port=port, lifespan=server_lifespan, json_response=True)
 	
 	return _mcp_instance
 
@@ -178,8 +179,8 @@ def main():
 	
 	args=parser.parse_args()
 	
-	# Create server
-	mcp=create_mcp_server()
+	# Create server with port
+	mcp=create_mcp_server(port=args.port)
 	
 	# Print startup info
 	print(f"\n{'=' * 60}")

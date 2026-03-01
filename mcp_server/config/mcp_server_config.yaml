@@ -34,9 +34,10 @@ resolver:
 # MongoDB Configuration
 # URI should be set via MONGODB_URI environment variable
 mongo:
-  database: "ominsights"
+  database: "mcp-server"
   tools_collection: "tools"
   executions_collection: "tool_executions"
+  document_chunks_collection: "document_chunks"
 
 # Redis Configuration (for caching)
 # Host should be set via REDIS_HOST environment variable
