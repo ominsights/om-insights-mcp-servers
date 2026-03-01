@@ -160,6 +160,13 @@ class StructuredLogger:
 			entry["session_id"]=ctx["session_id"]
 		if ctx.get("component"):
 			entry["component"]=ctx["component"]
+		# MCP Server specific context fields
+		if ctx.get("execution_id"):
+			entry["execution_id"]=ctx["execution_id"]
+		if ctx.get("tool_slug"):
+			entry["tool_slug"]=ctx["tool_slug"]
+		if ctx.get("query_id"):
+			entry["query_id"]=ctx["query_id"]
 		
 		# Add extra fields (skip None values and already-present keys)
 		for key, value in extra.items():

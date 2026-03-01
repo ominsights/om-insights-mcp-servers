@@ -15,13 +15,18 @@ Configuration via mcp_server_config.yaml:
 
 import json
 import os
+import time
 from typing import Optional
 
 from mcp_server.core.interfaces import LLMClientProtocol
 from mcp_server.exceptions import LLMInvocationError
-from shared_layer.logging import StructuredLogger
+from shared_layer.logging import StructuredLogger, LogContext
 
 logger=StructuredLogger.get_logger("mcp-server.llm-client")
+
+# Performance thresholds
+LLM_SLOW_WARNING_MS=5000  # 5 seconds
+LLM_SLOW_ERROR_MS=15000  # 15 seconds
 
 
 class OpenAILLMClient(LLMClientProtocol):
@@ -67,6 +72,9 @@ class OpenAILLMClient(LLMClientProtocol):
 		"""
 		import httpx
 		
+		start_time=time.time()
+		ctx=LogContext.get_dict()
+		
 		if not self._api_key:
 			raise LLMInvocationError(message="OpenAI API key not configured", model=model, error_code="MISSING_API_KEY")
 		
@@ -77,39 +85,65 @@ class OpenAILLMClient(LLMClientProtocol):
 		messages.append({"role": "user", "content": prompt})
 		
 		# Build request
-		payload={"model": model or self._default_model, "messages": messages, "max_tokens": max_tokens,
-			"temperature": temperature, }
+		actual_model=model or self._default_model
+		payload={"model": actual_model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature, }
 		
 		headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json", }
+		
+		logger.debug("LLM invocation starting", provider="openai", model=actual_model, max_tokens=max_tokens,
+					 prompt_length=len(prompt), execution_id=ctx.get("execution_id"), tool_slug=ctx.get("tool_slug"))
 		
 		try:
 			async with httpx.AsyncClient(timeout=60.0) as client:
 				response=await client.post(self._base_url, json=payload, headers=headers, )
 				
+				latency_ms=int((time.time() - start_time) * 1000)
+				
 				if response.status_code!=200:
 					error_body=response.json() if response.content else {}
 					error_msg=error_body.get("error", {}).get("message", response.text)
-					logger.error("OpenAI API error", status=response.status_code, error=error_msg)
+					logger.error("OpenAI API error", provider="openai", model=actual_model,
+								 status_code=response.status_code, error=error_msg, latency_ms=latency_ms,
+								 execution_id=ctx.get("execution_id"), tool_slug=ctx.get("tool_slug"))
 					raise LLMInvocationError(message=f"OpenAI API error: {error_msg}", model=model,
-						error_code=f"OPENAI_{response.status_code}")
+											 error_code=f"OPENAI_{response.status_code}")
 				
 				result=response.json()
 				
 				# Extract response
 				text=result["choices"][0]["message"]["content"]
-				tokens_used=result.get("usage", {}).get("total_tokens", 0)
+				usage=result.get("usage", {})
+				tokens_used=usage.get("total_tokens", 0)
+				input_tokens=usage.get("prompt_tokens", 0)
+				output_tokens=usage.get("completion_tokens", 0)
 				
-				logger.debug("OpenAI invocation complete", model=model, tokens_used=tokens_used)
+				# Log with performance alerting
+				log_data={"provider": "openai", "model": actual_model, "tokens_used": tokens_used,
+					"input_tokens": input_tokens, "output_tokens": output_tokens, "latency_ms": latency_ms,
+					"execution_id": ctx.get("execution_id"), "tool_slug": ctx.get("tool_slug")}
+				
+				if latency_ms >= LLM_SLOW_ERROR_MS:
+					logger.error("LLM SLOW - Critical", alert_type="llm_slow_critical", **log_data)
+				elif latency_ms >= LLM_SLOW_WARNING_MS:
+					logger.warning("LLM SLOW - Warning", alert_type="llm_slow_warning", **log_data)
+				else:
+					logger.info("LLM invocation complete", **log_data)
 				
 				return text, tokens_used
 		
 		except httpx.RequestError as e:
-			logger.error("OpenAI request failed", model=model, error=str(e))
+			latency_ms=int((time.time() - start_time) * 1000)
+			logger.error("OpenAI request failed", provider="openai", model=actual_model, error=str(e),
+						 error_type=type(e).__name__, latency_ms=latency_ms, execution_id=ctx.get("execution_id"),
+						 tool_slug=ctx.get("tool_slug"))
 			raise LLMInvocationError(message=f"OpenAI request failed: {e}", model=model, cause=e)
 		except LLMInvocationError:
 			raise
 		except Exception as e:
-			logger.error("OpenAI invocation failed unexpectedly", model=model, error=str(e))
+			latency_ms=int((time.time() - start_time) * 1000)
+			logger.error("OpenAI invocation failed unexpectedly", provider="openai", model=actual_model, error=str(e),
+						 error_type=type(e).__name__, latency_ms=latency_ms, execution_id=ctx.get("execution_id"),
+						 tool_slug=ctx.get("tool_slug"))
 			raise LLMInvocationError(message=f"OpenAI invocation failed: {e}", model=model, cause=e)
 
 
@@ -163,11 +197,11 @@ class BedrockLLMClient(LLMClientProtocol):
 			async with session.client("bedrock-runtime", region_name=self._region) as client:
 				# Build request body
 				body=self._build_request_body(prompt=prompt, system_prompt=system_prompt, model=model,
-					max_tokens=max_tokens, temperature=temperature)
+											  max_tokens=max_tokens, temperature=temperature)
 				
 				# Call Bedrock
 				response=await client.invoke_model(modelId=model, body=json.dumps(body), contentType="application/json",
-					accept="application/json")
+												   accept="application/json")
 				
 				# Read response body
 				response_body_bytes=await response["body"].read()
@@ -185,7 +219,7 @@ class BedrockLLMClient(LLMClientProtocol):
 			error_msg=e.response.get("Error", {}).get("Message", str(e))
 			logger.error("Bedrock invocation failed", model=model, error_code=error_code, error=error_msg)
 			raise LLMInvocationError(message=f"Bedrock error: {error_msg}", model=model,
-				error_code=f"BEDROCK_{error_code}")
+									 error_code=f"BEDROCK_{error_code}")
 		except Exception as e:
 			logger.error("Bedrock invocation failed unexpectedly", model=model, error=str(e))
 			raise LLMInvocationError(message=f"Bedrock invocation failed: {e}", model=model, cause=e)
@@ -197,14 +231,14 @@ class BedrockLLMClient(LLMClientProtocol):
 		
 		if "claude" in model_lower or "anthropic" in model_lower:
 			body={"anthropic_version": "bedrock-2023-05-31", "max_tokens": max_tokens, "temperature": temperature,
-				"messages": [{"role": "user", "content": prompt}]}
+				  "messages": [{"role": "user", "content": prompt}]}
 			if system_prompt:
 				body["system"]=system_prompt
 			return body
 		
 		elif "titan" in model_lower:
 			return {"inputText": prompt,
-				"textGenerationConfig": {"maxTokenCount": max_tokens, "temperature": temperature}}
+					"textGenerationConfig": {"maxTokenCount": max_tokens, "temperature": temperature}}
 		
 		else:
 			return {"prompt": prompt, "max_tokens": max_tokens, "temperature": temperature}
@@ -247,12 +281,13 @@ def create_llm_client(config: dict) -> LLMClientProtocol:
 	if provider=="openai":
 		logger.info("Using OpenAI LLM client", model=llm_config.get("openai_model", "gpt-4o-mini"))
 		return OpenAILLMClient(api_key=llm_config.get("openai_api_key"),
-			default_model=llm_config.get("openai_model", "gpt-4o-mini"), max_retries=llm_config.get("max_retries", 3), )
+							   default_model=llm_config.get("openai_model", "gpt-4o-mini"),
+							   max_retries=llm_config.get("max_retries", 3), )
 	
 	elif provider=="bedrock":
 		logger.info("Using Bedrock LLM client", region=llm_config.get("bedrock_region", "us-east-1"))
 		return BedrockLLMClient(region=llm_config.get("bedrock_region", "us-east-1"),
-			max_retries=llm_config.get("max_retries", 3), )
+								max_retries=llm_config.get("max_retries", 3), )
 	
 	else:
 		raise ValueError(f"Unknown LLM provider: {provider}")

@@ -36,9 +36,13 @@ from mcp_server.models.execution import ToolExecution
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool, ToolImplementationType
 from mcp_server.registry.tool_registry import get_tool_registry
-from shared_layer.logging import StructuredLogger, log_operation
+from shared_layer.logging import StructuredLogger, log_operation, LogContext
 
 logger=StructuredLogger.get_logger("mcp-server.tool-executor")
+
+# Performance thresholds for alerting
+SLOW_EXECUTION_WARNING_MS=3000  # 3 seconds
+SLOW_EXECUTION_ERROR_MS=10000  # 10 seconds
 
 
 class ToolExecutor:
@@ -97,6 +101,10 @@ class ToolExecutor:
 		start_time=time.time()
 		execution_id=f"exec_{uuid.uuid4().hex[:12]}"
 		
+		# Set execution context for all downstream logs
+		LogContext.set(business_id=business_id, session_id=session_id, execution_id=execution_id, tool_slug=tool_slug,
+			query_id=query_id)
+		
 		try:
 			# 1. Get tool from registry
 			registry=get_tool_registry()
@@ -110,7 +118,7 @@ class ToolExecutor:
 				raise ToolDisabledError(tool_slug=tool_slug)
 			
 			logger.debug("Executing tool", tool_slug=tool_slug, impl_type=tool.implementation_type.value,
-						 business_id=business_id)
+						 business_id=business_id, execution_id=execution_id, input_keys=list(input_data.keys()))
 			
 			# 3. Route to correct executor
 			result=await self._route_execution(tool=tool, business_id=business_id, user_id=user_id,
@@ -120,7 +128,7 @@ class ToolExecutor:
 			latency_ms=int((time.time() - start_time) * 1000)
 			result.latency_ms=latency_ms
 			
-			# 5. Log execution
+			# 5. Log execution to MongoDB
 			await self._log_execution(execution_id=execution_id, tool=tool, business_id=business_id, user_id=user_id,
 									  input_data=input_data, result=result, query_id=query_id, session_id=session_id)
 			
@@ -128,23 +136,43 @@ class ToolExecutor:
 			await registry.update_tool_analytics(tool_id=tool.tool_id, success=result.success, latency_ms=latency_ms,
 												 business_id=business_id)
 			
-			logger.info("Tool execution complete", tool_slug=tool_slug, business_id=business_id, success=result.success,
-						latency_ms=latency_ms)
+			# 7. Log completion with performance alerting
+			self._log_execution_complete(tool_slug=tool_slug, business_id=business_id, execution_id=execution_id,
+				success=result.success, latency_ms=latency_ms, tokens_used=result.tokens_used,
+				impl_type=tool.implementation_type.value)
 			
 			return result
 		
 		except (ToolNotFoundError, ToolDisabledError, ToolExecutionError) as e:
 			latency_ms=int((time.time() - start_time) * 1000)
-			logger.warning("Tool execution failed", tool_slug=tool_slug, business_id=business_id, error=str(e),
-						   latency_ms=latency_ms)
+			logger.warning("Tool execution failed", tool_slug=tool_slug, business_id=business_id,
+						   execution_id=execution_id, error=str(e),
+						   error_code=getattr(e, 'error_code', 'EXECUTION_ERROR'), latency_ms=latency_ms)
 			return ExecutionResult.error_result(error=str(e), error_code=getattr(e, 'error_code', 'EXECUTION_ERROR'),
 												latency_ms=latency_ms)
 		
 		except Exception as e:
 			latency_ms=int((time.time() - start_time) * 1000)
 			logger.error("Tool execution failed unexpectedly", tool_slug=tool_slug, business_id=business_id,
-						 error=str(e), latency_ms=latency_ms)
+						 execution_id=execution_id, error=str(e), error_type=type(e).__name__, latency_ms=latency_ms,
+						 exc_info=e)
 			return ExecutionResult.error_result(error=str(e), error_code="UNEXPECTED_ERROR", latency_ms=latency_ms)
+	
+	def _log_execution_complete(self, tool_slug: str, business_id: Optional[str], execution_id: str, success: bool,
+								latency_ms: int, tokens_used: int, impl_type: str) -> None:
+		"""Log execution completion with performance alerting."""
+		log_data={"tool_slug": tool_slug, "business_id": business_id, "execution_id": execution_id, "success": success,
+			"latency_ms": latency_ms, "tokens_used": tokens_used, "impl_type": impl_type}
+		
+		# Performance alerting
+		if latency_ms >= SLOW_EXECUTION_ERROR_MS:
+			logger.error("SLOW EXECUTION - Critical", alert_type="slow_execution_critical",
+						 threshold_ms=SLOW_EXECUTION_ERROR_MS, **log_data)
+		elif latency_ms >= SLOW_EXECUTION_WARNING_MS:
+			logger.warning("SLOW EXECUTION - Warning", alert_type="slow_execution_warning",
+						   threshold_ms=SLOW_EXECUTION_WARNING_MS, **log_data)
+		else:
+			logger.info("Tool execution complete", **log_data)
 	
 	async def _route_execution(self, tool: Tool, business_id: Optional[str], user_id: Optional[str],
 							   input_data: Dict[str, Any]) -> ExecutionResult:

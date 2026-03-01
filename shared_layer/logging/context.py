@@ -34,6 +34,10 @@ class LogContextData:
 	business_id: Optional[str]=None
 	session_id: Optional[str]=None
 	component: Optional[str]=None
+	# MCP Server specific fields
+	execution_id: Optional[str]=None
+	tool_slug: Optional[str]=None
+	query_id: Optional[str]=None
 	extra: Dict[str, Any]=field(default_factory=dict)
 
 
@@ -61,7 +65,8 @@ class LogContext:
 	
 	@classmethod
 	def set(cls, trace_id: Optional[str] = None, business_id: Optional[str] = None, session_id: Optional[str] = None,
-			component: Optional[str] = None, **extra: Any) -> None:
+			component: Optional[str] = None, execution_id: Optional[str] = None, tool_slug: Optional[str] = None,
+			query_id: Optional[str] = None, **extra: Any) -> None:
 		"""Set context values. Only non-None values are updated.
 		
 		Args:
@@ -69,6 +74,9 @@ class LogContext:
 			business_id: Business/tenant identifier
 			session_id: Session identifier
 			component: Component name (e.g., "MCPClient", "PromptBuilder")
+			execution_id: Tool execution identifier (MCP Server)
+			tool_slug: Tool being executed (MCP Server)
+			query_id: Query identifier for tracing
 			**extra: Additional key-value pairs for request-specific data
 		"""
 		current=cls._get_dict()
@@ -80,6 +88,12 @@ class LogContext:
 			current["session_id"]=session_id
 		if component is not None:
 			current["component"]=component
+		if execution_id is not None:
+			current["execution_id"]=execution_id
+		if tool_slug is not None:
+			current["tool_slug"]=tool_slug
+		if query_id is not None:
+			current["query_id"]=query_id
 		if extra:
 			current.setdefault("extra", {}).update(extra)
 		_log_context.set(current)
@@ -93,7 +107,9 @@ class LogContext:
 		"""
 		data=cls._get_dict()
 		return LogContextData(trace_id=data.get("trace_id"), business_id=data.get("business_id"),
-			session_id=data.get("session_id"), component=data.get("component"), extra=data.get("extra", {}))
+			session_id=data.get("session_id"), component=data.get("component"),
+			execution_id=data.get("execution_id"), tool_slug=data.get("tool_slug"),
+			query_id=data.get("query_id"), extra=data.get("extra", {}))
 	
 	@classmethod
 	def get_dict(cls) -> Dict[str, Any]:
@@ -113,6 +129,12 @@ class LogContext:
 			result["session_id"]=data["session_id"]
 		if data.get("component"):
 			result["component"]=data["component"]
+		if data.get("execution_id"):
+			result["execution_id"]=data["execution_id"]
+		if data.get("tool_slug"):
+			result["tool_slug"]=data["tool_slug"]
+		if data.get("query_id"):
+			result["query_id"]=data["query_id"]
 		if data.get("extra"):
 			result.update(data["extra"])
 		return result

@@ -42,61 +42,61 @@ from shared_layer.logging import StructuredLogger
 logger=StructuredLogger.get_logger("mcp-server.di")
 
 # Path to config file
-CONFIG_FILE = Path(__file__).parent.parent / "config" / "mcp_server_config.yaml"
+CONFIG_FILE=Path(__file__).parent.parent / "config" / "mcp_server_config.yaml"
 
 # Global config cache for factory functions
-_loaded_config: dict = {}
+_loaded_config: dict={}
 
 
 def load_config() -> dict:
-    """
-    Load configuration from YAML file with environment variable overrides.
-    
-    Environment variables take precedence over YAML values:
-    - AWS_REGION overrides llm.bedrock_region
-    - OPENAI_API_KEY overrides llm.openai_api_key
-    - MONGODB_URI is used directly (not in YAML for security)
-    - REDIS_HOST overrides redis.host
-    
-    Returns:
-        Configuration dictionary
-    """
-    global _loaded_config
-    
-    # Load from YAML
-    if CONFIG_FILE.exists():
-        with open(CONFIG_FILE, 'r') as f:
-            config = yaml.safe_load(f)
-        logger.info("Configuration loaded", source=str(CONFIG_FILE))
-    else:
-        logger.warning("Config file not found, using defaults", path=str(CONFIG_FILE))
-        config = {}
-    
-    # Environment variable overrides
-    if os.getenv("AWS_REGION"):
-        config.setdefault("llm", {})["bedrock_region"] = os.getenv("AWS_REGION")
-    
-    if os.getenv("OPENAI_API_KEY"):
-        config.setdefault("llm", {})["openai_api_key"] = os.getenv("OPENAI_API_KEY")
-    
-    if os.getenv("REDIS_HOST"):
-        config.setdefault("redis", {})["host"] = os.getenv("REDIS_HOST")
-    
-    if os.getenv("MCP_PORT"):
-        config.setdefault("server", {})["port"] = int(os.getenv("MCP_PORT"))
-    
-    # Cache for factory functions
-    _loaded_config = config
-    
-    return config
+	"""
+	Load configuration from YAML file with environment variable overrides.
+	
+	Environment variables take precedence over YAML values:
+	- AWS_REGION overrides llm.bedrock_region
+	- OPENAI_API_KEY overrides llm.openai_api_key
+	- MONGODB_URI is used directly (not in YAML for security)
+	- REDIS_HOST overrides redis.host
+	
+	Returns:
+		Configuration dictionary
+	"""
+	global _loaded_config
+	
+	# Load from YAML
+	if CONFIG_FILE.exists():
+		with open(CONFIG_FILE, 'r') as f:
+			config=yaml.safe_load(f)
+		logger.info("Configuration loaded", source=str(CONFIG_FILE))
+	else:
+		logger.warning("Config file not found, using defaults", path=str(CONFIG_FILE))
+		config={}
+	
+	# Environment variable overrides
+	if os.getenv("AWS_REGION"):
+		config.setdefault("llm", {})["bedrock_region"]=os.getenv("AWS_REGION")
+	
+	if os.getenv("OPENAI_API_KEY"):
+		config.setdefault("llm", {})["openai_api_key"]=os.getenv("OPENAI_API_KEY")
+	
+	if os.getenv("REDIS_HOST"):
+		config.setdefault("redis", {})["host"]=os.getenv("REDIS_HOST")
+	
+	if os.getenv("MCP_PORT"):
+		config.setdefault("server", {})["port"]=int(os.getenv("MCP_PORT"))
+	
+	# Cache for factory functions
+	_loaded_config=config
+	
+	return config
 
 
 def _create_llm_client():
-    """Factory function to create LLM client based on config."""
-    global _loaded_config
-    if not _loaded_config:
-        _loaded_config = load_config()
-    return create_llm_client(_loaded_config)
+	"""Factory function to create LLM client based on config."""
+	global _loaded_config
+	if not _loaded_config:
+		_loaded_config=load_config()
+	return create_llm_client(_loaded_config)
 
 
 def _create_resolver_registry(document_resolver: DocumentResolver, client_resolver: ClientResolver) -> ResolverRegistry:
@@ -146,12 +146,12 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# ═══════════════════════════════════════════════════════════════════════════
 	
 	document_resolver=providers.Singleton(DocumentResolver, db=db, max_chunks=config.resolver.max_chunks,
-		max_content_length=config.resolver.max_content_length, )
+										  max_content_length=config.resolver.max_content_length, )
 	
 	client_resolver=providers.Singleton(ClientResolver, db=db, )
 	
 	resolver_registry=providers.Singleton(_create_resolver_registry, document_resolver=document_resolver,
-		client_resolver=client_resolver, )
+										  client_resolver=client_resolver, )
 	
 	# ═══════════════════════════════════════════════════════════════════════════
 	# TEMPLATE EXECUTOR
@@ -161,8 +161,9 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	llm_client=providers.Singleton(_create_llm_client)
 	
 	template_executor=providers.Singleton(TemplateExecutor, llm_client=llm_client, resolver_registry=resolver_registry,
-		default_model=config.llm.openai_model, default_max_tokens=config.llm.default_max_tokens,
-		default_temperature=config.llm.default_temperature, )
+										  default_model=config.llm.openai_model,
+										  default_max_tokens=config.llm.default_max_tokens,
+										  default_temperature=config.llm.default_temperature, )
 	
 	# ═══════════════════════════════════════════════════════════════════════════
 	# NATIVE EXECUTOR
@@ -173,4 +174,4 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	handler_registry=providers.Singleton(_create_handler_registry, document_search_handler=document_search_handler, )
 	
 	native_executor=providers.Singleton(NativeExecutor, handler_registry=handler_registry,
-		resolver_registry=resolver_registry, )
+										resolver_registry=resolver_registry, )

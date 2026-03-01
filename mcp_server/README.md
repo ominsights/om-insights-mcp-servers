@@ -357,8 +357,9 @@ class DietaryFilterTool(BaseTool):
 
 # Register metadata
 register_tool_metadata(name="dietary_filter", description="Find menu items matching dietary requirements",
-	layer=ToolLayer.DOMAIN, layer_path="food_beverage", module_path="mcp_server.tools.domains.food_beverage.dietary",
-	domain="food_beverage", tags=["dietary", "vegan", "vegetarian"])
+					   layer=ToolLayer.DOMAIN, layer_path="food_beverage",
+					   module_path="mcp_server.tools.domains.food_beverage.dietary", domain="food_beverage",
+					   tags=["dietary", "vegan", "vegetarian"])
 ```
 
 ### 2. Add Import
