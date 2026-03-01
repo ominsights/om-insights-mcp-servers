@@ -8,29 +8,95 @@ Following Context Engine's pattern.
 
 Provides BOTH template and native executors with shared infrastructure:
 - Resolvers (shared by both)
-- LLM client (template only)
+- LLM client (template only) - OpenAI or Bedrock based on config
 - Handler registry (native only)
 
+Configuration is loaded from mcp_server/config/mcp_server_config.yaml
+
 Usage:
+    from mcp_server.di import ExecutorContainer, load_config
+    
+    config = load_config()
     container = ExecutorContainer()
-    container.config.from_dict(DEFAULT_CONFIG)
+    container.config.from_dict(config)
     container.db.override(providers.Object(db_instance))
     
     template_exec = container.template_executor()
     native_exec = container.native_executor()
 """
 
+import os
+from pathlib import Path
+
+import yaml
 from dependency_injector import containers, providers
 
 from mcp_server.executor.handlers import HandlerRegistry
 from mcp_server.executor.handlers.core import DocumentSearchHandler
-from mcp_server.executor.llm_client import BedrockLLMClient
+from mcp_server.executor.llm_client import create_llm_client
 from mcp_server.executor.native_executor import NativeExecutor
 from mcp_server.executor.resolvers import ResolverRegistry, DocumentResolver, ClientResolver
 from mcp_server.executor.template_executor import TemplateExecutor
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.di")
+
+# Path to config file
+CONFIG_FILE = Path(__file__).parent.parent / "config" / "mcp_server_config.yaml"
+
+# Global config cache for factory functions
+_loaded_config: dict = {}
+
+
+def load_config() -> dict:
+    """
+    Load configuration from YAML file with environment variable overrides.
+    
+    Environment variables take precedence over YAML values:
+    - AWS_REGION overrides llm.bedrock_region
+    - OPENAI_API_KEY overrides llm.openai_api_key
+    - MONGODB_URI is used directly (not in YAML for security)
+    - REDIS_HOST overrides redis.host
+    
+    Returns:
+        Configuration dictionary
+    """
+    global _loaded_config
+    
+    # Load from YAML
+    if CONFIG_FILE.exists():
+        with open(CONFIG_FILE, 'r') as f:
+            config = yaml.safe_load(f)
+        logger.info("Configuration loaded", source=str(CONFIG_FILE))
+    else:
+        logger.warning("Config file not found, using defaults", path=str(CONFIG_FILE))
+        config = {}
+    
+    # Environment variable overrides
+    if os.getenv("AWS_REGION"):
+        config.setdefault("llm", {})["bedrock_region"] = os.getenv("AWS_REGION")
+    
+    if os.getenv("OPENAI_API_KEY"):
+        config.setdefault("llm", {})["openai_api_key"] = os.getenv("OPENAI_API_KEY")
+    
+    if os.getenv("REDIS_HOST"):
+        config.setdefault("redis", {})["host"] = os.getenv("REDIS_HOST")
+    
+    if os.getenv("MCP_PORT"):
+        config.setdefault("server", {})["port"] = int(os.getenv("MCP_PORT"))
+    
+    # Cache for factory functions
+    _loaded_config = config
+    
+    return config
+
+
+def _create_llm_client():
+    """Factory function to create LLM client based on config."""
+    global _loaded_config
+    if not _loaded_config:
+        _loaded_config = load_config()
+    return create_llm_client(_loaded_config)
 
 
 def _create_resolver_registry(document_resolver: DocumentResolver, client_resolver: ClientResolver) -> ResolverRegistry:
@@ -91,10 +157,11 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# TEMPLATE EXECUTOR
 	# ═══════════════════════════════════════════════════════════════════════════
 	
-	llm_client=providers.Singleton(BedrockLLMClient, region=config.aws_region, )
+	# LLM client created via factory (OpenAI or Bedrock based on config)
+	llm_client=providers.Singleton(_create_llm_client)
 	
 	template_executor=providers.Singleton(TemplateExecutor, llm_client=llm_client, resolver_registry=resolver_registry,
-		default_model=config.llm.default_model, default_max_tokens=config.llm.default_max_tokens,
+		default_model=config.llm.openai_model, default_max_tokens=config.llm.default_max_tokens,
 		default_temperature=config.llm.default_temperature, )
 	
 	# ═══════════════════════════════════════════════════════════════════════════
@@ -107,9 +174,3 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	
 	native_executor=providers.Singleton(NativeExecutor, handler_registry=handler_registry,
 		resolver_registry=resolver_registry, )
-
-
-# Default configuration
-DEFAULT_CONFIG={"aws_region": "us-east-1", "resolver": {"max_chunks": 100, "max_content_length": 100000, },
-	"llm": {"default_model": "anthropic.claude-3-haiku-20240307-v1:0", "default_max_tokens": 1000,
-		"default_temperature": 0.3, }, }

@@ -1,34 +1,52 @@
-llm:
-  # Model name (required)
-  model: "gpt-4o-mini"
-  # Temperature for LLM generation (default: 0.0, range: 0-2)
-  temperature: 0
-  # OpenAI API key (required)
-  api_key: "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"
+# MCP Server Configuration
+# ========================
+# This is the primary configuration file for MCP Server.
+# Secrets should be overridden via environment variables.
 
-# Redis Configuration (for session memory, metrics, and caching)
+# Server settings
+server:
+  name: "OmInsights MCP Server"
+  version: "2.1.0"
+  port: 8001
+  transport: "sse"  # sse, stdio, streamable-http
+
+# LLM Configuration (OpenAI - for development)
+# For production, switch to AWS Bedrock
+llm:
+  provider: "openai"  # openai or bedrock
+  # OpenAI settings
+  openai_api_key: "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"
+  openai_model: "gpt-4o-mini"
+  # Bedrock settings (for production)
+  bedrock_model: "anthropic.claude-3-haiku-20240307-v1:0"
+  bedrock_region: "us-east-1"
+  # Common settings
+  default_max_tokens: 1000
+  default_temperature: 0.3
+  max_retries: 3
+  retry_base_delay: 1.0
+
+# Resolver Configuration
+resolver:
+  max_chunks: 100
+  max_content_length: 100000
+
+# MongoDB Configuration
+# URI should be set via MONGODB_URI environment variable
+mongo:
+  database: "ominsights"
+  tools_collection: "tools"
+  executions_collection: "tool_executions"
+
+# Redis Configuration (for caching)
+# Host should be set via REDIS_HOST environment variable
 redis:
-  # Local/Development Redis
-  host: localhost
+  host: "localhost"
   port: 6379
   use_tls: false
-  # Connection settings
-  socket_connect_timeout: 5
-  socket_timeout: 5
-  decode_responses: true
+  cache_ttl_seconds: 300
 
-# AWS ElastiCache/Valkey Configuration (for production)
-elasticache:
-  # Set endpoint to enable ElastiCache (overrides redis config)
-  endpoint: ""  # e.g., "ominisghtscache-zilfkn.serverless.use1.cache.amazonaws.com"
-  port: 6379
-  use_tls: true
-
-# MongoDB Configuration (required)
-mongo:
-  # MongoDB connection URI (required)
-  uri: "mongodb+srv://ominsights1:xIbYfjmt4lvQebmP@ominsightscluster1.x9cy7ib.mongodb.net/"
-  # Database name (required)
-  db_name: "summarization"
-  # Collection name for long-term summaries (required)
-  collection_name: "longterm_summaries"
+# Tool Registry Settings
+registry:
+  cache_ttl_seconds: 300
+  enable_redis_cache: true

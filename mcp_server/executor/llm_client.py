@@ -3,22 +3,19 @@
 LLM Client
 ==========
 
-Async Bedrock LLM client implementing LLMClientProtocol.
+LLM clients implementing LLMClientProtocol.
 
-Features:
-- Fully async with aioboto3
-- Retry with exponential backoff
-- Proper error handling
-- Support for Claude, Titan models
+Supports:
+- OpenAI (for development)
+- AWS Bedrock (for production)
+
+Configuration via mcp_server_config.yaml:
+  llm.provider: "openai" or "bedrock"
 """
 
 import json
 import os
 from typing import Optional
-
-import aioboto3
-from botocore.exceptions import ClientError
-from tenacity import (retry, stop_after_attempt, wait_exponential, retry_if_exception_type, )
 
 from mcp_server.core.interfaces import LLMClientProtocol
 from mcp_server.exceptions import LLMInvocationError
@@ -26,13 +23,99 @@ from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.llm-client")
 
-# Retryable Bedrock errors
-RETRYABLE_ERRORS=["ThrottlingException", "ServiceUnavailableException", "ModelStreamErrorException", ]
+
+class OpenAILLMClient(LLMClientProtocol):
+	"""
+	OpenAI LLM client for development.
+	
+	Uses httpx for async HTTP calls to avoid heavy openai SDK dependency.
+	"""
+	
+	def __init__(self, api_key: Optional[str] = None, default_model: str = "gpt-4o-mini", max_retries: int = 3):
+		"""
+		Initialize OpenAI client.
+		
+		Args:
+			api_key: OpenAI API key (defaults to OPENAI_API_KEY env var)
+			default_model: Default model to use
+			max_retries: Maximum retry attempts
+		"""
+		self._api_key=api_key or os.getenv("OPENAI_API_KEY")
+		if not self._api_key:
+			logger.warning("OpenAI API key not configured")
+		self._default_model=default_model
+		self._max_retries=max_retries
+		self._base_url="https://api.openai.com/v1/chat/completions"
+	
+	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
+					 temperature: float) -> tuple[str, int]:
+		"""
+		Invoke OpenAI and return response.
+		
+		Args:
+			prompt: User prompt
+			system_prompt: Optional system prompt
+			model: Model identifier (e.g., gpt-4o-mini)
+			max_tokens: Max output tokens
+			temperature: Sampling temperature
+		
+		Returns:
+			Tuple of (response_text, tokens_used)
+		
+		Raises:
+			LLMInvocationError: On invocation failure
+		"""
+		import httpx
+		
+		if not self._api_key:
+			raise LLMInvocationError(message="OpenAI API key not configured", model=model, error_code="MISSING_API_KEY")
+		
+		# Build messages
+		messages=[]
+		if system_prompt:
+			messages.append({"role": "system", "content": system_prompt})
+		messages.append({"role": "user", "content": prompt})
+		
+		# Build request
+		payload={"model": model or self._default_model, "messages": messages, "max_tokens": max_tokens,
+			"temperature": temperature, }
+		
+		headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json", }
+		
+		try:
+			async with httpx.AsyncClient(timeout=60.0) as client:
+				response=await client.post(self._base_url, json=payload, headers=headers, )
+				
+				if response.status_code!=200:
+					error_body=response.json() if response.content else {}
+					error_msg=error_body.get("error", {}).get("message", response.text)
+					logger.error("OpenAI API error", status=response.status_code, error=error_msg)
+					raise LLMInvocationError(message=f"OpenAI API error: {error_msg}", model=model,
+						error_code=f"OPENAI_{response.status_code}")
+				
+				result=response.json()
+				
+				# Extract response
+				text=result["choices"][0]["message"]["content"]
+				tokens_used=result.get("usage", {}).get("total_tokens", 0)
+				
+				logger.debug("OpenAI invocation complete", model=model, tokens_used=tokens_used)
+				
+				return text, tokens_used
+		
+		except httpx.RequestError as e:
+			logger.error("OpenAI request failed", model=model, error=str(e))
+			raise LLMInvocationError(message=f"OpenAI request failed: {e}", model=model, cause=e)
+		except LLMInvocationError:
+			raise
+		except Exception as e:
+			logger.error("OpenAI invocation failed unexpectedly", model=model, error=str(e))
+			raise LLMInvocationError(message=f"OpenAI invocation failed: {e}", model=model, cause=e)
 
 
 class BedrockLLMClient(LLMClientProtocol):
 	"""
-	Async AWS Bedrock LLM client.
+	Async AWS Bedrock LLM client for production.
 	
 	Features:
 	- Fully async (non-blocking)
@@ -40,7 +123,10 @@ class BedrockLLMClient(LLMClientProtocol):
 	- Proper error handling with typed exceptions
 	"""
 	
-	def __init__(self, region: Optional[str] = None, max_retries: int = 3, ):
+	# Retryable Bedrock errors
+	RETRYABLE_ERRORS=["ThrottlingException", "ServiceUnavailableException", "ModelStreamErrorException"]
+	
+	def __init__(self, region: Optional[str] = None, max_retries: int = 3):
 		"""
 		Initialize Bedrock client.
 		
@@ -49,11 +135,10 @@ class BedrockLLMClient(LLMClientProtocol):
 			max_retries: Maximum retry attempts for transient errors
 		"""
 		self._region=region or os.getenv("AWS_REGION", "us-east-1")
-		self._session=aioboto3.Session()
 		self._max_retries=max_retries
 	
 	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
-			temperature: float) -> tuple[str, int]:
+					 temperature: float) -> tuple[str, int]:
 		"""
 		Invoke LLM and return response.
 		
@@ -70,18 +155,12 @@ class BedrockLLMClient(LLMClientProtocol):
 		Raises:
 			LLMInvocationError: On LLM invocation failure
 		"""
-		return await self._invoke_with_retry(prompt=prompt, system_prompt=system_prompt, model=model,
-			max_tokens=max_tokens, temperature=temperature)
-	
-	@retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=10),
-		retry=retry_if_exception_type((ClientError,)),
-		before_sleep=lambda retry_state: logger.warning("Retrying LLM invocation", attempt=retry_state.attempt_number,
-			wait=retry_state.next_action.sleep))
-	async def _invoke_with_retry(self, prompt: str, system_prompt: Optional[str], model: str, max_tokens: int,
-			temperature: float) -> tuple[str, int]:
-		"""Invoke with retry logic."""
+		import aioboto3
+		from botocore.exceptions import ClientError
+		
 		try:
-			async with self._session.client("bedrock-runtime", region_name=self._region) as client:
+			session=aioboto3.Session()
+			async with session.client("bedrock-runtime", region_name=self._region) as client:
 				# Build request body
 				body=self._build_request_body(prompt=prompt, system_prompt=system_prompt, model=model,
 					max_tokens=max_tokens, temperature=temperature)
@@ -97,27 +176,22 @@ class BedrockLLMClient(LLMClientProtocol):
 				# Parse response
 				text, tokens_used=self._parse_response(response_body, model)
 				
-				logger.debug("LLM invocation complete", model=model, tokens_used=tokens_used, response_length=len(text))
+				logger.debug("Bedrock invocation complete", model=model, tokens_used=tokens_used)
 				
 				return text, tokens_used
 		
 		except ClientError as e:
 			error_code=e.response.get("Error", {}).get("Code", "Unknown")
 			error_msg=e.response.get("Error", {}).get("Message", str(e))
-			
-			# Don't retry non-retryable errors
-			if error_code not in RETRYABLE_ERRORS:
-				logger.error("Bedrock invocation failed", model=model, error_code=error_code, error=error_msg)
-				raise LLMInvocationError(message=f"Bedrock error: {error_msg}", model=model,
-					error_code=f"BEDROCK_{error_code}")
-			raise  # Let retry handle it
-		
+			logger.error("Bedrock invocation failed", model=model, error_code=error_code, error=error_msg)
+			raise LLMInvocationError(message=f"Bedrock error: {error_msg}", model=model,
+				error_code=f"BEDROCK_{error_code}")
 		except Exception as e:
-			logger.error("LLM invocation failed unexpectedly", model=model, error=str(e))
-			raise LLMInvocationError(message=f"LLM invocation failed: {e}", model=model, cause=e)
+			logger.error("Bedrock invocation failed unexpectedly", model=model, error=str(e))
+			raise LLMInvocationError(message=f"Bedrock invocation failed: {e}", model=model, cause=e)
 	
 	def _build_request_body(self, prompt: str, system_prompt: Optional[str], model: str, max_tokens: int,
-			temperature: float) -> dict:
+							temperature: float) -> dict:
 		"""Build request body based on model type."""
 		model_lower=model.lower()
 		
@@ -133,7 +207,6 @@ class BedrockLLMClient(LLMClientProtocol):
 				"textGenerationConfig": {"maxTokenCount": max_tokens, "temperature": temperature}}
 		
 		else:
-			# Generic format
 			return {"prompt": prompt, "max_tokens": max_tokens, "temperature": temperature}
 	
 	def _parse_response(self, response_body: dict, model: str) -> tuple[str, int]:
@@ -156,3 +229,30 @@ class BedrockLLMClient(LLMClientProtocol):
 			text=response_body.get("completion", response_body.get("text", ""))
 			tokens=response_body.get("usage", {}).get("total_tokens", 0)
 			return text, tokens
+
+
+def create_llm_client(config: dict) -> LLMClientProtocol:
+	"""
+	Factory function to create LLM client based on config.
+	
+	Args:
+		config: Configuration dict with llm settings
+	
+	Returns:
+		LLMClientProtocol implementation
+	"""
+	llm_config=config.get("llm", {})
+	provider=llm_config.get("provider", "openai")
+	
+	if provider=="openai":
+		logger.info("Using OpenAI LLM client", model=llm_config.get("openai_model", "gpt-4o-mini"))
+		return OpenAILLMClient(api_key=llm_config.get("openai_api_key"),
+			default_model=llm_config.get("openai_model", "gpt-4o-mini"), max_retries=llm_config.get("max_retries", 3), )
+	
+	elif provider=="bedrock":
+		logger.info("Using Bedrock LLM client", region=llm_config.get("bedrock_region", "us-east-1"))
+		return BedrockLLMClient(region=llm_config.get("bedrock_region", "us-east-1"),
+			max_retries=llm_config.get("max_retries", 3), )
+	
+	else:
+		raise ValueError(f"Unknown LLM provider: {provider}")

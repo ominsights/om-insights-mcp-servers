@@ -174,28 +174,21 @@ Context Engine Client
 ```python
 # 1. Connect once, reuse connection
 async with sse_client(MCP_URL) as (read, write):
-    async with ClientSession(read, write) as session:
-        await session.initialize()
-        
-        # 2. Discover tools for this business (cache this!)
-        tools_result = await session.call_tool(
-            "get_available_tools",
-            {"business_id": business_id}
-        )
-        available_tools = parse_tools(tools_result)
-        
-        # 3. Send to LLM with available tools only
-        response = await llm.chat(
-            messages=[{"role": "user", "content": user_query}],
-            tools=available_tools  # Only enabled tools!
-        )
-        
-        # 4. Execute tool calls
-        for tool_call in response.tool_calls:
-            result = await session.call_tool(
-                tool_call.name,
-                {"business_id": business_id, **tool_call.args}
-            )
+	async with ClientSession(read, write) as session:
+		await session.initialize()
+		
+		# 2. Discover tools for this business (cache this!)
+		tools_result=await session.call_tool("get_available_tools", {"business_id": business_id})
+		available_tools=parse_tools(tools_result)
+		
+		# 3. Send to LLM with available tools only
+		response=await llm.chat(messages=[{"role": "user", "content": user_query}], tools=available_tools
+			# Only enabled tools!
+		)
+		
+		# 4. Execute tool calls
+		for tool_call in response.tool_calls:
+			result=await session.call_tool(tool_call.name, {"business_id": business_id, **tool_call.args})
 ```
 
 ### Performance Optimizations
@@ -205,16 +198,17 @@ async with sse_client(MCP_URL) as (read, write):
 ```python
 # Cache get_available_tools response per business
 # TTL: 5 minutes (matches SSM cache)
-TOOL_CACHE = {}
+TOOL_CACHE={}
+
 
 async def get_tools_for_business(session, business_id):
-    if business_id in TOOL_CACHE:
-        return TOOL_CACHE[business_id]
-    
-    result = await session.call_tool("get_available_tools", {"business_id": business_id})
-    tools = parse_tools(result)
-    TOOL_CACHE[business_id] = tools
-    return tools
+	if business_id in TOOL_CACHE:
+		return TOOL_CACHE[business_id]
+	
+	result=await session.call_tool("get_available_tools", {"business_id": business_id})
+	tools=parse_tools(result)
+	TOOL_CACHE[business_id]=tools
+	return tools
 ```
 
 #### 2. Connection Pooling
@@ -222,13 +216,13 @@ async def get_tools_for_business(session, business_id):
 ```python
 # Reuse MCP connections - don't create per request
 class MCPConnectionPool:
-    def __init__(self, url, pool_size=10):
-        self.url = url
-        self.pool = asyncio.Queue(maxsize=pool_size)
-    
-    async def get_session(self):
-        # Return existing or create new
-        ...
+	def __init__(self, url, pool_size=10):
+		self.url=url
+		self.pool=asyncio.Queue(maxsize=pool_size)
+	
+	async def get_session(self):
+		# Return existing or create new
+		...
 ```
 
 #### 3. Parallel Tool Calls
@@ -236,11 +230,8 @@ class MCPConnectionPool:
 ```python
 # If LLM requests multiple tools, call in parallel
 async def execute_tools(session, tool_calls, business_id):
-    tasks = [
-        session.call_tool(tc.name, {"business_id": business_id, **tc.args})
-        for tc in tool_calls
-    ]
-    return await asyncio.gather(*tasks)
+	tasks=[session.call_tool(tc.name, {"business_id": business_id, **tc.args}) for tc in tool_calls]
+	return await asyncio.gather(*tasks)
 ```
 
 #### 4. Reduce LLM Token Usage
@@ -250,10 +241,10 @@ async def execute_tools(session, tool_calls, business_id):
 # This reduces prompt size and improves accuracy
 
 # BAD: Send all tools
-tools = get_all_mcp_tools()  # 900 tools!
+tools=get_all_mcp_tools()  # 900 tools!
 
 # GOOD: Send only enabled tools
-tools = await get_tools_for_business(session, business_id)  # 7 tools
+tools=await get_tools_for_business(session, business_id)  # 7 tools
 ```
 
 ### Example Client Implementation
@@ -267,61 +258,54 @@ import json
 from mcp import ClientSession
 from mcp.client.sse import sse_client
 
-MCP_URL = "http://localhost:8000/sse"
+MCP_URL="http://localhost:8000/sse"
+
 
 class ContextEngineClient:
-    def __init__(self):
-        self.tool_cache = {}
-    
-    async def query(self, business_id: str, user_message: str) -> str:
-        async with sse_client(MCP_URL) as (read, write):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                
-                # Get available tools (cached)
-                tools = await self._get_tools(session, business_id)
-                
-                # Select tool based on query (simplified - use LLM in production)
-                tool_name, args = self._select_tool(user_message, tools)
-                
-                # Call tool
-                result = await session.call_tool(
-                    tool_name,
-                    {"business_id": business_id, **args}
-                )
-                
-                return json.loads(result.content[0].text)
-    
-    async def _get_tools(self, session, business_id):
-        if business_id not in self.tool_cache:
-            result = await session.call_tool(
-                "get_available_tools",
-                {"business_id": business_id}
-            )
-            data = json.loads(result.content[0].text)
-            self.tool_cache[business_id] = data["available_tools"]
-        return self.tool_cache[business_id]
-    
-    def _select_tool(self, query, tools):
-        # Simplified tool selection - use LLM in production
-        query_lower = query.lower()
-        if "menu" in query_lower or "coffee" in query_lower:
-            return "search_menu", {"category": "coffee" if "coffee" in query_lower else None}
-        elif "wifi" in query_lower:
-            return "wifi_info", {}
-        elif "hour" in query_lower or "location" in query_lower:
-            return "get_business_info", {}
-        return "get_business_info", {}
+	def __init__(self):
+		self.tool_cache={}
+	
+	async def query(self, business_id: str, user_message: str) -> str:
+		async with sse_client(MCP_URL) as (read, write):
+			async with ClientSession(read, write) as session:
+				await session.initialize()
+				
+				# Get available tools (cached)
+				tools=await self._get_tools(session, business_id)
+				
+				# Select tool based on query (simplified - use LLM in production)
+				tool_name, args=self._select_tool(user_message, tools)
+				
+				# Call tool
+				result=await session.call_tool(tool_name, {"business_id": business_id, **args})
+				
+				return json.loads(result.content[0].text)
+	
+	async def _get_tools(self, session, business_id):
+		if business_id not in self.tool_cache:
+			result=await session.call_tool("get_available_tools", {"business_id": business_id})
+			data=json.loads(result.content[0].text)
+			self.tool_cache[business_id]=data["available_tools"]
+		return self.tool_cache[business_id]
+	
+	def _select_tool(self, query, tools):
+		# Simplified tool selection - use LLM in production
+		query_lower=query.lower()
+		if "menu" in query_lower or "coffee" in query_lower:
+			return "search_menu", {"category": "coffee" if "coffee" in query_lower else None}
+		elif "wifi" in query_lower:
+			return "wifi_info", {}
+		elif "hour" in query_lower or "location" in query_lower:
+			return "get_business_info", {}
+		return "get_business_info", {}
 
 
 # Usage
 async def main():
-    client = ContextEngineClient()
-    result = await client.query(
-        "drunken_monkey_hyd_001",
-        "What coffee drinks do you have?"
-    )
-    print(result)
+	client=ContextEngineClient()
+	result=await client.query("drunken_monkey_hyd_001", "What coffee drinks do you have?")
+	print(result)
+
 
 asyncio.run(main())
 ```
@@ -342,41 +326,39 @@ from pydantic import BaseModel, Field
 from mcp_server.tools.base import BaseTool, register_tool
 from mcp_server.tools.registry import register_tool_metadata, ToolLayer
 
+
 class DietaryInput(BaseModel):
-    business_id: str = Field(description="Business identifier")
-    dietary_type: str = Field(description="vegan, vegetarian, gluten-free")
+	business_id: str=Field(description="Business identifier")
+	dietary_type: str=Field(description="vegan, vegetarian, gluten-free")
+
 
 class DietaryOutput(BaseModel):
-    items: list
-    count: int
+	items: list
+	count: int
+
 
 @register_tool
 class DietaryFilterTool(BaseTool):
-    name = "dietary_filter"
-    description = "Find menu items matching dietary requirements"
+	name="dietary_filter"
+	description="Find menu items matching dietary requirements"
+	
+	@property
+	def input_model(self):
+		return DietaryInput
+	
+	@property
+	def output_model(self):
+		return DietaryOutput
+	
+	async def execute(self, business_id: str, dietary_type: str) -> DietaryOutput:
+		# Implementation
+		return DietaryOutput(items=[], count=0)
 
-    @property
-    def input_model(self):
-        return DietaryInput
-
-    @property
-    def output_model(self):
-        return DietaryOutput
-
-    async def execute(self, business_id: str, dietary_type: str) -> DietaryOutput:
-        # Implementation
-        return DietaryOutput(items=[], count=0)
 
 # Register metadata
-register_tool_metadata(
-    name="dietary_filter",
-    description="Find menu items matching dietary requirements",
-    layer=ToolLayer.DOMAIN,
-    layer_path="food_beverage",
-    module_path="mcp_server.tools.domains.food_beverage.dietary",
-    domain="food_beverage",
-    tags=["dietary", "vegan", "vegetarian"]
-)
+register_tool_metadata(name="dietary_filter", description="Find menu items matching dietary requirements",
+	layer=ToolLayer.DOMAIN, layer_path="food_beverage", module_path="mcp_server.tools.domains.food_beverage.dietary",
+	domain="food_beverage", tags=["dietary", "vegan", "vegetarian"])
 ```
 
 ### 2. Add Import
@@ -391,7 +373,10 @@ from mcp_server.tools.domains.food_beverage import dietary  # noqa: F401
 ```json
 // mcp_server/config/tools_fallback.json
 {
-  "food_beverage": ["search_menu", "dietary_filter"]
+  "food_beverage": [
+    "search_menu",
+    "dietary_filter"
+  ]
 }
 ```
 

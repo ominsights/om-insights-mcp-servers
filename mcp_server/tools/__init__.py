@@ -15,4 +15,4 @@ Tool execution is handled by the executor module.
 
 from mcp_server.tools.tool_gateway import register_tool_gateway
 
-__all__ = ["register_tool_gateway"]
+__all__=["register_tool_gateway"]

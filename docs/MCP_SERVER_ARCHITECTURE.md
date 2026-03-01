@@ -78,7 +78,186 @@ Context Engine → LLM → Final Response → User
 
 ---
 
-## 2. Architecture Overview
+## 2. End-to-End Flow: Document Search Example
+
+This section explains exactly what happens when a user searches their documents, from frontend to final response.
+
+### The Complete Journey
+
+```
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│  USER: "Find all clauses about termination in my rental agreement"              │
+└─────────────────────────────────────────────────────────────────────────────────┘
+                                        │
+                                        ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│  STEP 1: ADMIN PORTAL (Angular - Port 4200)                                     │
+│  ──────────────────────────────────────────                                     │
+│  • User types query in WorkBench chat                                           │
+│  • Frontend sends POST to Context Engine:                                       │
+│                                                                                 │
+│    POST /api/v1/query                                                           │
+│    {                                                                            │
+│      "query": "Find all clauses about termination in my rental agreement",      │
+│      "session_id": "sess_abc123",                                               │
+│      "business_id": "kumar_law_mum_001"                                         │
+│    }                                                                            │
+└─────────────────────────────────────────────────────────────────────────────────┘
+                                        │
+                                        ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│  STEP 2: CONTEXT ENGINE (Python - Port 8000)                                    │
+│  ───────────────────────────────────────────                                    │
+│                                                                                 │
+│  Phase 1: LOAD TOOLS                                                            │
+│  • Calls MCP Server: get_available_tools(business_id, domain="legal", tier)     │
+│  • Gets back list of tools user can access                                      │
+│                                                                                 │
+│  Phase 2: SELECT TOOL (LLM decides)                                             │
+│  • Sends to Claude: "User wants X. Available tools: [list]. Which tool?"        │
+│  • Claude responds: "Use document_search with query='termination clauses'"      │
+│                                                                                 │
+│  Phase 3: EXECUTE TOOL                                                          │
+│  • Calls MCP Server: execute_tool("document_search", {query, business_id})      │
+│                                                                                 │
+│  Phase 4: GENERATE RESPONSE                                                     │
+│  • Gets tool result (matching document chunks)                                  │
+│  • Sends to Claude: "Here's what the tool found. Generate helpful response."    │
+│  • Claude creates natural language answer with citations                        │
+└─────────────────────────────────────────────────────────────────────────────────┘
+                                        │
+                                        ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│  STEP 3: MCP SERVER (Python - Port 8001)                                        │
+│  ──────────────────────────────────────────                                     │
+│                                                                                 │
+│  3a. get_available_tools() - DISCOVERY                                          │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ • Queries MongoDB "tools" collection                                    │    │
+│  │ • Filters by: vertical (legal/ca/all), tier (free/pro/enterprise)       │    │
+│  │ • Returns: [{tool_id, name, description, input_schema}, ...]            │    │
+│  │                                                                         │    │
+│  │ Example response:                                                       │    │
+│  │ [                                                                       │    │
+│  │   {tool_id: "document_search", type: NATIVE, desc: "Search docs..."},   │    │
+│  │   {tool_id: "contract_analyzer", type: TEMPLATE, desc: "Analyze..."},   │    │
+│  │   {tool_id: "summarize", type: TEMPLATE, desc: "Summarize..."},         │    │
+│  │ ]                                                                       │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+│                                                                                 │
+│  3b. execute_tool() - EXECUTION                                                 │
+│  ┌─────────────────────────────────────────────────────────────────────────┐    │
+│  │ Context Engine calls: execute_tool("document_search", {...})            │    │
+│  │                                                                         │    │
+│  │ 1. Load tool from MongoDB                                               │    │
+│  │ 2. Read implementation_type field → "NATIVE"                            │    │
+│  │ 3. Route to NativeExecutor                                              │    │
+│  │ 4. NativeExecutor calls DocumentSearchHandler                           │    │
+│  │ 5. Handler queries vector store                                         │    │
+│  │ 6. Return: {success, data, latency_ms, tokens_used}                     │    │
+│  └─────────────────────────────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### How MCP Server Decides: NATIVE vs TEMPLATE
+
+The decision is NOT made by MCP Server - it's stored in the tool definition:
+
+```
+execute_tool("document_search", {...})
+        │
+        ▼
+┌───────────────────────────────┐
+│  1. Load tool from MongoDB    │
+│     tool.implementation_type  │
+│     = "NATIVE"                │  ← STORED IN DATABASE
+└───────────────────────────────┘
+        │
+        ▼
+┌───────────────────────────────┐
+│  2. _route_execution()        │
+│     impl_type = NATIVE        │
+└───────────────────────────────┘
+        │
+        ▼
+┌───────────────────────────────────────────────────────────────┐
+│  3. Switch on implementation_type                             │
+│                                                               │
+│     NATIVE ──────► NativeExecutor.execute()                   │
+│                    → Calls Python handler (DocumentSearch)    │
+│                    → Queries vector store                     │
+│                                                               │
+│     TEMPLATE ────► TemplateExecutor.execute()                 │
+│                    → Fills prompt template                    │
+│                    → Calls Bedrock Claude                     │
+│                                                               │
+│     COMPOSITE ───► (Not implemented yet)                      │
+│     EXTERNAL ────► (Not implemented yet)                      │
+└───────────────────────────────────────────────────────────────┘
+```
+
+### Tool Definition Examples (MongoDB)
+
+**NATIVE Tool** - Runs Python code:
+```javascript
+{
+  "_id": "document_search",
+  "name": "Document Search",
+  "implementation_type": "NATIVE",      // ← This decides routing
+  "vertical": "all",
+  "tier": "free",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string"},
+      "document_ids": {"type": "array"}
+    },
+    "required": ["query"]
+  },
+  "handler_config": {
+    "handler_name": "document_search",  // Which Python handler to call
+    "resolvers": ["client"]
+  }
+}
+```
+
+**TEMPLATE Tool** - Runs LLM with prompt:
+```javascript
+{
+  "_id": "contract_analyzer",
+  "name": "Contract Analyzer",
+  "implementation_type": "TEMPLATE",    // ← This decides routing
+  "vertical": "legal",
+  "tier": "pro",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "document_id": {"type": "string"},
+      "focus_areas": {"type": "array"}
+    },
+    "required": ["document_id"]
+  },
+  "template_config": {
+    "prompt_template": "Analyze this contract:\n\n{{document_text}}\n\nFocus on: {{focus_areas}}",
+    "resolvers": ["document"],          // Resolve document_id → content
+    "model_id": "anthropic.claude-3-sonnet"
+  }
+}
+```
+
+### Summary: Who Decides What
+
+| Decision | Who Decides | How |
+|----------|-------------|-----|
+| Which tools user can see | MCP Server | Filters by domain/tier in `get_available_tools()` |
+| Which tool to use for query | Context Engine + LLM | Claude picks based on user intent |
+| How to execute the tool | MCP Server | Reads `implementation_type` from MongoDB |
+
+**Key insight:** MCP Server is "dumb" - it just serves tools and executes what it's told. The "intelligence" (which tool to use) lives in Context Engine's LLM.
+
+---
+
+## 3. Architecture Overview
 
 ### System Context
 

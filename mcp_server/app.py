@@ -4,6 +4,7 @@ OmInsights MCP Server Entry Point
 =================================
 
 Production-ready MCP server with DI container integration.
+Configuration loaded from mcp_server/config/mcp_server_config.yaml
 
 For local development:
     python -m mcp_server.app --transport sse --port 8001
@@ -11,12 +12,11 @@ For local development:
 For ECS deployment:
     python -m mcp_server.app --transport sse
 
-Environment variables:
+Environment variables (override YAML config):
     MCP_TRANSPORT: sse, stdio, or streamable-http (default: sse)
     MCP_PORT: Port number (default: 8001)
     MONGODB_URI: MongoDB connection string
-    MONGODB_DATABASE: Database name (default: ominsights)
-    AWS_REGION: AWS region for Bedrock (default: us-east-1)
+    AWS_REGION: AWS region for Bedrock
 """
 
 import argparse
@@ -27,7 +27,7 @@ from dependency_injector import providers
 from mcp.server.fastmcp import FastMCP
 from motor.motor_asyncio import AsyncIOMotorClient
 
-from mcp_server.di import ExecutorContainer, DEFAULT_CONFIG
+from mcp_server.di import ExecutorContainer, load_config
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.app")
@@ -37,6 +37,7 @@ _mcp_instance=None
 _db_client=None
 _db=None
 _container=None
+_config=None
 
 
 def get_mongodb_uri() -> str:
@@ -45,13 +46,11 @@ def get_mongodb_uri() -> str:
 
 
 def get_database_name() -> str:
-	"""Get database name from environment."""
+	"""Get database name from environment or config."""
+	global _config
+	if _config and "mongo" in _config:
+		return os.getenv("MONGODB_DATABASE", _config["mongo"].get("database", "ominsights"))
 	return os.getenv("MONGODB_DATABASE", "ominsights")
-
-
-def get_aws_region() -> str:
-	"""Get AWS region from environment."""
-	return os.getenv("AWS_REGION", "us-east-1")
 
 
 @asynccontextmanager
@@ -60,17 +59,25 @@ async def server_lifespan(server: FastMCP):
 	Manage server startup and shutdown.
 	
 	Initializes:
+	- Configuration from YAML
 	- MongoDB connection (async)
 	- DI Container with all executors
 	- Tool registry (from MongoDB)
 	- Tool gateway
 	"""
-	global _db_client, _db, _container
+	global _db_client, _db, _container, _config
 	
 	logger.info("MCP Server starting")
 	
 	# ═══════════════════════════════════════════════════════════════════════════
-	# 1. Connect to MongoDB
+	# 1. Load Configuration from YAML
+	# ═══════════════════════════════════════════════════════════════════════════
+	_config=load_config()
+	logger.info("Configuration loaded", server_version=_config.get("server", {}).get("version", "unknown"),
+				aws_region=_config.get("aws", {}).get("region", "unknown"))
+	
+	# ═══════════════════════════════════════════════════════════════════════════
+	# 2. Connect to MongoDB
 	# ═══════════════════════════════════════════════════════════════════════════
 	mongodb_uri=get_mongodb_uri()
 	database_name=get_database_name()
@@ -87,13 +94,10 @@ async def server_lifespan(server: FastMCP):
 		raise
 	
 	# ═══════════════════════════════════════════════════════════════════════════
-	# 2. Initialize DI Container
+	# 3. Initialize DI Container with YAML config
 	# ═══════════════════════════════════════════════════════════════════════════
 	_container=ExecutorContainer()
-	
-	# Configure from environment + defaults
-	config={**DEFAULT_CONFIG, "aws_region": get_aws_region(), }
-	_container.config.from_dict(config)
+	_container.config.from_dict(_config)
 	
 	# Inject database dependency
 	_container.db.override(providers.Object(_db))
@@ -101,17 +105,17 @@ async def server_lifespan(server: FastMCP):
 	# Note: vector_store will be None until we integrate it
 	# Handlers will use mock search until then
 	
-	logger.info("DI Container initialized", config_keys=list(config.keys()))
+	logger.info("DI Container initialized")
 	
 	# ═══════════════════════════════════════════════════════════════════════════
-	# 3. Initialize Tool Registry
+	# 4. Initialize Tool Registry
 	# ═══════════════════════════════════════════════════════════════════════════
 	from mcp_server.registry.tool_registry import init_tool_registry
 	registry=init_tool_registry(_db)
 	logger.info("Tool registry initialized")
 	
 	# ═══════════════════════════════════════════════════════════════════════════
-	# 4. Initialize Tool Executor with DI-provided executors
+	# 5. Initialize Tool Executor with DI-provided executors
 	# ═══════════════════════════════════════════════════════════════════════════
 	from mcp_server.executor.tool_executor import init_tool_executor
 	
@@ -124,7 +128,7 @@ async def server_lifespan(server: FastMCP):
 	logger.info("Tool executor initialized", executors=["template", "native"])
 	
 	# ═══════════════════════════════════════════════════════════════════════════
-	# 5. Register Tool Gateway
+	# 6. Register Tool Gateway
 	# ═══════════════════════════════════════════════════════════════════════════
 	from mcp_server.tools.tool_gateway import register_tool_gateway
 	tool_count=await register_tool_gateway(server, _db)

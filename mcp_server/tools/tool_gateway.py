@@ -61,7 +61,7 @@ async def register_tool_gateway(mcp, db) -> int:
 																  description="Filter by category: search, analysis, generation, lookup"),
 								  business_id: Optional[str] = Field(default=None,
 																	 description="Business identifier for analytics")) -> \
-	Dict[str, Any]:
+			Dict[str, Any]:
 		"""
 		Get available tools for a business based on domain and subscription tier.
 		
@@ -96,7 +96,7 @@ async def register_tool_gateway(mcp, db) -> int:
 						   session_id: Optional[str] = Field(default=None,
 															 description="Session identifier for context"),
 						   query_id: Optional[str] = Field(default=None, description="Query identifier for tracing")) -> \
-	Dict[str, Any]:
+			Dict[str, Any]:
 		"""
 		Execute a tool with access control validation.
 		

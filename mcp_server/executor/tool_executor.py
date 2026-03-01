@@ -78,7 +78,7 @@ class ToolExecutor:
 	@log_operation(component="ToolExecutor")
 	async def execute(self, tool_slug: str, business_id: Optional[str], input_data: Dict[str, Any],
 					  user_id: Optional[str] = None, query_id: Optional[str] = None, session_id: Optional[str] = None,
-					  **kwargs# Accept extra kwargs for flexibility
+					  **kwargs  # Accept extra kwargs for flexibility
 					  ) -> ExecutionResult:
 		"""
 		Execute a tool.

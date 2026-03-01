@@ -157,7 +157,7 @@ LOG_LEVEL=INFO
 
 ## Documentation
 
-See [MCP_SERVER_ARCHITECTURE.md](./MCP_SERVER_ARCHITECTURE.md) for complete architecture documentation.
+See [MCP_SERVER_ARCHITECTURE.md](docs/MCP_SERVER_ARCHITECTURE.md) for complete architecture documentation.
 
 ---
 

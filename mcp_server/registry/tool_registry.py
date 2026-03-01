@@ -26,7 +26,6 @@ Usage:
     tool = await registry.get_tool("document_search")
 """
 
-import asyncio
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any
 
