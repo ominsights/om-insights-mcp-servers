@@ -75,10 +75,20 @@ async def register_tool_gateway(mcp, db) -> int:
 		tools=await registry.get_tools_for_business(business_id=business_id or "anonymous", domain=domain, tier=tier,
 													category=category)
 		
-		# Build tool definitions for LLM binding
-		tool_definitions=[{"name": tool.slug, "description": tool.description, "input_schema": tool.input_schema,
-						   "category": tool.category, "tier": tool.tier, "vertical": tool.vertical, "tags": tool.tags}
-						  for tool in tools]
+		# Build tool definitions for LLM binding (include selection guidance)
+		tool_definitions=[{
+			"name": tool.slug,
+			"description": tool.description,
+			"input_schema": tool.input_schema,
+			"category": tool.category,
+			"tier": tool.tier,
+			"vertical": tool.vertical,
+			"tags": tool.tags,
+			# LLM selection guidance (if available)
+			**({"usage_examples": tool.usage_examples} if getattr(tool, 'usage_examples', None) else {}),
+			**({"selection_hint": tool.selection_hint} if getattr(tool, 'selection_hint', None) else {}),
+			**({"similar_tools_note": tool.similar_tools_note} if getattr(tool, 'similar_tools_note', None) else {}),
+		} for tool in tools]
 		
 		logger.info("Tool discovery complete", business_id=business_id, domain=domain, tier=tier,
 					tool_count=len(tool_definitions), tool_names=[t["name"] for t in tool_definitions])
