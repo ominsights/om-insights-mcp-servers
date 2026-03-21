@@ -9,10 +9,12 @@ Every tool execution is logged.
 from datetime import datetime
 from typing import Optional, Dict, Any
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from shared_layer.model import MongoModel
 
 
-class ToolExecution(BaseModel):
+class ToolExecution(MongoModel):
 	"""
 	Tool execution log entry.
 	
@@ -23,6 +25,8 @@ class ToolExecution(BaseModel):
 	- Debugging: What went wrong?
 	- Learning: What queries fail?
 	"""
+
+	_mongo_id_field = "execution_id"
 	
 	# Execution Context
 	execution_id: str=Field(..., description="Unique execution ID")
@@ -54,16 +58,3 @@ class ToolExecution(BaseModel):
 	
 	# Timestamp
 	executed_at: datetime=Field(default_factory=datetime.utcnow, description="Execution timestamp")
-	
-	def to_mongo_dict(self) -> Dict[str, Any]:
-		"""Convert to MongoDB document format."""
-		data=self.model_dump()
-		data["_id"]=self.execution_id
-		return data
-	
-	@classmethod
-	def from_mongo_dict(cls, data: Dict[str, Any]) -> "ToolExecution":
-		"""Create from MongoDB document."""
-		if "_id" in data:
-			data["execution_id"]=data.pop("_id")
-		return cls(**data)

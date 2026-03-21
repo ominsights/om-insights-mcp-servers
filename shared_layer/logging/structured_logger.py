@@ -250,3 +250,6 @@ class StructuredLogger:
 		"""
 		exc=exc or sys.exc_info()[1]
 		self.error(message, exc_info=exc, **extra)
+	
+	def inject_lambda_context(self, correlation_id_path):
+		pass

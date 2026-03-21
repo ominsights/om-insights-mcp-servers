@@ -18,6 +18,8 @@ from typing import Optional, Dict, Any, List, Union, Literal
 
 from pydantic import BaseModel, Field
 
+from shared_layer.model import MongoModel
+
 
 class ToolImplementationType(str, Enum):
 	"""Tool implementation types."""
@@ -83,7 +85,7 @@ class ToolAnalytics(BaseModel):
 	last_executed_at: Optional[datetime]=Field(None, description="Last execution time")
 
 
-class Tool(BaseModel):
+class Tool(MongoModel):
 	"""
 	Tool definition entity - "Tools as Data".
 	
@@ -94,6 +96,8 @@ class Tool(BaseModel):
 	- A/B testing tools
 	- Versioning and deprecation
 	"""
+
+	_mongo_id_field = "tool_id"
 	
 	# Identity
 	tool_id: str=Field(..., description="Unique tool ID")
@@ -148,19 +152,6 @@ class Tool(BaseModel):
 	created_at: datetime=Field(default_factory=datetime.utcnow, description="Creation timestamp")
 	updated_at: datetime=Field(default_factory=datetime.utcnow, description="Last update timestamp")
 	created_by: str=Field(default="system", description="Creator: system or admin user_id")
-	
-	def to_mongo_dict(self) -> Dict[str, Any]:
-		"""Convert to MongoDB document format."""
-		data=self.model_dump()
-		data["_id"]=self.tool_id
-		return data
-	
-	@classmethod
-	def from_mongo_dict(cls, data: Dict[str, Any]) -> "Tool":
-		"""Create from MongoDB document."""
-		if "_id" in data:
-			data["tool_id"]=data.pop("_id")
-		return cls(**data)
 	
 	@property
 	def implementation_type(self) -> ToolImplementationType:
