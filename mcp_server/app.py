@@ -69,92 +69,107 @@ async def server_lifespan(server: FastMCP):
 	- DI Container with all executors
 	- Tool registry (from MongoDB)
 	- Tool gateway
+	
+	NOTE: FastMCP re-runs lifespan on each new SSE connection.
+	Heavy init is guarded to only run once. Tool gateway registration
+	is also guarded internally.
 	"""
 	global _db_client, _db, _container, _config
 	
-	logger.info("MCP Server starting")
+	# Guard: only do heavy init once
+	already_initialized = _db_client is not None
 	
-	# ═══════════════════════════════════════════════════════════════════════════
-	# 1. Load Configuration from YAML
-	# ═══════════════════════════════════════════════════════════════════════════
-	_config=load_config()
-	logger.info("Configuration loaded", server_version=_config.get("server", {}).get("version", "unknown"),
-				aws_region=_config.get("aws", {}).get("region", "unknown"))
+	if not already_initialized:
+		logger.info("MCP Server starting")
+		
+		# ═══════════════════════════════════════════════════════════════════════════
+		# 1. Load Configuration from YAML
+		# ═══════════════════════════════════════════════════════════════════════════
+		_config=load_config()
+		logger.info("Configuration loaded", server_version=_config.get("server", {}).get("version", "unknown"),
+					aws_region=_config.get("aws", {}).get("region", "unknown"))
+		
+		# ═══════════════════════════════════════════════════════════════════════════
+		# 2. Connect to MongoDB
+		# ═══════════════════════════════════════════════════════════════════════════
+		mongodb_uri=get_mongodb_uri()
+		database_name=get_database_name()
+		business_db_name=get_business_database_name()
+		
+		logger.info("Connecting to MongoDB", uri=mongodb_uri[:30] + "...")
+		_db_client=AsyncIOMotorClient(mongodb_uri)
+		_db=_db_client[database_name]
+		_business_db=_db_client[business_db_name]
+		
+		try:
+			await _db_client.admin.command("ping")
+			logger.info("MongoDB connected", database=database_name, business_database=business_db_name)
+		except Exception as e:
+			logger.error("MongoDB connection failed", error=str(e))
+			raise
+		
+		# ═══════════════════════════════════════════════════════════════════════════
+		# 3. Initialize DI Container with YAML config
+		# ═══════════════════════════════════════════════════════════════════════════
+		_container=ExecutorContainer()
+		_container.config.from_dict(_config)
+		
+		# Inject database dependency
+		_container.db.override(providers.Object(_db))
+		
+		# Inject business-service DB for document chunks/documents
+		_container.business_db.override(providers.Object(_business_db))
+		
+		# Explicitly set vector_store to None until we integrate it
+		_container.vector_store.override(providers.Object(None))
+		
+		logger.info("DI Container initialized")
+		
+		# ═══════════════════════════════════════════════════════════════════════════
+		# 4. Initialize Tool Registry
+		# ═══════════════════════════════════════════════════════════════════════════
+		from mcp_server.registry.tool_registry import init_tool_registry
+		registry=init_tool_registry(_db)
+		logger.info("Tool registry initialized")
+		
+		# ═══════════════════════════════════════════════════════════════════════════
+		# 5. Initialize Tool Executor with DI-provided executors
+		# ═══════════════════════════════════════════════════════════════════════════
+		from mcp_server.executor.tool_executor import init_tool_executor
+		
+		# Get executors from DI container
+		template_executor=_container.template_executor()
+		native_executor=_container.native_executor()
+		
+		executor=init_tool_executor(db=_db, native_executor=native_executor, template_executor=template_executor)
+		
+		logger.info("Tool executor initialized", executors=["template", "native"])
+		
+		# ═══════════════════════════════════════════════════════════════════════════
+		# 6. Register Tool Gateway (guarded internally — only registers once)
+		# ═══════════════════════════════════════════════════════════════════════════
+		from mcp_server.tools.tool_gateway import register_tool_gateway
+		tool_count=await register_tool_gateway(server, _db)
+		logger.info("Tool gateway registered", meta_tools=tool_count)
+		
+		# ═══════════════════════════════════════════════════════════════════════════
+		# Server Ready
+		# ═══════════════════════════════════════════════════════════════════════════
+		logger.info("MCP Server ready")
+	else:
+		logger.debug("MCP Server lifespan re-entered (new SSE connection), skipping init")
 	
-	# ═══════════════════════════════════════════════════════════════════════════
-	# 2. Connect to MongoDB
-	# ═══════════════════════════════════════════════════════════════════════════
-	mongodb_uri=get_mongodb_uri()
-	database_name=get_database_name()
-	business_db_name=get_business_database_name()
-	
-	logger.info("Connecting to MongoDB", uri=mongodb_uri[:30] + "...")
-	_db_client=AsyncIOMotorClient(mongodb_uri)
-	_db=_db_client[database_name]
-	_business_db=_db_client[business_db_name]
+	# Always get current singleton references for the yield context
+	from mcp_server.registry.tool_registry import get_tool_registry
+	from mcp_server.executor.tool_executor import get_tool_executor
 	
 	try:
-		await _db_client.admin.command("ping")
-		logger.info("MongoDB connected", database=database_name, business_database=business_db_name)
-	except Exception as e:
-		logger.error("MongoDB connection failed", error=str(e))
-		raise
-	
-	# ═══════════════════════════════════════════════════════════════════════════
-	# 3. Initialize DI Container with YAML config
-	# ═══════════════════════════════════════════════════════════════════════════
-	_container=ExecutorContainer()
-	_container.config.from_dict(_config)
-	
-	# Inject database dependency
-	_container.db.override(providers.Object(_db))
-	
-	# Inject business-service DB for document chunks/documents
-	_container.business_db.override(providers.Object(_business_db))
-	
-	# Explicitly set vector_store to None until we integrate it
-	_container.vector_store.override(providers.Object(None))
-	
-	logger.info("DI Container initialized")
-	
-	# ═══════════════════════════════════════════════════════════════════════════
-	# 4. Initialize Tool Registry
-	# ═══════════════════════════════════════════════════════════════════════════
-	from mcp_server.registry.tool_registry import init_tool_registry
-	registry=init_tool_registry(_db)
-	logger.info("Tool registry initialized")
-	
-	# ═══════════════════════════════════════════════════════════════════════════
-	# 5. Initialize Tool Executor with DI-provided executors
-	# ═══════════════════════════════════════════════════════════════════════════
-	from mcp_server.executor.tool_executor import init_tool_executor
-	
-	# Get executors from DI container
-	template_executor=_container.template_executor()
-	native_executor=_container.native_executor()
-	
-	executor=init_tool_executor(db=_db, native_executor=native_executor, template_executor=template_executor)
-	
-	logger.info("Tool executor initialized", executors=["template", "native"])
-	
-	# ═══════════════════════════════════════════════════════════════════════════
-	# 6. Register Tool Gateway
-	# ═══════════════════════════════════════════════════════════════════════════
-	from mcp_server.tools.tool_gateway import register_tool_gateway
-	tool_count=await register_tool_gateway(server, _db)
-	logger.info("Tool gateway registered", meta_tools=tool_count)
-	
-	# ═══════════════════════════════════════════════════════════════════════════
-	# Server Ready
-	# ═══════════════════════════════════════════════════════════════════════════
-	logger.info("MCP Server ready")
-	
-	try:
-		yield {"db": _db, "registry": registry, "executor": executor, "container": _container}
+		yield {"db": _db, "registry": get_tool_registry(), "executor": get_tool_executor(), "container": _container}
 	finally:
-		logger.info("MCP Server shutting down")
-		if _db_client:
-			_db_client.close()
+		# Only shut down on actual server stop, not SSE disconnect
+		# FastMCP handles this — the finally block runs per-connection,
+		# but we only want to close the DB on true shutdown
+		pass
 
 
 def create_mcp_server(name: str = "OmInsights MCP Server", port: int = 8001) -> FastMCP:
