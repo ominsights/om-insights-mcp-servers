@@ -139,14 +139,16 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# ═══════════════════════════════════════════════════════════════════════════
 	
 	db=providers.Dependency()
-	# vector_store is optional - native handlers will use mock search if not provided
+	# business_db = business-service database (documents + document_chunks live here)
+	business_db=providers.Dependency()
+	# vector_store is optional - native handlers will use direct MongoDB search if not provided
 	vector_store=providers.Dependency(default=None)
 	
 	# ═══════════════════════════════════════════════════════════════════════════
 	# SHARED: RESOLVERS (used by BOTH executors)
 	# ═══════════════════════════════════════════════════════════════════════════
 	
-	document_resolver=providers.Singleton(DocumentResolver, db=db, max_chunks=config.resolver.max_chunks,
+	document_resolver=providers.Singleton(DocumentResolver, db=business_db, max_chunks=config.resolver.max_chunks,
 										  max_content_length=config.resolver.max_content_length, )
 	
 	client_resolver=providers.Singleton(ClientResolver, db=db, )
@@ -170,7 +172,7 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# NATIVE EXECUTOR
 	# ═══════════════════════════════════════════════════════════════════════════
 	
-	document_search_handler=providers.Singleton(DocumentSearchHandler, db=db, vector_store=vector_store, )
+	document_search_handler=providers.Singleton(DocumentSearchHandler, db=business_db, vector_store=vector_store, )
 	
 	handler_registry=providers.Singleton(_create_handler_registry, document_search_handler=document_search_handler, )
 	

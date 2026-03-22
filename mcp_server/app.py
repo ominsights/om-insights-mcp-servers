@@ -53,6 +53,11 @@ def get_database_name() -> str:
 	return os.getenv("MONGODB_DATABASE", "mcp-server")
 
 
+def get_business_database_name() -> str:
+	"""Get business-service database name. Chunks live here."""
+	return os.getenv("BUSINESS_DATABASE", "business-service")
+
+
 @asynccontextmanager
 async def server_lifespan(server: FastMCP):
 	"""
@@ -81,14 +86,16 @@ async def server_lifespan(server: FastMCP):
 	# ═══════════════════════════════════════════════════════════════════════════
 	mongodb_uri=get_mongodb_uri()
 	database_name=get_database_name()
+	business_db_name=get_business_database_name()
 	
 	logger.info("Connecting to MongoDB", uri=mongodb_uri[:30] + "...")
 	_db_client=AsyncIOMotorClient(mongodb_uri)
 	_db=_db_client[database_name]
+	_business_db=_db_client[business_db_name]
 	
 	try:
 		await _db_client.admin.command("ping")
-		logger.info("MongoDB connected", database=database_name)
+		logger.info("MongoDB connected", database=database_name, business_database=business_db_name)
 	except Exception as e:
 		logger.error("MongoDB connection failed", error=str(e))
 		raise
@@ -102,8 +109,10 @@ async def server_lifespan(server: FastMCP):
 	# Inject database dependency
 	_container.db.override(providers.Object(_db))
 	
+	# Inject business-service DB for document chunks/documents
+	_container.business_db.override(providers.Object(_business_db))
+	
 	# Explicitly set vector_store to None until we integrate it
-	# Handlers will use mock search until then
 	_container.vector_store.override(providers.Object(None))
 	
 	logger.info("DI Container initialized")
