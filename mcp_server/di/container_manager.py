@@ -52,7 +52,7 @@ class ContainerManager:
 			cls._instance=ExecutorContainer()
 			
 			# Load default config from YAML, merge with any overrides
-			default_config = load_config()
+			default_config=load_config()
 			merged_config={**default_config, **(config or {})}
 			cls._instance.config.from_dict(merged_config)
 			

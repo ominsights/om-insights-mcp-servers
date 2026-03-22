@@ -30,9 +30,8 @@ from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.tool-gateway")
 
-
 # Guard: only register tools once (FastMCP rejects duplicates on subsequent SSE connections)
-_gateway_registered = False
+_gateway_registered=False
 
 
 async def register_tool_gateway(mcp, db) -> int:
@@ -83,25 +82,19 @@ async def register_tool_gateway(mcp, db) -> int:
 		"""
 		# Use global getter — always references the CURRENT registry singleton
 		from mcp_server.registry.tool_registry import get_tool_registry
-		registry = get_tool_registry()
+		registry=get_tool_registry()
 		
 		tools=await registry.get_tools_for_business(business_id=business_id or "anonymous", domain=domain, tier=tier,
 													category=category)
 		
 		# Build tool definitions for LLM binding (include selection guidance)
-		tool_definitions=[{
-			"name": tool.slug,
-			"description": tool.description,
-			"input_schema": tool.input_schema,
-			"category": tool.category,
-			"tier": tool.tier,
-			"vertical": tool.vertical,
-			"tags": tool.tags,
+		tool_definitions=[{"name": tool.slug, "description": tool.description, "input_schema": tool.input_schema,
+			"category": tool.category, "tier": tool.tier, "vertical": tool.vertical, "tags": tool.tags,
 			# LLM selection guidance (if available)
 			**({"usage_examples": tool.usage_examples} if getattr(tool, 'usage_examples', None) else {}),
 			**({"selection_hint": tool.selection_hint} if getattr(tool, 'selection_hint', None) else {}),
-			**({"similar_tools_note": tool.similar_tools_note} if getattr(tool, 'similar_tools_note', None) else {}),
-		} for tool in tools]
+			**({"similar_tools_note": tool.similar_tools_note} if getattr(tool, 'similar_tools_note', None) else {}), }
+			for tool in tools]
 		
 		logger.info("Tool discovery complete", business_id=business_id, domain=domain, tier=tier,
 					tool_count=len(tool_definitions), tool_names=[t["name"] for t in tool_definitions])
@@ -138,7 +131,7 @@ async def register_tool_gateway(mcp, db) -> int:
 		# Use global getters — always references CURRENT singleton instances
 		from mcp_server.registry.tool_registry import get_tool_registry
 		from mcp_server.executor.tool_executor import get_tool_executor
-		registry = get_tool_registry()
+		registry=get_tool_registry()
 		
 		# Get tool definition for access control
 		tool=await registry.get_tool(tool_name)
@@ -181,6 +174,6 @@ async def register_tool_gateway(mcp, db) -> int:
 			logger.error("Tool execution error", tool_name=tool_name, business_id=business_id, error=str(e))
 			return {"success": False, "error": str(e), "error_code": "EXECUTION_ERROR"}
 	
-	_gateway_registered = True
+	_gateway_registered=True
 	logger.info("Tool gateway registered", tools=["get_available_tools", "execute_tool"])
 	return 2

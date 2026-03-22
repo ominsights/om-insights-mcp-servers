@@ -119,8 +119,8 @@ class OpenAILLMClient(LLMClientProtocol):
 				
 				# Log with performance alerting
 				log_data={"provider": "openai", "model": actual_model, "tokens_used": tokens_used,
-					"input_tokens": input_tokens, "output_tokens": output_tokens, "latency_ms": latency_ms,
-					"execution_id": ctx.get("execution_id"), "tool_slug": ctx.get("tool_slug")}
+						  "input_tokens": input_tokens, "output_tokens": output_tokens, "latency_ms": latency_ms,
+						  "execution_id": ctx.get("execution_id"), "tool_slug": ctx.get("tool_slug")}
 				
 				if latency_ms >= LLM_SLOW_ERROR_MS:
 					logger.error("LLM SLOW - Critical", alert_type="llm_slow_critical", **log_data)

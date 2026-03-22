@@ -103,7 +103,7 @@ class ToolExecutor:
 		
 		# Set execution context for all downstream logs
 		LogContext.set(business_id=business_id, session_id=session_id, execution_id=execution_id, tool_slug=tool_slug,
-			query_id=query_id)
+					   query_id=query_id)
 		
 		try:
 			# 1. Get tool from registry
@@ -138,8 +138,8 @@ class ToolExecutor:
 			
 			# 7. Log completion with performance alerting
 			self._log_execution_complete(tool_slug=tool_slug, business_id=business_id, execution_id=execution_id,
-				success=result.success, latency_ms=latency_ms, tokens_used=result.tokens_used,
-				impl_type=tool.implementation_type.value)
+										 success=result.success, latency_ms=latency_ms, tokens_used=result.tokens_used,
+										 impl_type=tool.implementation_type.value)
 			
 			return result
 		
@@ -162,7 +162,7 @@ class ToolExecutor:
 								latency_ms: int, tokens_used: int, impl_type: str) -> None:
 		"""Log execution completion with performance alerting."""
 		log_data={"tool_slug": tool_slug, "business_id": business_id, "execution_id": execution_id, "success": success,
-			"latency_ms": latency_ms, "tokens_used": tokens_used, "impl_type": impl_type}
+				  "latency_ms": latency_ms, "tokens_used": tokens_used, "impl_type": impl_type}
 		
 		# Performance alerting
 		if latency_ms >= SLOW_EXECUTION_ERROR_MS:

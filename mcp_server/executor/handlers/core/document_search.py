@@ -1,31 +1,99 @@
 # mcp_server/executor/handlers/core/document_search.py
 """
-Document Search Handler
-=======================
+Document Search Handler — Hybrid Search
+========================================
 
-Searches user's uploaded documents via MongoDB.
+Searches user's uploaded documents using a 3-layer hybrid strategy:
 
-Phase 1: Keyword/regex search on document_chunks collection.
-Phase 2: Atlas Vector Search with embeddings (future).
+1. Vector search ($vectorSearch) — semantic similarity via embeddings
+   Handles: "cases" matching "case file", "disputes" matching "contract breach"
+   Requires: Atlas Vector Search index on embedding field
+
+2. Text search ($text) — MongoDB full-text with stemming
+   Handles: exact keyword matches with linguistic awareness
+   Requires: Text index on content + filename + heading
+
+3. Overview fallback — returns first chunks from all documents
+   Handles: broad queries like "show me everything", "what do I have"
+
+Results are merged and deduplicated. Vector results are weighted higher
+because they capture semantic meaning, not just keyword overlap.
+
+Prerequisites:
+  - Atlas Vector Search index "vector_index" on document_chunks.embedding
+  - Text index on content, document_filename, heading
+  - OPENAI_API_KEY env var (for query embedding, must match stored embeddings)
 
 Queries business-service.document_chunks (cross-database read).
 """
 
+import os
 import re
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 from mcp_server.executor.handlers.base import BaseNativeHandler
 from shared_layer.logging import StructuredLogger, log_operation
 
 logger=StructuredLogger.get_logger("mcp-server.handlers.document-search")
 
+# Embedding config — must match the model used by file processor
+_EMBEDDING_MODEL="text-embedding-3-small"
+_EMBEDDING_DIMS=1536
+_VECTOR_INDEX_NAME="vector_index"
+
+# Words that signal the user wants an overview, not a targeted search
+_OVERVIEW_SIGNALS={"all", "everything", "list", "summary", "overview", "show", "what", "which", "every", "each", "my",
+	"cases", "documents", "files", "matters", "dealing", "handling", "working", }
+
+# Singleton OpenAI client (lazy init)
+_openai_client=None
+
+
+def _get_openai_client():
+	"""Lazy-init singleton OpenAI client."""
+	global _openai_client
+	if _openai_client is None:
+		import openai
+		api_key=os.environ.get("OPENAI_API_KEY", "")
+		if not api_key:
+			raise RuntimeError("OPENAI_API_KEY is required for document search embeddings")
+		_openai_client=openai.OpenAI(api_key=api_key)
+	return _openai_client
+
+
+def _embed_query(query: str) -> List[float]:
+	"""Generate embedding for a search query using OpenAI."""
+	client=_get_openai_client()
+	response=client.embeddings.create(model=_EMBEDDING_MODEL, input=query)
+	return response.data[0].embedding
+
+
+def _is_overview_query(query: str) -> bool:
+	"""Detect if the query is asking for a broad overview rather than a specific search."""
+	words=set(re.findall(r'\w+', query.lower()))
+	overlap=words & _OVERVIEW_SIGNALS
+	# If more than half the words are overview signals, it's an overview query
+	# OR if the query is very short and contains overview words
+	if len(words) <= 4 and len(overlap) >= 2:
+		return True
+	if len(overlap) >= 3:
+		return True
+	return False
+
+
+def _format_chunk(doc: Dict[str, Any], score: float, source: str) -> Dict[str, Any]:
+	"""Format a chunk document into a search result."""
+	return {"content": doc.get("content", ""), "filename": doc.get("document_filename", "unknown"),
+		"document_id": doc.get("document_id", ""), "heading": doc.get("heading", ""),
+		"page_number": doc.get("page_number"), "chunk_index": doc.get("chunk_index", 0), "score": round(score, 4),
+		"source": source, }
+
 
 class DocumentSearchHandler(BaseNativeHandler):
 	"""
-	Document search handler — queries real chunks from MongoDB.
-	
-	The db injected here is the business-service database,
-	NOT the mcp-server database. Chunks live in business-service.document_chunks.
+	Hybrid document search: vector → text → overview fallback.
+
+	Injected with business-service DB (has document_chunks collection).
 	"""
 	
 	@property
@@ -35,124 +103,159 @@ class DocumentSearchHandler(BaseNativeHandler):
 	@log_operation(component="DocumentSearchHandler")
 	async def execute(self, context: Dict[str, Any], input_data: Dict[str, Any]) -> Dict[str, Any]:
 		"""
-		Search documents for a business.
-		
+		Execute hybrid document search.
+
 		Args:
-			context: Must contain business_id
-			input_data: query (str), top_k (int, default 10), filters (dict, optional)
-		
+			context: {"business_id": str, "user_id": str}
+			input_data: {"query": str, "limit": int (optional)}
+
 		Returns:
-			Search results with chunk content and metadata
+			{"results": [...], "total": int, "query": str, "search_strategy": str}
 		"""
+		query=input_data.get("query", "").strip()
+		limit=input_data.get("limit", 10)
 		business_id=context.get("business_id")
-		query=input_data.get("query", "")
-		top_k=input_data.get("top_k", 10)
-		filters=input_data.get("filters", {})
-		
-		if not business_id:
-			return {"results": [], "total": 0, "query": query, "error": "business_id required"}
 		
 		if not query:
-			return {"results": [], "total": 0, "query": query, "error": "query is empty"}
+			return {"results": [], "total": 0, "query": query, "search_strategy": "none",
+					"message": "Empty query provided"}
 		
-		logger.info("Executing document search",
-					business_id=business_id, query=query[:100], top_k=top_k)
+		if not business_id:
+			return {"results": [], "total": 0, "query": query, "search_strategy": "none",
+					"message": "No business context available"}
 		
-		results=await self._search_chunks(business_id, query, top_k, filters)
+		chunks_col=self._db["document_chunks"]
 		
-		logger.info("Document search complete",
-					business_id=business_id, results_count=len(results))
+		# Decide strategy based on query type
+		is_overview=_is_overview_query(query)
 		
-		return {
-			"results": results,
-			"total": len(results),
-			"query": query,
-			"business_id": business_id,
-		}
+		results: List[Dict[str, Any]]=[]
+		strategy_used="none"
+		
+		# ── Fast path: overview queries go straight to overview ─────────────
+		# Queries like "what cases am I dealing with?" or "show me everything"
+		# benefit from seeing the first chunk of each document, not random
+		# keyword matches scattered across chunks.
+		if is_overview:
+			overview_results=await self._overview_search(chunks_col, business_id, limit)
+			if overview_results:
+				results.extend(overview_results)
+				strategy_used="overview"
+				logger.info("Overview search returned results", count=len(overview_results), query=query[:80])
+		
+		if not is_overview:
+			# ── Layer 1: Vector search (semantic) ──────────────────────────
+			vector_results=await self._vector_search(chunks_col, query, business_id, limit)
+			if vector_results:
+				results.extend(vector_results)
+				strategy_used="vector"
+				logger.info("Vector search returned results", count=len(vector_results), query=query[:80])
+			
+			# ── Layer 2: Text search (keyword) ─────────────────────────────
+			if len(results) < limit:
+				remaining=limit - len(results)
+				seen_ids={r["document_id"] + str(r["chunk_index"]) for r in results}
+				text_results=await self._text_search(chunks_col, query, business_id, remaining, seen_ids)
+				if text_results:
+					results.extend(text_results)
+					strategy_used="hybrid" if strategy_used=="vector" else "text"
+					logger.info("Text search returned results", count=len(text_results), query=query[:80])
+			
+			# ── Layer 3: Overview fallback (if targeted search found nothing)
+			if not results:
+				overview_results=await self._overview_search(chunks_col, business_id, limit)
+				if overview_results:
+					results.extend(overview_results)
+					strategy_used="overview"
+					logger.info("Overview fallback returned results", count=len(overview_results))
+		
+		# Trim to limit
+		results=results[:limit]
+		
+		logger.info("Document search complete", strategy=strategy_used, total=len(results), query=query[:80],
+					business_id=business_id)
+		
+		return {"results": results, "total": len(results), "query": query, "search_strategy": strategy_used, }
+	
+	async def _vector_search(self, collection, query: str, business_id: str, limit: int) -> List[Dict[str, Any]]:
+		"""
+		Layer 1: Atlas Vector Search using $vectorSearch aggregation.
 
-	async def _search_chunks(
-		self, business_id: str, query: str, top_k: int, filters: Dict[str, Any]
-	) -> List[Dict[str, Any]]:
+		Generates an embedding for the query, then runs cosine similarity
+		against stored chunk embeddings, filtered by business_id.
 		"""
-		Search document_chunks collection using keyword matching.
-		
-		Strategy:
-		1. Build a regex from query keywords (case-insensitive)
-		2. Filter by business_id (tenant isolation)
-		3. Sort by relevance (number of keyword matches)
-		4. Return top_k results with content + metadata
-		"""
-		collection=self._db["document_chunks"]
-		
-		# Build keyword regex — split query into words, match any
-		keywords=[w for w in re.split(r'\s+', query.strip()) if len(w) >= 3]
-		if not keywords:
-			keywords=[query.strip()]
-		
-		# Escape regex special chars in keywords
-		escaped=[re.escape(k) for k in keywords]
-		pattern="|".join(escaped)
-		
-		# MongoDB query: business_id + content matches any keyword
-		mongo_filter: Dict[str, Any]={
-			"business_id": business_id,
-			"content": {"$regex": pattern, "$options": "i"},
-		}
-		
-		# Apply additional filters (e.g., document_type)
-		if filters.get("document_id"):
-			mongo_filter["document_id"]=filters["document_id"]
-		if filters.get("document_type"):
-			mongo_filter["document_type"]=filters["document_type"]
-		
-		# Fetch more than top_k so we can rank
-		fetch_limit=top_k * 3
-		cursor=collection.find(
-			mongo_filter,
-			{
-				"_id": 1,
-				"document_id": 1,
-				"content": 1,
-				"chunk_index": 1,
-				"heading": 1,
-				"page_number": 1,
-				"document_filename": 1,
-				"document_type": 1,
-			}
-		).limit(fetch_limit)
-		
-		chunks=await cursor.to_list(length=fetch_limit)
-		
-		if not chunks:
-			logger.debug("No chunks matched", business_id=business_id, pattern=pattern[:100])
+		try:
+			query_embedding=_embed_query(query)
+		except Exception as e:
+			logger.warning("Failed to generate query embedding, skipping vector search", error=str(e))
 			return []
 		
-		# Rank by keyword hit count
-		scored=[]
-		for chunk in chunks:
-			content=chunk.get("content", "")
-			hits=sum(
-				1 for kw in keywords
-				if re.search(re.escape(kw), content, re.IGNORECASE)
-			)
-			scored.append((hits, chunk))
+		pipeline=[{"$vectorSearch": {"index": _VECTOR_INDEX_NAME, "path": "embedding", "queryVector": query_embedding,
+			"numCandidates": limit * 10, "limit": limit, "filter": {"business_id": business_id}, }}, {
+			"$project": {"content": 1, "document_filename": 1, "document_id": 1, "heading": 1, "page_number": 1,
+				"chunk_index": 1, "score": {"$meta": "vectorSearchScore"}, }}, ]
 		
-		# Sort descending by hits, take top_k
-		scored.sort(key=lambda x: x[0], reverse=True)
-		top=scored[:top_k]
+		try:
+			results=[]
+			async for doc in collection.aggregate(pipeline):
+				score=doc.pop("score", 0.0)
+				results.append(_format_chunk(doc, score, "vector"))
+			return results
+		except Exception as e:
+			# Vector index might not exist (M0 free tier, local dev)
+			logger.warning("Vector search failed, falling through to text search", error=str(e))
+			return []
+	
+	async def _text_search(self, collection, query: str, business_id: str, limit: int,
+			seen_ids: Optional[set] = None, ) -> List[Dict[str, Any]]:
+		"""
+		Layer 2: MongoDB $text search with stemming.
+
+		Uses the text index on content, document_filename, heading.
+		Deduplicates against already-seen chunks from vector search.
+		"""
+		seen_ids=seen_ids or set()
 		
-		results=[]
-		for hits, chunk in top:
-			results.append({
-				"document_id": chunk.get("document_id", ""),
-				"chunk_id": str(chunk.get("_id", "")),
-				"chunk_text": chunk.get("content", ""),
-				"chunk_index": chunk.get("chunk_index", 0),
-				"heading": chunk.get("heading", ""),
-				"page_number": chunk.get("page_number"),
-				"filename": chunk.get("document_filename", ""),
-				"document_type": chunk.get("document_type", ""),
-				"score": round(hits / max(len(keywords), 1), 2),
-			})
-		
-		return results
+		try:
+			cursor=collection.find({"business_id": business_id, "$text": {"$search": query}},
+				{"score": {"$meta": "textScore"}, "content": 1, "document_filename": 1, "document_id": 1, "heading": 1,
+				 "page_number": 1, "chunk_index": 1}, ).sort([("score", {"$meta": "textScore"})]).limit(
+				limit + len(seen_ids))
+			
+			results=[]
+			async for doc in cursor:
+				chunk_key=doc.get("document_id", "") + str(doc.get("chunk_index", 0))
+				if chunk_key in seen_ids:
+					continue
+				score=doc.pop("score", 0.0)
+				# Normalize text score to 0-1 range (text scores can be > 1)
+				normalized_score=min(score / 10.0, 1.0)
+				results.append(_format_chunk(doc, normalized_score, "text"))
+				if len(results) >= limit:
+					break
+			return results
+		except Exception as e:
+			logger.warning("Text search failed", error=str(e))
+			return []
+	
+	async def _overview_search(self, collection, business_id: str, limit: int) -> List[Dict[str, Any]]:
+		"""
+		Layer 3: Overview fallback — returns first chunk from each document.
+
+		Used for broad queries like "what cases am I dealing with?" or
+		"show me everything". Groups by document and returns the first
+		chunk (chunk_index=0) which typically contains the document title/intro.
+		"""
+		try:
+			pipeline=[{"$match": {"business_id": business_id, "chunk_index": 0}}, {"$sort": {"document_filename": 1}},
+				{"$limit": limit}, {
+					"$project": {"content": 1, "document_filename": 1, "document_id": 1, "heading": 1, "page_number": 1,
+						"chunk_index": 1, }}, ]
+			
+			results=[]
+			async for doc in collection.aggregate(pipeline):
+				results.append(_format_chunk(doc, 1.0, "overview"))
+			return results
+		except Exception as e:
+			logger.warning("Overview search failed", error=str(e))
+			return []

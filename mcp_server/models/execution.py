@@ -25,8 +25,8 @@ class ToolExecution(MongoModel):
 	- Debugging: What went wrong?
 	- Learning: What queries fail?
 	"""
-
-	_mongo_id_field = "execution_id"
+	
+	_mongo_id_field="execution_id"
 	
 	# Execution Context
 	execution_id: str=Field(..., description="Unique execution ID")

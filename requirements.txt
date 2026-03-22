@@ -52,3 +52,4 @@ aws_lambda_powertools~=3.11.0
 dependency-injector~=4.46.0
 langfuse
 opentelemetry-exporter-otlp
+openai~=1.82.0

@@ -96,8 +96,8 @@ class Tool(MongoModel):
 	- A/B testing tools
 	- Versioning and deprecation
 	"""
-
-	_mongo_id_field = "tool_id"
+	
+	_mongo_id_field="tool_id"
 	
 	# Identity
 	tool_id: str=Field(..., description="Unique tool ID")
@@ -115,18 +115,12 @@ class Tool(MongoModel):
 	
 	# LLM Selection Guidance (helps LLM pick the right tool)
 	# Philosophy: INCLUSIVE not RESTRICTIVE - help LLM match more queries, not fewer
-	usage_examples: List[str]=Field(
-		default_factory=list,
-		description="Example queries that work well with this tool (not exhaustive, just representative)"
-	)
-	selection_hint: Optional[str]=Field(
-		None,
-		description="Brief hint for LLM: what kind of queries this tool handles well"
-	)
-	similar_tools_note: Optional[str]=Field(
-		None,
-		description="Disambiguation: how this differs from similar tools (e.g., 'Unlike X, this tool...')"
-	)
+	usage_examples: List[str]=Field(default_factory=list,
+		description="Example queries that work well with this tool (not exhaustive, just representative)")
+	selection_hint: Optional[str]=Field(None,
+		description="Brief hint for LLM: what kind of queries this tool handles well")
+	similar_tools_note: Optional[str]=Field(None,
+		description="Disambiguation: how this differs from similar tools (e.g., 'Unlike X, this tool...')")
 	
 	# UI Display
 	icon: str=Field(default="tool", description="Icon name for UI")
@@ -170,20 +164,16 @@ class Tool(MongoModel):
 	
 	def get_mcp_schema(self) -> Dict[str, Any]:
 		"""Get schema in MCP tool format with LLM selection guidance."""
-		schema = {
-			"name": self.slug,
-			"description": self.description,
-			"inputSchema": self.input_schema
-		}
+		schema={"name": self.slug, "description": self.description, "inputSchema": self.input_schema}
 		# Include selection guidance if available (helps LLM pick right tool)
 		if self.usage_examples:
-			schema["usage_examples"] = self.usage_examples
+			schema["usage_examples"]=self.usage_examples
 		if self.selection_hint:
-			schema["selection_hint"] = self.selection_hint
+			schema["selection_hint"]=self.selection_hint
 		if self.similar_tools_note:
-			schema["similar_tools_note"] = self.similar_tools_note
+			schema["similar_tools_note"]=self.similar_tools_note
 		if self.tags:
-			schema["tags"] = self.tags
+			schema["tags"]=self.tags
 		return schema
 	
 	def to_ui_dict(self) -> Dict[str, Any]:

@@ -77,7 +77,7 @@ async def server_lifespan(server: FastMCP):
 	global _db_client, _db, _container, _config
 	
 	# Guard: only do heavy init once
-	already_initialized = _db_client is not None
+	already_initialized=_db_client is not None
 	
 	if not already_initialized:
 		logger.info("MCP Server starting")
