@@ -107,7 +107,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 
 		Args:
 			context: {"business_id": str, "user_id": str}
-			input_data: {"query": str, "limit": int (optional)}
+			input_data: {"query": str, "limit": int (optional), "document_id": str (optional)}
 
 		Returns:
 			{"results": [...], "total": int, "query": str, "search_strategy": str}
@@ -115,6 +115,8 @@ class DocumentSearchHandler(BaseNativeHandler):
 		query=input_data.get("query", "").strip()
 		limit=input_data.get("limit", 10)
 		business_id=context.get("business_id")
+		# Optional: scope search to a single document's chunks
+		document_id=input_data.get("document_id")
 		
 		if not query:
 			return {"results": [], "total": 0, "query": query, "search_strategy": "none",
@@ -132,12 +134,15 @@ class DocumentSearchHandler(BaseNativeHandler):
 		results: List[Dict[str, Any]]=[]
 		strategy_used="none"
 		
+		if document_id:
+			logger.info("Document-scoped search", document_id=document_id, query=query[:80], business_id=business_id)
+		
 		# ── Fast path: overview queries go straight to overview ─────────────
 		# Queries like "what cases am I dealing with?" or "show me everything"
 		# benefit from seeing the first chunk of each document, not random
 		# keyword matches scattered across chunks.
 		if is_overview:
-			overview_results=await self._overview_search(chunks_col, business_id, limit)
+			overview_results=await self._overview_search(chunks_col, business_id, limit, document_id=document_id)
 			if overview_results:
 				results.extend(overview_results)
 				strategy_used="overview"
@@ -145,7 +150,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 		
 		if not is_overview:
 			# ── Layer 1: Vector search (semantic) ──────────────────────────
-			vector_results=await self._vector_search(chunks_col, query, business_id, limit)
+			vector_results=await self._vector_search(chunks_col, query, business_id, limit, document_id=document_id)
 			if vector_results:
 				results.extend(vector_results)
 				strategy_used="vector"
@@ -155,7 +160,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			if len(results) < limit:
 				remaining=limit - len(results)
 				seen_ids={r["document_id"] + str(r["chunk_index"]) for r in results}
-				text_results=await self._text_search(chunks_col, query, business_id, remaining, seen_ids)
+				text_results=await self._text_search(chunks_col, query, business_id, remaining, seen_ids, document_id=document_id)
 				if text_results:
 					results.extend(text_results)
 					strategy_used="hybrid" if strategy_used=="vector" else "text"
@@ -163,7 +168,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			
 			# ── Layer 3: Overview fallback (if targeted search found nothing)
 			if not results:
-				overview_results=await self._overview_search(chunks_col, business_id, limit)
+				overview_results=await self._overview_search(chunks_col, business_id, limit, document_id=document_id)
 				if overview_results:
 					results.extend(overview_results)
 					strategy_used="overview"
@@ -173,16 +178,19 @@ class DocumentSearchHandler(BaseNativeHandler):
 		results=results[:limit]
 		
 		logger.info("Document search complete", strategy=strategy_used, total=len(results), query=query[:80],
-					business_id=business_id)
+					business_id=business_id, document_id=document_id)
 		
-		return {"results": results, "total": len(results), "query": query, "search_strategy": strategy_used, }
+		return {"results": results, "total": len(results), "query": query, "search_strategy": strategy_used,
+				**({
+					"document_scoped": True, "document_id": document_id} if document_id else {}), }
 	
-	async def _vector_search(self, collection, query: str, business_id: str, limit: int) -> List[Dict[str, Any]]:
+	async def _vector_search(self, collection, query: str, business_id: str, limit: int,
+			document_id: Optional[str] = None) -> List[Dict[str, Any]]:
 		"""
 		Layer 1: Atlas Vector Search using $vectorSearch aggregation.
 
 		Generates an embedding for the query, then runs cosine similarity
-		against stored chunk embeddings, filtered by business_id.
+		against stored chunk embeddings, filtered by business_id (and optionally document_id).
 		"""
 		try:
 			query_embedding=_embed_query(query)
@@ -190,8 +198,13 @@ class DocumentSearchHandler(BaseNativeHandler):
 			logger.warning("Failed to generate query embedding, skipping vector search", error=str(e))
 			return []
 		
+		# Build filter — always scope to business, optionally scope to document
+		vector_filter={"business_id": business_id}
+		if document_id:
+			vector_filter["document_id"]=document_id
+		
 		pipeline=[{"$vectorSearch": {"index": _VECTOR_INDEX_NAME, "path": "embedding", "queryVector": query_embedding,
-			"numCandidates": limit * 10, "limit": limit, "filter": {"business_id": business_id}, }}, {
+			"numCandidates": limit * 10, "limit": limit, "filter": vector_filter, }}, {
 			"$project": {"content": 1, "document_filename": 1, "document_id": 1, "heading": 1, "page_number": 1,
 				"chunk_index": 1, "score": {"$meta": "vectorSearchScore"}, }}, ]
 		
@@ -207,7 +220,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			return []
 	
 	async def _text_search(self, collection, query: str, business_id: str, limit: int,
-			seen_ids: Optional[set] = None, ) -> List[Dict[str, Any]]:
+			seen_ids: Optional[set] = None, document_id: Optional[str] = None) -> List[Dict[str, Any]]:
 		"""
 		Layer 2: MongoDB $text search with stemming.
 
@@ -217,7 +230,11 @@ class DocumentSearchHandler(BaseNativeHandler):
 		seen_ids=seen_ids or set()
 		
 		try:
-			cursor=collection.find({"business_id": business_id, "$text": {"$search": query}},
+			match_filter={"business_id": business_id, "$text": {"$search": query}}
+			if document_id:
+				match_filter["document_id"]=document_id
+			
+			cursor=collection.find(match_filter,
 				{"score": {"$meta": "textScore"}, "content": 1, "document_filename": 1, "document_id": 1, "heading": 1,
 				 "page_number": 1, "chunk_index": 1}, ).sort([("score", {"$meta": "textScore"})]).limit(
 				limit + len(seen_ids))
@@ -238,16 +255,22 @@ class DocumentSearchHandler(BaseNativeHandler):
 			logger.warning("Text search failed", error=str(e))
 			return []
 	
-	async def _overview_search(self, collection, business_id: str, limit: int) -> List[Dict[str, Any]]:
+	async def _overview_search(self, collection, business_id: str, limit: int,
+			document_id: Optional[str] = None) -> List[Dict[str, Any]]:
 		"""
 		Layer 3: Overview fallback — returns first chunk from each document.
 
 		Used for broad queries like "what cases am I dealing with?" or
 		"show me everything". Groups by document and returns the first
 		chunk (chunk_index=0) which typically contains the document title/intro.
+		When document_id is specified, returns all low-index chunks from that document.
 		"""
 		try:
-			pipeline=[{"$match": {"business_id": business_id, "chunk_index": 0}}, {"$sort": {"document_filename": 1}},
+			match_filter={"business_id": business_id, "chunk_index": 0}
+			if document_id:
+				match_filter["document_id"]=document_id
+			
+			pipeline=[{"$match": match_filter}, {"$sort": {"document_filename": 1}},
 				{"$limit": limit}, {
 					"$project": {"content": 1, "document_filename": 1, "document_id": 1, "heading": 1, "page_number": 1,
 						"chunk_index": 1, }}, ]
