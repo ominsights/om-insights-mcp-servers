@@ -90,6 +90,10 @@ TOOLS = [
                     "default": 10,
                     "description": "Maximum number of results to return",
                 },
+                "document_id": {
+                    "type": "string",
+                    "description": "Optional document ID to restrict the search to a specific document.",
+                },
             },
             "required": ["query"],
         },
