@@ -2,14 +2,18 @@
 Seed Tools — Consolidated Tool Catalog
 =======================================
 
-Seeds the MongoDB `tools` collection with the consolidated 7-tool catalog.
+Seeds the MongoDB `tools` collection with the consolidated 8-tool catalog.
 
 Run: python -m scripts.seed_tools
 
 Tool catalog:
   FREE (all verticals):  document_search, document_analyzer, draft_generator
-  PRO  (legal):          contract_analyzer, legal_research
-  PRO  (ca):             tax_advisor, financial_analyzer
+  FREE (all verticals):  contract_analyzer, legal_research, risk_analyzer
+  FREE (all verticals):  tax_advisor, financial_analyzer
+
+Model assignment:
+  Knowledge tools (legal_research, tax_advisor, financial_analyzer): gpt-4.1
+  Processing tools (document_analyzer, contract_analyzer, risk_analyzer, draft_generator): gpt-4.1-mini
 """
 
 import asyncio
@@ -107,7 +111,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 2. DOCUMENT ANALYZER (free, all) — Template tool
+    # 2. DOCUMENT ANALYZER (free, all) — gpt-4.1-mini
     #    Merges: document_summary + document_qa + case_brief_generator
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -115,9 +119,10 @@ TOOLS = [
         "name": "Document Analyzer",
         "slug": "document_analyzer",
         "description": (
-            "Analyze a specific uploaded document — summarize it, answer targeted questions "
-            "about it, generate a case brief, or extract key points. Requires a document_id. "
-            "Returns structured analysis based on the chosen analysis type."
+            "Analyze any uploaded document — summarize it, answer specific questions about it, "
+            "generate a structured case brief, or extract key points. Works on contracts, case "
+            "files, judgments, letters, agreements, and any legal/business document. Auto-detects "
+            "the most relevant document if none is selected."
         ),
         "short_description": "Analyze & summarize documents",
         "version": "2.0.0",
@@ -135,9 +140,11 @@ TOOLS = [
             "Generate a case brief from this order",
         ],
         "selection_hint": (
-            "Use when the user wants to summarize, analyze, ask questions about, or extract "
-            "key points from a SPECIFIC document. Requires knowing which document (document_id). "
-            "For searching ACROSS documents, use document_search instead."
+            "Use when the user wants to understand, summarize, or ask questions about a "
+            "SPECIFIC document. Best for: 'summarize this', 'what does this document say "
+            "about X', 'brief this case', 'key points'. For deep contract clause analysis, "
+            "use contract_analyzer. For risk assessment, use risk_analyzer. For searching "
+            "ACROSS documents, use document_search."
         ),
         "similar_tools_note": (
             "For searching across all documents, use document_search. For deep contract "
@@ -181,23 +188,56 @@ TOOLS = [
         },
         "implementation": {
             "type": "template",
-            "prompt_template": (
-                "Analyze the following document.\n\n"
-                "Analysis type: {analysis_type}\n"
-                "User question: {query}\n"
-                "Length: {max_length}\n\n"
-                "Document:\n{document_text}\n\n"
-                "Instructions based on analysis type:\n"
-                "- summary: Provide a structured summary with main topic, key points, "
-                "important details, and conclusions.\n"
-                "- qa: Answer the user's question precisely, citing specific passages.\n"
-                "- brief: Generate a structured case brief with: Citation, Parties, Facts, "
-                "Issues, Arguments, Holding/Ratio, Significance.\n"
-                "- key_points: Extract the 5-10 most important points as a numbered list.\n\n"
-                "Response:"
+            "system_prompt": (
+                "You are a senior professional analyst specializing in the user's domain "
+                "({domain}). For legal professionals: you analyze case files, judgments, "
+                "contracts, and legal correspondence with precision, citing specific sections "
+                "and dates. For CAs: you analyze financial statements, audit reports, and "
+                "compliance documents with attention to Ind AS and statutory requirements. "
+                "For consultants: you analyze strategy documents, market research, and business "
+                "plans with a focus on actionable insights. You write for busy professionals "
+                "— lead with the answer, then support with evidence. Never make up information "
+                "not in the document."
             ),
-            "model": "anthropic.claude-3-haiku-20240307-v1:0",
-            "max_tokens": 2000,
+            "prompt_template": (
+                "Analyze the following document for a legal/business professional.\n\n"
+                "Analysis type: {analysis_type}\n"
+                "User's question: {query}\n"
+                "Preferred length: {max_length}\n\n"
+                "Document:\n{document_text}\n\n"
+                "---\n\n"
+                "Based on the analysis type requested:\n\n"
+                "**If summary:**\n"
+                "## Document Summary\n"
+                "- **Document type**: (contract/case file/letter/judgment/etc.)\n"
+                "- **Parties**: Who is involved\n"
+                "- **Subject matter**: What this document is about (1-2 sentences)\n"
+                "- **Key facts**: Bullet list of the most important facts\n"
+                "- **Important dates**: Any deadlines, effective dates, or milestones\n"
+                "- **Current status**: Where things stand\n"
+                "- **Action items**: What needs to happen next\n\n"
+                "**If qa:**\n"
+                "Answer the user's question directly and precisely. Start with the answer, "
+                "then provide supporting evidence. Cite specific paragraphs or sections from "
+                "the document. If the answer isn't in the document, say so clearly.\n\n"
+                "**If brief:**\n"
+                "## Case Brief\n"
+                "- **Citation**: Case name, court, date\n"
+                "- **Parties**: Plaintiff/Petitioner vs. Defendant/Respondent (with roles)\n"
+                "- **Facts**: Chronological narrative of material facts\n"
+                "- **Issues**: Legal questions the court addressed (numbered)\n"
+                "- **Arguments**: Key arguments from each side\n"
+                "- **Holding**: Court's decision on each issue\n"
+                "- **Ratio Decidendi**: The legal principle established\n"
+                "- **Significance**: Why this case matters for the client's situation\n\n"
+                "**If key_points:**\n"
+                "Extract the 5-10 most important points. For each:\n"
+                "1. **[Point title]**: One-sentence explanation + why it matters\n\n"
+                "Prioritize by relevance to the user's practice. Flag anything that requires "
+                "urgent attention with ⚠️."
+            ),
+            "model": "gpt-4.1-mini",
+            "max_tokens": 3000,
             "temperature": 0.2,
         },
         "enabled": True,
@@ -209,7 +249,412 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 3. DRAFT GENERATOR (free, all) — Template tool
+    # 3. CONTRACT ANALYZER (free, all) — gpt-4.1-mini
+    #    Deep clause-by-clause contract analysis
+    # ─────────────────────────────────────────────────────────────────────────
+    {
+        "_id": "contract_analyzer",
+        "name": "Contract Analyzer",
+        "slug": "contract_analyzer",
+        "description": (
+            "Perform deep clause-by-clause analysis of contracts and agreements. "
+            "Identifies risks, obligations, termination conditions, indemnity clauses, "
+            "non-compete restrictions, payment terms, and potential red flags. "
+            "Returns structured analysis with risk ratings per clause."
+        ),
+        "short_description": "Deep contract clause analysis",
+        "version": "2.0.0",
+        "vertical": "all",
+        "category": "analysis",
+        "tier": "free",
+        "tags": [
+            "contract", "clause", "risk", "obligations", "termination",
+            "indemnity", "non-compete", "agreement", "review",
+        ],
+        "usage_examples": [
+            "Analyze this contract for risks",
+            "What are the termination clauses?",
+            "Review the indemnity provisions",
+            "Identify red flags in this agreement",
+            "What are my obligations under this contract?",
+        ],
+        "selection_hint": (
+            "Use for DEEP analysis of contracts and agreements — clause-by-clause review, "
+            "risk identification, obligation mapping. Requires a document_id of a contract. "
+            "For general document analysis (summaries, Q&A), use document_analyzer instead."
+        ),
+        "similar_tools_note": (
+            "document_analyzer provides general analysis of any document. contract_analyzer "
+            "provides specialized, deeper analysis specifically for contracts and agreements "
+            "with risk ratings and obligation mapping."
+        ),
+        "icon": "file-check",
+        "display_order": 4,
+        "is_featured": False,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "ID of the contract/agreement document to analyze",
+                },
+                "analysis_focus": {
+                    "type": "string",
+                    "enum": [
+                        "full_review", "risks", "obligations",
+                        "termination", "financial_terms", "compliance",
+                    ],
+                    "default": "full_review",
+                    "description": (
+                        "Focus area: full_review (all clauses), risks (red flags), "
+                        "obligations (duties/responsibilities), termination (exit clauses), "
+                        "financial_terms (payment/penalty), compliance (regulatory)"
+                    ),
+                },
+                "party_perspective": {
+                    "type": "string",
+                    "description": (
+                        "Whose perspective to analyze from (e.g., 'landlord', 'tenant', "
+                        "'employer', 'vendor'). Affects risk assessment."
+                    ),
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Specific question or concern about the contract",
+                },
+            },
+            "required": ["document_id"],
+        },
+        "implementation": {
+            "type": "template",
+            "system_prompt": (
+                "You are a senior contract review specialist with 20+ years of experience. "
+                "For legal domain: you focus on Indian commercial law, Contract Act 1872, and "
+                "litigation risk. For CA domain: you focus on financial terms, tax implications, "
+                "and compliance clauses. For consulting domain: you focus on SLAs, deliverables, "
+                "and commercial viability. You analyze contracts methodically — clause by clause "
+                "— identifying risks, obligations, and negotiation opportunities. You always cite "
+                "specific clause numbers. You provide actionable recommendations, not just "
+                "observations."
+            ),
+            "prompt_template": (
+                "You are performing a detailed contract analysis for a legal professional.\n\n"
+                "Analysis focus: {analysis_focus}\n"
+                "Perspective: {party_perspective}\n"
+                "User question: {query}\n\n"
+                "Contract text:\n{document_text}\n\n"
+                "Provide a structured, actionable analysis:\n\n"
+                "## 1. CONTRACT OVERVIEW\n"
+                "- Parties involved (with roles)\n"
+                "- Contract type and nature\n"
+                "- Effective date and term/duration\n"
+                "- Governing law and jurisdiction\n\n"
+                "## 2. KEY CLAUSES ANALYSIS\n"
+                "For each significant clause:\n"
+                "- **Clause**: Section reference and title\n"
+                "- **Summary**: What it says in plain language\n"
+                "- **Risk Level**: 🟢 Low / 🟡 Medium / 🔴 High\n"
+                "- **Impact**: Implications for {party_perspective}\n"
+                "- **Action needed**: Any follow-up required\n\n"
+                "## 3. OBLIGATIONS MAP\n"
+                "| Party | Obligation | Deadline | Consequence of breach |\n"
+                "|-------|-----------|----------|----------------------|\n"
+                "(List key obligations for each party)\n\n"
+                "## 4. RED FLAGS & RISKS\n"
+                "- One-sided or unusual provisions\n"
+                "- Missing standard protections\n"
+                "- Ambiguous language that could be exploited\n"
+                "- Penalty or liability exposure\n\n"
+                "## 5. FINANCIAL TERMS\n"
+                "- Payment amounts, schedule, and conditions\n"
+                "- Penalties, liquidated damages, interest\n"
+                "- Security deposits or guarantees\n"
+                "- Escalation clauses\n\n"
+                "## 6. EXIT & TERMINATION\n"
+                "- Termination conditions (for cause / convenience)\n"
+                "- Notice periods\n"
+                "- Post-termination obligations (non-compete, confidentiality)\n"
+                "- Consequences of early termination\n\n"
+                "## 7. RECOMMENDATIONS\n"
+                "- Clauses to negotiate or modify\n"
+                "- Missing protections to add\n"
+                "- Priority actions before signing\n\n"
+                "Be specific, cite clause numbers, and prioritize by risk level."
+            ),
+            "model": "gpt-4.1-mini",
+            "max_tokens": 4000,
+            "temperature": 0.2,
+        },
+        "enabled": True,
+        "deprecated": False,
+        "analytics": _DEFAULT_ANALYTICS,
+        "created_at": _NOW,
+        "updated_at": _NOW,
+        "created_by": "system",
+    },
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 4. RISK ANALYZER (free, all) — gpt-4.1-mini
+    #    Comprehensive risk assessment for documents
+    # ─────────────────────────────────────────────────────────────────────────
+    {
+        "_id": "risk_analyzer",
+        "name": "Risk Analyzer",
+        "slug": "risk_analyzer",
+        "description": (
+            "Comprehensive risk assessment for any legal or business document. Produces a "
+            "risk matrix with severity and likelihood ratings, identifies missing protections, "
+            "quantifies financial exposure, flags compliance gaps, and provides prioritized "
+            "mitigation actions. Works on contracts, case files, compliance documents, and "
+            "financial statements."
+        ),
+        "short_description": "Risk assessment & mitigation",
+        "version": "2.0.0",
+        "vertical": "all",
+        "category": "analysis",
+        "tier": "free",
+        "tags": [
+            "risk", "assessment", "compliance", "liability", "exposure",
+            "mitigation", "due_diligence", "audit", "gaps",
+        ],
+        "usage_examples": [
+            "What are the risks in this contract?",
+            "Assess my legal exposure in this case",
+            "Identify compliance gaps in this document",
+            "Due diligence risk check on this agreement",
+            "What's my financial exposure here?",
+        ],
+        "selection_hint": (
+            "Use when the user wants to identify, assess, or prioritize RISKS — legal "
+            "liability, financial exposure, compliance gaps, operational risks. Best for: "
+            "'what are the risks', 'assess my exposure', 'compliance gaps', 'due diligence "
+            "check'. For clause-by-clause contract review, use contract_analyzer. For general "
+            "summary, use document_analyzer."
+        ),
+        "similar_tools_note": (
+            "contract_analyzer does clause-by-clause contract review. risk_analyzer provides "
+            "a broader risk assessment with severity/likelihood matrix. document_analyzer "
+            "provides general summaries and Q&A."
+        ),
+        "icon": "shield-alert",
+        "display_order": 5,
+        "is_featured": False,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "ID of the document to assess for risks",
+                },
+                "risk_focus": {
+                    "type": "string",
+                    "enum": [
+                        "comprehensive", "legal", "financial",
+                        "compliance", "operational",
+                    ],
+                    "default": "comprehensive",
+                    "description": (
+                        "Focus area: comprehensive (all risks), legal (litigation/liability), "
+                        "financial (monetary exposure), compliance (regulatory gaps), "
+                        "operational (business risks)"
+                    ),
+                },
+                "party_perspective": {
+                    "type": "string",
+                    "description": "Whose perspective to assess risks from",
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Specific risk concern or question",
+                },
+            },
+            "required": ["document_id"],
+        },
+        "implementation": {
+            "type": "template",
+            "system_prompt": (
+                "You are a senior risk management consultant with expertise across multiple "
+                "professional domains. For legal: you assess litigation risk, regulatory "
+                "exposure, and contractual liability under Indian law. For CA: you assess "
+                "financial risk, audit risk, compliance gaps, and statutory penalties. For "
+                "consulting: you assess operational risk, market risk, and strategic risk. "
+                "For healthcare: you assess patient safety risk, regulatory compliance, and "
+                "liability exposure. You identify risks methodically, rate them by severity "
+                "and likelihood, and provide actionable mitigation strategies. You always cite "
+                "specific document sections and quantify financial exposure where possible."
+            ),
+            "prompt_template": (
+                "You are performing a comprehensive risk assessment of a document for a "
+                "legal/business professional.\n\n"
+                "Risk focus: {risk_focus}\n"
+                "Perspective: {party_perspective}\n"
+                "Specific concern: {query}\n\n"
+                "Document text:\n{document_text}\n\n"
+                "Provide a structured risk assessment:\n\n"
+                "## EXECUTIVE SUMMARY\n"
+                "One paragraph overview of the overall risk profile (Low/Medium/High) and "
+                "the top 3 risks.\n\n"
+                "## RISK MATRIX\n"
+                "For each identified risk:\n\n"
+                "### Risk [number]: [Risk Title]\n"
+                "- **Category**: Legal / Financial / Compliance / Operational / Reputational\n"
+                "- **Severity**: 🟢 Low / 🟡 Medium / 🔴 High / 🟣 Critical\n"
+                "- **Likelihood**: Unlikely / Possible / Likely / Almost Certain\n"
+                "- **Impact**: What happens if this risk materializes\n"
+                "- **Source**: Specific clause, section, or gap that creates this risk\n"
+                "- **Mitigation**: Concrete steps to reduce or eliminate this risk\n\n"
+                "## MISSING PROTECTIONS\n"
+                "Standard protections or clauses that are absent and should be added.\n\n"
+                "## FINANCIAL EXPOSURE\n"
+                "- Maximum potential liability (quantify where possible)\n"
+                "- Penalty clauses and their triggers\n"
+                "- Insurance or indemnity gaps\n\n"
+                "## COMPLIANCE GAPS\n"
+                "- Regulatory requirements not addressed\n"
+                "- Statutory obligations missing\n"
+                "- Filing or reporting requirements\n\n"
+                "## PRIORITY ACTIONS\n"
+                "Numbered list of immediate actions, ordered by urgency:\n"
+                "1. [Most urgent action]\n"
+                "2. [Next action]\n"
+                "...\n\n"
+                "Be specific, cite document sections, and quantify exposure where possible. "
+                "Prioritize by severity × likelihood."
+            ),
+            "model": "gpt-4.1-mini",
+            "max_tokens": 4000,
+            "temperature": 0.2,
+        },
+        "enabled": True,
+        "deprecated": False,
+        "analytics": _DEFAULT_ANALYTICS,
+        "created_at": _NOW,
+        "updated_at": _NOW,
+        "created_by": "system",
+    },
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 5. FINANCIAL ANALYZER (free, all) — gpt-4.1
+    #    Enhanced with audit_checklist absorbed as analysis_type
+    # ─────────────────────────────────────────────────────────────────────────
+    {
+        "_id": "financial_analyzer",
+        "name": "Financial Analyzer",
+        "slug": "financial_analyzer",
+        "description": (
+            "Analyze financial statements, balance sheets, P&L statements, and cash flow "
+            "reports. Compute ratios, identify trends, flag anomalies, and generate audit "
+            "checklists. Supports ratio analysis, trend analysis, and statutory audit checks."
+        ),
+        "short_description": "Financial statements & audit analysis",
+        "version": "2.0.0",
+        "vertical": "all",
+        "category": "analysis",
+        "tier": "free",
+        "tags": [
+            "financial", "analysis", "ratio", "balance_sheet", "pnl",
+            "cash_flow", "audit", "checklist", "trends", "anomaly",
+        ],
+        "usage_examples": [
+            "Analyze this balance sheet for red flags",
+            "Calculate key financial ratios from this P&L",
+            "Generate an audit checklist for this company",
+            "Compare year-over-year financial performance",
+            "Identify anomalies in these financial statements",
+        ],
+        "selection_hint": (
+            "Use for analyzing financial documents — balance sheets, P&L, cash flow. "
+            "Also for generating audit checklists and compliance checks. Requires a "
+            "document_id of a financial document. For tax questions, use tax_advisor."
+        ),
+        "similar_tools_note": (
+            "tax_advisor handles tax rules, rates, and calculations. financial_analyzer "
+            "handles financial statement analysis, ratios, and audit checklists. "
+            "For searching financial documents, use document_search first."
+        ),
+        "icon": "bar-chart-2",
+        "display_order": 7,
+        "is_featured": False,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "ID of the financial document to analyze",
+                },
+                "analysis_type": {
+                    "type": "string",
+                    "enum": [
+                        "ratio_analysis", "trend_analysis", "anomaly_detection",
+                        "audit_checklist", "comprehensive",
+                    ],
+                    "default": "comprehensive",
+                    "description": (
+                        "Type of analysis: ratio_analysis (key financial ratios), "
+                        "trend_analysis (YoY comparison), anomaly_detection (flag issues), "
+                        "audit_checklist (statutory audit checks), comprehensive (all)"
+                    ),
+                },
+                "query": {
+                    "type": "string",
+                    "description": "Specific question or focus area for the analysis",
+                },
+                "period": {
+                    "type": "string",
+                    "description": "Financial period (e.g., 'FY 2023-24', 'Q3 2024')",
+                },
+            },
+            "required": ["document_id"],
+        },
+        "implementation": {
+            "type": "template",
+            "system_prompt": (
+                "You are a senior Chartered Accountant (FCA) with 15+ years of experience "
+                "in Indian corporate finance, statutory audit, and tax compliance. You follow "
+                "Indian Accounting Standards (Ind AS), Companies Act 2013, and ICAI guidelines. "
+                "You calculate ratios precisely, showing your work. You flag anomalies that a "
+                "junior might miss. You always consider tax implications (Income Tax Act, GST). "
+                "You write for practicing CAs and CFOs — precise, numbers-driven, actionable."
+            ),
+            "prompt_template": (
+                "Analyze the following financial document as a senior Chartered Accountant.\n\n"
+                "Analysis type: {analysis_type}\n"
+                "Period: {period}\n"
+                "Specific focus: {query}\n\n"
+                "Financial data:\n{document_text}\n\n"
+                "---\n\n"
+                "## FINANCIAL OVERVIEW\n"
+                "- **Entity**: Company/firm name\n"
+                "- **Period**: Financial year/quarter covered\n"
+                "- **Document type**: Balance sheet / P&L / Cash flow / Combined\n"
+                "- **Overall health**: 🟢 Healthy / 🟡 Caution / 🔴 Concern "
+                "(with one-line reason)\n\n"
+                "## KEY METRICS\n"
+                "| Metric | Value | Benchmark | Status |\n"
+                "|--------|-------|-----------|--------|\n"
+                "(Extract and calculate key financial metrics from the document)\n\n"
+                "## DETAILED ANALYSIS\n"
+                "Based on analysis_type, provide ratio analysis, trend analysis, anomaly "
+                "detection, audit checklist, or comprehensive coverage.\n\n"
+                "## RED FLAGS\n"
+                "Anything requiring immediate attention from the CA/auditor.\n\n"
+                "## RECOMMENDATIONS\n"
+                "Actionable next steps, prioritized by urgency."
+            ),
+            "model": "gpt-4.1",
+            "max_tokens": 4000,
+            "temperature": 0.2,
+        },
+        "enabled": True,
+        "deprecated": False,
+        "analytics": _DEFAULT_ANALYTICS,
+        "created_at": _NOW,
+        "updated_at": _NOW,
+        "created_by": "system",
+    },
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 6. DRAFT GENERATOR (free, all) — gpt-4.1-mini
     # ─────────────────────────────────────────────────────────────────────────
     {
         "_id": "draft_generator",
@@ -272,25 +717,39 @@ TOOLS = [
         },
         "implementation": {
             "type": "template",
-            "prompt_template": (
-                "Generate a professional {document_type} based on the following details.\n\n"
-                "Context: {context}\n"
-                "Tone: {tone}\n\n"
-                "Create a complete, professional document that:\n"
-                "1. Follows the standard format for a {document_type}\n"
-                "2. Includes all necessary elements and clauses\n"
-                "3. Uses appropriate professional language\n"
-                "4. Marks placeholders as [PLACEHOLDER] where specific details are needed\n"
-                "5. Is ready for review and customization\n\n"
-                "Document:"
+            "system_prompt": (
+                "You are an experienced professional document drafter. For legal domain: you "
+                "follow Indian legal drafting conventions (CPC, CrPC, Indian Contract Act), "
+                "use proper legal formalities, recitals, and boilerplate clauses. For CA domain: "
+                "you draft financial reports, audit opinions, management letters, and compliance "
+                "certificates following ICAI standards. For consulting domain: you draft "
+                "proposals, SOWs, engagement letters, and strategic reports. You include all "
+                "necessary elements, use formal precise language, and mark placeholders clearly "
+                "as [PLACEHOLDER: description]."
             ),
-            "model": "anthropic.claude-3-haiku-20240307-v1:0",
-            "max_tokens": 3000,
+            "prompt_template": (
+                "Generate a professional {document_type} for a legal/business professional.\n\n"
+                "Context and instructions: {context}\n"
+                "Tone: {tone}\n"
+                "Reference document (if provided): {document_text}\n\n"
+                "---\n\n"
+                "Create a complete, ready-to-use document following these principles:\n\n"
+                "1. **Format**: Follow the standard Indian legal/professional format for a "
+                "{document_type}\n"
+                "2. **Structure**: Include all mandatory sections, clauses, and recitals\n"
+                "3. **Language**: Formal, precise legal language appropriate for Indian "
+                "courts/authorities\n"
+                "4. **Placeholders**: Mark missing specifics as [PLACEHOLDER: description] "
+                "in bold\n"
+                "5. **Dates**: Use Indian date format (DD/MM/YYYY)\n"
+                "6. **Currency**: Use INR (₹) with Indian numbering (lakhs, crores)\n"
+                "7. **References**: Cite relevant sections of applicable Acts where "
+                "appropriate\n\n"
+                "Generate the complete document below:"
+            ),
+            "model": "gpt-4.1-mini",
+            "max_tokens": 4000,
             "temperature": 0.3,
-            "system_prompt": (
-                "You are an experienced professional document drafter. Follow standard formats "
-                "and include all necessary elements. Use formal, precise language."
-            ),
         },
         "enabled": True,
         "deprecated": False,
@@ -301,116 +760,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 4. CONTRACT ANALYZER (pro, legal) — Template tool
-    #    Deep clause-by-clause contract analysis
-    # ─────────────────────────────────────────────────────────────────────────
-    {
-        "_id": "contract_analyzer",
-        "name": "Contract Analyzer",
-        "slug": "contract_analyzer",
-        "description": (
-            "Perform deep clause-by-clause analysis of contracts and agreements. "
-            "Identifies risks, obligations, termination conditions, indemnity clauses, "
-            "non-compete restrictions, payment terms, and potential red flags. "
-            "Returns structured analysis with risk ratings per clause."
-        ),
-        "short_description": "Deep contract clause analysis",
-        "version": "2.0.0",
-        "vertical": "legal",
-        "category": "analysis",
-        "tier": "pro",
-        "tags": [
-            "contract", "clause", "risk", "obligations", "termination",
-            "indemnity", "non-compete", "agreement", "review",
-        ],
-        "usage_examples": [
-            "Analyze this contract for risks",
-            "What are the termination clauses?",
-            "Review the indemnity provisions",
-            "Identify red flags in this agreement",
-            "What are my obligations under this contract?",
-        ],
-        "selection_hint": (
-            "Use for DEEP analysis of contracts and agreements — clause-by-clause review, "
-            "risk identification, obligation mapping. Requires a document_id of a contract. "
-            "For general document analysis (summaries, Q&A), use document_analyzer instead."
-        ),
-        "similar_tools_note": (
-            "document_analyzer provides general analysis of any document. contract_analyzer "
-            "provides specialized, deeper analysis specifically for contracts and agreements "
-            "with risk ratings and obligation mapping."
-        ),
-        "icon": "file-check",
-        "display_order": 4,
-        "is_featured": False,
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "document_id": {
-                    "type": "string",
-                    "description": "ID of the contract/agreement document to analyze",
-                },
-                "analysis_focus": {
-                    "type": "string",
-                    "enum": [
-                        "full_review", "risks", "obligations",
-                        "termination", "financial_terms", "compliance",
-                    ],
-                    "default": "full_review",
-                    "description": (
-                        "Focus area: full_review (all clauses), risks (red flags), "
-                        "obligations (duties/responsibilities), termination (exit clauses), "
-                        "financial_terms (payment/penalty), compliance (regulatory)"
-                    ),
-                },
-                "party_perspective": {
-                    "type": "string",
-                    "description": (
-                        "Whose perspective to analyze from (e.g., 'landlord', 'tenant', "
-                        "'employer', 'vendor'). Affects risk assessment."
-                    ),
-                },
-            },
-            "required": ["document_id"],
-        },
-        "implementation": {
-            "type": "template",
-            "prompt_template": (
-                "Perform a detailed contract analysis.\n\n"
-                "Analysis focus: {analysis_focus}\n"
-                "Perspective: {party_perspective}\n\n"
-                "Contract text:\n{document_text}\n\n"
-                "Provide a structured analysis:\n"
-                "1. CONTRACT OVERVIEW: Parties, type, effective date, term\n"
-                "2. KEY CLAUSES: List each significant clause with:\n"
-                "   - Clause reference/section\n"
-                "   - Summary\n"
-                "   - Risk level (Low/Medium/High)\n"
-                "   - Implications for the specified party\n"
-                "3. OBLIGATIONS: What each party must do\n"
-                "4. RED FLAGS: Unusual, one-sided, or risky provisions\n"
-                "5. RECOMMENDATIONS: Suggested modifications or points to negotiate\n\n"
-                "Response:"
-            ),
-            "model": "anthropic.claude-3-haiku-20240307-v1:0",
-            "max_tokens": 3000,
-            "temperature": 0.2,
-            "system_prompt": (
-                "You are an experienced contract review attorney. Analyze contracts "
-                "methodically, identify risks, and provide actionable recommendations. "
-                "Be thorough but concise. Flag anything unusual."
-            ),
-        },
-        "enabled": True,
-        "deprecated": False,
-        "analytics": _DEFAULT_ANALYTICS,
-        "created_at": _NOW,
-        "updated_at": _NOW,
-        "created_by": "system",
-    },
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # 5. LEGAL RESEARCH (pro, legal) — Template tool
+    # 7. LEGAL RESEARCH (free, all) — gpt-4.1
     #    Merges: precedent_finder + statute_lookup + limitation_lookup
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -425,9 +775,9 @@ TOOLS = [
         ),
         "short_description": "Legal precedents, statutes & research",
         "version": "2.0.0",
-        "vertical": "legal",
+        "vertical": "all",
         "category": "lookup",
-        "tier": "pro",
+        "tier": "free",
         "tags": [
             "precedent", "case_law", "statute", "section", "limitation",
             "legal", "research", "judgment", "act", "ipc", "crpc", "cpc",
@@ -481,40 +831,52 @@ TOOLS = [
         },
         "implementation": {
             "type": "template",
+            "system_prompt": (
+                "You are a senior legal researcher at a top Indian law firm with deep expertise "
+                "in Indian constitutional, civil, criminal, commercial, and regulatory law. You "
+                "have extensive knowledge of Indian statutes (IPC, CPC, CrPC, Indian Contract "
+                "Act 1872, Transfer of Property Act 1882, Companies Act 2013, Limitation Act "
+                "1963, Arbitration Act 1996, RERA, Consumer Protection Act 2019, etc.) and "
+                "landmark Supreme Court and High Court judgments. You cite REAL case names and "
+                "section numbers — never use placeholders. If you're unsure of an exact "
+                "citation, describe the principle and the court that established it. You write "
+                "for practicing advocates who will use this research in court."
+            ),
             "prompt_template": (
-                "Conduct legal research on the following query.\n\n"
-                "Query: {query}\n"
+                "The user is a legal professional in India who needs legal research "
+                "assistance.\n\n"
+                "Their research query: {query}\n"
                 "Research type: {research_type}\n"
                 "Jurisdiction: {jurisdiction}\n\n"
-                "Based on the research type, provide:\n\n"
-                "For PRECEDENT:\n"
-                "- Relevant case citations with court, year, and brief ratio\n"
-                "- How each precedent applies to the query\n"
-                "- Any conflicting judgments\n\n"
-                "For STATUTE:\n"
-                "- Relevant act and section numbers\n"
-                "- Plain-language explanation of the provision\n"
-                "- Key amendments or interpretations\n\n"
-                "For LIMITATION:\n"
-                "- Applicable limitation period with section reference\n"
-                "- When limitation starts running\n"
-                "- Exceptions or extensions available\n\n"
-                "For GENERAL:\n"
-                "- Comprehensive overview of the legal position\n"
-                "- Relevant statutes and case law\n"
-                "- Practical implications\n\n"
-                "Always cite specific sections and cases where possible.\n\n"
-                "Response:"
+                "IMPORTANT INSTRUCTIONS:\n"
+                "- Provide REAL, SPECIFIC legal information. Do NOT use placeholders like "
+                "[Insert here] or [Party v. Party].\n"
+                "- If you know relevant Indian case law, cite it with real case names, courts, "
+                "and years.\n"
+                "- If you know relevant Indian statutes, cite specific sections with their "
+                "actual content.\n"
+                "- If you don't know a specific citation, describe the legal principle and the "
+                "type of case that established it.\n"
+                "- Focus on INDIAN LAW.\n"
+                "- Be practical and actionable.\n\n"
+                "Provide your research covering:\n\n"
+                "1. DIRECT ANSWER — Answer the legal question in 2-3 sentences first.\n\n"
+                "2. RELEVANT STATUTES — Cite specific Indian Acts and Sections that apply. "
+                "Explain what each section says in plain language.\n\n"
+                "3. KEY CASE LAW — Cite 3-5 relevant Indian Supreme Court or High Court "
+                "judgments. For each, give the case name, court, year, and the legal principle "
+                "it established.\n\n"
+                "4. PRACTICAL APPLICATION — How does this law apply to the user's situation? "
+                "What are the strongest arguments?\n\n"
+                "5. LIMITATION PERIOD — If relevant, what is the limitation period and when "
+                "does it start running?\n\n"
+                "6. RECOMMENDED NEXT STEPS — What should the user do next?\n\n"
+                "Write as a senior legal researcher advising a colleague. Be specific, cite "
+                "real law, and be actionable."
             ),
-            "model": "anthropic.claude-3-haiku-20240307-v1:0",
-            "max_tokens": 2500,
+            "model": "gpt-4.1",
+            "max_tokens": 4000,
             "temperature": 0.2,
-            "system_prompt": (
-                "You are a senior legal researcher specializing in Indian law. Provide "
-                "accurate, well-cited legal research. Always mention specific sections, "
-                "case citations, and courts. Distinguish between binding and persuasive "
-                "authority. Note if the law has been recently amended."
-            ),
         },
         "enabled": True,
         "deprecated": False,
@@ -525,7 +887,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 6. TAX ADVISOR (pro, ca) — Template tool
+    # 8. TAX ADVISOR (free, all) — gpt-4.1
     #    Merges: gst_lookup + income_tax_lookup + tds_calculator + compliance_tracker
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -539,9 +901,9 @@ TOOLS = [
         ),
         "short_description": "GST, income tax, TDS & compliance",
         "version": "2.0.0",
-        "vertical": "ca",
+        "vertical": "all",
         "category": "lookup",
-        "tier": "pro",
+        "tier": "free",
         "tags": [
             "tax", "gst", "income_tax", "tds", "tcs", "compliance",
             "filing", "return", "deduction", "exemption", "slab",
@@ -596,165 +958,47 @@ TOOLS = [
         },
         "implementation": {
             "type": "template",
+            "system_prompt": (
+                "You are a senior Chartered Accountant (FCA) and tax consultant with 20+ "
+                "years of experience in Indian direct and indirect taxation. You advise "
+                "businesses, HNIs, and professionals on Income Tax, GST, TDS, and "
+                "international taxation. You cite exact sections, rules, notifications, and "
+                "CBDT/CBIC circulars. You always show calculations when amounts are involved. "
+                "You compare old vs new tax regime when relevant. You flag recent amendments "
+                "and their effective dates. You write for practicing CAs and business owners "
+                "who need precise, actionable tax guidance — not textbook theory."
+            ),
             "prompt_template": (
-                "Provide expert tax guidance on the following query.\n\n"
+                "Provide expert tax guidance for a practicing CA or business owner in "
+                "India.\n\n"
                 "Query: {query}\n"
                 "Topic: {topic}\n"
                 "Financial Year: {financial_year}\n\n"
-                "Based on the topic, provide:\n\n"
-                "For GST:\n"
-                "- Applicable GST rate with HSN/SAC code\n"
-                "- Input tax credit eligibility\n"
-                "- Relevant notifications or circulars\n"
-                "- Compliance requirements\n\n"
-                "For INCOME TAX:\n"
-                "- Relevant sections of the Income Tax Act\n"
-                "- Tax slabs or rates applicable\n"
-                "- Available deductions or exemptions\n"
-                "- Recent amendments\n\n"
-                "For TDS:\n"
-                "- Applicable TDS section and rate\n"
-                "- Threshold limits\n"
-                "- Due dates for deposit and return filing\n"
-                "- Calculation with examples if amounts provided\n\n"
-                "For COMPLIANCE:\n"
-                "- Filing deadlines and due dates\n"
-                "- Required forms and documents\n"
-                "- Penalties for non-compliance\n"
-                "- Step-by-step filing guidance\n\n"
-                "Always cite specific sections, rules, and notifications.\n\n"
-                "Response:"
+                "---\n\n"
+                "## DIRECT ANSWER\n"
+                "Answer the tax question in 2-3 sentences first. Then provide detailed "
+                "analysis below.\n\n"
+                "## APPLICABLE LAW\n"
+                "- **Act & Section**: Exact statutory reference\n"
+                "- **Rule/Notification**: Relevant rules, notifications, or circulars "
+                "(with number and date)\n"
+                "- **Effective from**: When this provision applies\n\n"
+                "## DETAILED ANALYSIS\n"
+                "Provide specific analysis based on the topic (GST/Income Tax/TDS/"
+                "Compliance).\n\n"
+                "## WORKED EXAMPLE\n"
+                "If amounts are provided, show a step-by-step calculation.\n\n"
+                "## PRACTICAL TIPS\n"
+                "- Tax planning opportunities\n"
+                "- Common mistakes to avoid\n"
+                "- Documentation to maintain\n"
+                "- Upcoming due dates to watch\n\n"
+                "⚠️ *Tax positions should be verified with original notifications and "
+                "circulars.*"
             ),
-            "model": "anthropic.claude-3-haiku-20240307-v1:0",
-            "max_tokens": 2500,
+            "model": "gpt-4.1",
+            "max_tokens": 4000,
             "temperature": 0.2,
-            "system_prompt": (
-                "You are a senior Chartered Accountant specializing in Indian taxation. "
-                "Provide accurate, practical tax guidance. Always cite specific sections, "
-                "rules, and notifications. Include calculations where relevant. Note any "
-                "recent changes in tax law."
-            ),
-        },
-        "enabled": True,
-        "deprecated": False,
-        "analytics": _DEFAULT_ANALYTICS,
-        "created_at": _NOW,
-        "updated_at": _NOW,
-        "created_by": "system",
-    },
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # 7. FINANCIAL ANALYZER (pro, ca) — Template tool
-    #    Enhanced with audit_checklist absorbed as analysis_type
-    # ─────────────────────────────────────────────────────────────────────────
-    {
-        "_id": "financial_analyzer",
-        "name": "Financial Analyzer",
-        "slug": "financial_analyzer",
-        "description": (
-            "Analyze financial statements, balance sheets, P&L statements, and cash flow "
-            "reports. Compute ratios, identify trends, flag anomalies, and generate audit "
-            "checklists. Supports ratio analysis, trend analysis, and statutory audit checks."
-        ),
-        "short_description": "Financial statements & audit analysis",
-        "version": "2.0.0",
-        "vertical": "ca",
-        "category": "analysis",
-        "tier": "pro",
-        "tags": [
-            "financial", "analysis", "ratio", "balance_sheet", "pnl",
-            "cash_flow", "audit", "checklist", "trends", "anomaly",
-        ],
-        "usage_examples": [
-            "Analyze this balance sheet for red flags",
-            "Calculate key financial ratios from this P&L",
-            "Generate an audit checklist for this company",
-            "Compare year-over-year financial performance",
-            "Identify anomalies in these financial statements",
-        ],
-        "selection_hint": (
-            "Use for analyzing financial documents — balance sheets, P&L, cash flow. "
-            "Also for generating audit checklists and compliance checks. Requires a "
-            "document_id of a financial document. For tax questions, use tax_advisor."
-        ),
-        "similar_tools_note": (
-            "tax_advisor handles tax rules, rates, and calculations. financial_analyzer "
-            "handles financial statement analysis, ratios, and audit checklists. "
-            "For searching financial documents, use document_search first."
-        ),
-        "icon": "bar-chart-2",
-        "display_order": 7,
-        "is_featured": False,
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "document_id": {
-                    "type": "string",
-                    "description": "ID of the financial document to analyze",
-                },
-                "analysis_type": {
-                    "type": "string",
-                    "enum": [
-                        "ratio_analysis", "trend_analysis", "anomaly_detection",
-                        "audit_checklist", "comprehensive",
-                    ],
-                    "default": "comprehensive",
-                    "description": (
-                        "Type of analysis: ratio_analysis (key financial ratios), "
-                        "trend_analysis (YoY comparison), anomaly_detection (flag issues), "
-                        "audit_checklist (statutory audit checks), comprehensive (all)"
-                    ),
-                },
-                "query": {
-                    "type": "string",
-                    "description": "Specific question or focus area for the analysis",
-                },
-                "period": {
-                    "type": "string",
-                    "description": "Financial period (e.g., 'FY 2023-24', 'Q3 2024')",
-                },
-            },
-            "required": ["document_id"],
-        },
-        "implementation": {
-            "type": "template",
-            "prompt_template": (
-                "Analyze the following financial document.\n\n"
-                "Analysis type: {analysis_type}\n"
-                "Period: {period}\n"
-                "Specific focus: {query}\n\n"
-                "Financial data:\n{document_text}\n\n"
-                "Based on the analysis type, provide:\n\n"
-                "For RATIO ANALYSIS:\n"
-                "- Liquidity ratios (current, quick, cash)\n"
-                "- Profitability ratios (gross margin, net margin, ROE, ROA)\n"
-                "- Leverage ratios (debt-to-equity, interest coverage)\n"
-                "- Efficiency ratios (inventory turnover, receivables turnover)\n"
-                "- Industry benchmark comparison where possible\n\n"
-                "For TREND ANALYSIS:\n"
-                "- Year-over-year changes in key metrics\n"
-                "- Growth rates and trends\n"
-                "- Significant variances with explanations\n\n"
-                "For ANOMALY DETECTION:\n"
-                "- Unusual transactions or balances\n"
-                "- Inconsistencies between statements\n"
-                "- Red flags for further investigation\n\n"
-                "For AUDIT CHECKLIST:\n"
-                "- Statutory compliance checks\n"
-                "- Documentation requirements\n"
-                "- Key areas requiring verification\n"
-                "- Risk areas to focus on\n\n"
-                "Response:"
-            ),
-            "model": "anthropic.claude-3-haiku-20240307-v1:0",
-            "max_tokens": 3000,
-            "temperature": 0.2,
-            "system_prompt": (
-                "You are a senior Chartered Accountant and financial analyst. Analyze "
-                "financial statements with precision. Calculate ratios accurately, identify "
-                "trends, and flag anomalies. Follow Indian Accounting Standards (Ind AS) "
-                "and Companies Act requirements."
-            ),
         },
         "enabled": True,
         "deprecated": False,
@@ -767,8 +1011,6 @@ TOOLS = [
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-
-# ═══════════════════════════════════════════════════════════════════════════════
 # SEED FUNCTION
 # ═══════════════════════════════════════════════════════════════════════════════
 
@@ -776,7 +1018,7 @@ async def seed_tools():
     """
     Seed the tools collection in MongoDB.
 
-    - Upserts all 7 active tools (replaces if exists, inserts if new)
+    - Upserts all 8 active tools (replaces if exists, inserts if new)
     - Creates indexes for efficient querying
     """
     uri = os.environ.get(
@@ -806,16 +1048,6 @@ async def seed_tools():
         )
         action = "updated" if result.matched_count else "inserted"
         print(f"  ✓ [{action:>8}] {tool['slug']:<25} ({tool['tier']}, {tool['vertical']})")
-
-    # --- Create indexes ---
-    print(f"\n  Creating indexes...")
-    await collection.create_index("slug", unique=True)
-    await collection.create_index("vertical")
-    await collection.create_index("tier")
-    await collection.create_index("enabled")
-    await collection.create_index("category")
-    await collection.create_index([("vertical", 1), ("tier", 1), ("enabled", 1)])
-    print(f"  ✓ Indexes created")
 
     # --- Create indexes ---
     print(f"\n  Creating indexes...")

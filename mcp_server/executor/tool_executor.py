@@ -122,7 +122,7 @@ class ToolExecutor:
 			
 			# 3. Route to correct executor
 			result=await self._route_execution(tool=tool, business_id=business_id, user_id=user_id,
-											   input_data=input_data)
+											   input_data=input_data, domain=kwargs.get("domain", "all"))
 			
 			# 4. Calculate latency
 			latency_ms=int((time.time() - start_time) * 1000)
@@ -175,7 +175,7 @@ class ToolExecutor:
 			logger.info("Tool execution complete", **log_data)
 	
 	async def _route_execution(self, tool: Tool, business_id: Optional[str], user_id: Optional[str],
-							   input_data: Dict[str, Any]) -> ExecutionResult:
+							   input_data: Dict[str, Any], domain: str = "all") -> ExecutionResult:
 		"""Route execution to the correct executor based on implementation type."""
 		impl_type=tool.implementation_type
 		
@@ -186,7 +186,6 @@ class ToolExecutor:
 												error_code="EXECUTOR_NOT_CONFIGURED")
 		
 		# Build context for executors
-		domain = kwargs.get("domain", "all")
 		context={"business_id": business_id, "user_id": user_id, "tool_slug": tool.slug,
 				 "tool_schema_fields": list((tool.input_schema or {}).get("properties", {}).keys()),
 				 "domain": domain}
