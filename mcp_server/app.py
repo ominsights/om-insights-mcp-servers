@@ -97,7 +97,7 @@ async def server_lifespan(server: FastMCP):
 		business_db_name=get_business_database_name()
 		
 		logger.info("Connecting to MongoDB", uri=mongodb_uri[:30] + "...")
-		_db_client=AsyncIOMotorClient(mongodb_uri)
+		_db_client=AsyncIOMotorClient(mongodb_uri, maxPoolSize=50, minPoolSize=5, maxIdleTimeMS=30000)
 		_db=_db_client[database_name]
 		_business_db=_db_client[business_db_name]
 		
