@@ -163,7 +163,7 @@ async def register_tool_gateway(mcp, db) -> int:
 		try:
 			executor=get_tool_executor()
 			result=await executor.execute(tool_slug=tool_name, business_id=business_id, input_data=arguments,
-										  query_id=query_id, session_id=session_id)
+										  query_id=query_id, session_id=session_id, domain=domain)
 			
 			return {"success": result.success, "data": result.data if result.success else None,
 					"error": result.error if not result.success else None,

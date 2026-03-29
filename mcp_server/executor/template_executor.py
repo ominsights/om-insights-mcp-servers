@@ -114,7 +114,11 @@ class TemplateExecutor:
 			system_prompt=impl.get("system_prompt")
 			
 			# 5. Fill template with enriched input
-			filled_prompt=self._fill_template(prompt_template, enriched_input)
+			# Inject context fields (domain, business_id) so templates can adapt per vertical
+			template_data = {**enriched_input}
+			template_data.setdefault("domain", context.get("domain", "all"))
+			template_data.setdefault("business_id", business_id or "")
+			filled_prompt=self._fill_template(prompt_template, template_data)
 			
 			# 6. Call LLM
 			response_text, tokens_used=await self._invoke_llm(prompt=filled_prompt, system_prompt=system_prompt,
