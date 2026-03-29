@@ -160,7 +160,8 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	
 	client_resolver=providers.Singleton(ClientResolver, db=db, )
 	
-	auto_document_resolver=providers.Singleton(AutoDocumentResolver, db=business_db, )
+	auto_document_resolver=providers.Singleton(AutoDocumentResolver, db=business_db,
+											openai_api_key=config.llm.openai_api_key, )
 	
 	resolver_registry=providers.Singleton(_create_resolver_registry,
 										  auto_document_resolver=auto_document_resolver,
