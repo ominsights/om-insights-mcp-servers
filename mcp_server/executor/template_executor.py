@@ -89,22 +89,23 @@ class TemplateExecutor:
 			logger.debug("Starting template execution", tool_slug=tool.slug, business_id=business_id,
 						 input_keys=list(input_data.keys()))
 			
-			# 1. Validate inputs against JSON Schema
-			self._validate_input(tool, input_data)
-			
-			# 2. Validate template configuration
-			prompt_template=impl.get("prompt_template")
-			if not prompt_template:
-				raise TemplateExecutionError(message="Template tool missing prompt_template", tool_slug=tool.slug,
-											 error_code="MISSING_TEMPLATE")
-			
-			# 3. Resolve inputs (document_id → document_text, etc.)
+			# 1. Resolve inputs FIRST (auto_document → document_id, document_id → document_text)
+			# Resolvers run before validation so auto-resolver can inject missing fields
 			enriched_input, resolvers_applied=await self._resolve_inputs(input_data=input_data, context=context,
 																		 tool_slug=tool.slug)
 			
 			if resolvers_applied:
 				logger.info("Input resolution complete", tool_slug=tool.slug, resolvers_applied=resolvers_applied,
 							business_id=business_id)
+			
+			# 2. Validate enriched inputs against JSON Schema (after resolvers have injected fields)
+			self._validate_input(tool, enriched_input)
+			
+			# 3. Validate template configuration
+			prompt_template=impl.get("prompt_template")
+			if not prompt_template:
+				raise TemplateExecutionError(message="Template tool missing prompt_template", tool_slug=tool.slug,
+											 error_code="MISSING_TEMPLATE")
 			
 			# 4. Get template configuration
 			model=impl.get("model", self._default_model)
