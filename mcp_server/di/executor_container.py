@@ -35,7 +35,7 @@ from mcp_server.executor.handlers import HandlerRegistry
 from mcp_server.executor.handlers.core import DocumentSearchHandler
 from mcp_server.executor.llm_client import create_llm_client
 from mcp_server.executor.native_executor import NativeExecutor
-from mcp_server.executor.resolvers import ResolverRegistry, DocumentResolver, ClientResolver
+from mcp_server.executor.resolvers import ResolverRegistry, AutoDocumentResolver, DocumentResolver, ClientResolver
 from mcp_server.executor.template_executor import TemplateExecutor
 from shared_layer.logging import StructuredLogger
 
@@ -99,12 +99,19 @@ def _create_llm_client():
 	return create_llm_client(_loaded_config)
 
 
-def _create_resolver_registry(document_resolver: DocumentResolver, client_resolver: ClientResolver) -> ResolverRegistry:
+def _create_resolver_registry(
+	auto_document_resolver: AutoDocumentResolver,
+	document_resolver: DocumentResolver,
+	client_resolver: ClientResolver,
+) -> ResolverRegistry:
 	"""Factory function to create and populate resolver registry."""
 	registry=ResolverRegistry()
+	# Auto-resolver runs FIRST: injects document_id when missing
+	registry.register(auto_document_resolver)
+	# Document resolver runs AFTER: resolves document_id → document_text
 	registry.register(document_resolver)
 	registry.register(client_resolver)
-	logger.info("Resolver registry initialized", resolvers=["document", "client"])
+	logger.info("Resolver registry initialized", resolvers=["auto_document", "document", "client"])
 	return registry
 
 
@@ -153,7 +160,11 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	
 	client_resolver=providers.Singleton(ClientResolver, db=db, )
 	
-	resolver_registry=providers.Singleton(_create_resolver_registry, document_resolver=document_resolver,
+	auto_document_resolver=providers.Singleton(AutoDocumentResolver, db=business_db, )
+	
+	resolver_registry=providers.Singleton(_create_resolver_registry,
+										  auto_document_resolver=auto_document_resolver,
+										  document_resolver=document_resolver,
 										  client_resolver=client_resolver, )
 	
 	# ═══════════════════════════════════════════════════════════════════════════
