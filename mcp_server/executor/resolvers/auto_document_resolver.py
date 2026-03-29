@@ -68,6 +68,18 @@ class AutoDocumentResolver(BaseResolver):
 		has_document_id = "document_id" in input_data and input_data["document_id"]
 		return has_query and not has_document_id
 
+	async def resolve(self, input_data: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+		"""Only resolve if the tool's schema actually has document_id as a field."""
+		if not self.can_resolve(input_data):
+			return input_data
+		# Check if the tool actually needs document_id
+		tool_fields = context.get("tool_schema_fields", [])
+		if tool_fields and "document_id" not in tool_fields:
+			logger.debug("Skipping auto-document resolver — tool does not use document_id",
+				tool_slug=context.get("tool_slug"))
+			return input_data
+		return await super().resolve(input_data, context)
+
 	async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> str:
 		query = str(input_value)
 		business_id = context.get("business_id")

@@ -186,7 +186,8 @@ class ToolExecutor:
 												error_code="EXECUTOR_NOT_CONFIGURED")
 		
 		# Build context for executors
-		context={"business_id": business_id, "user_id": user_id}
+		context={"business_id": business_id, "user_id": user_id, "tool_slug": tool_slug,
+				 "tool_schema_fields": list((tool.input_schema or {}).get("properties", {}).keys())}
 		
 		# Execute via protocol
 		return await executor.execute(tool, context, input_data)
