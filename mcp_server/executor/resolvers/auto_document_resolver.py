@@ -6,7 +6,19 @@ Auto Document Resolver
 Auto-resolves document_id when not provided by searching document_chunks
 for the most relevant match based on the user's query.
 
-Search strategy (ordered by quality):
+QUERY INTENT CLASSIFICATION (added March 2026):
+Before searching, the resolver classifies the query into one of three intents:
+  - TARGETED: Query is about a specific document/case/contract → resolve to best match
+  - BROAD: Query is about all documents or the full portfolio → skip resolution entirely
+  - AMBIGUOUS: Could go either way → resolve but require high confidence
+
+This prevents the resolver from forcing a single-document scope on queries that
+are inherently cross-document ("what cases do I have?", "compare my contracts").
+
+The classification uses a lightweight signal-based approach (no LLM call) inspired
+by how retrieval systems distinguish between navigational and informational queries.
+
+Search strategy for TARGETED queries (ordered by quality):
 1. Semantic search — MongoDB Atlas $vectorSearch on embeddings (best accuracy)
 2. Text search — MongoDB $text index on content (fallback if semantic fails)
 3. Regex search — $regex on content (last resort, no index needed)
@@ -14,11 +26,14 @@ Search strategy (ordered by quality):
 Activates ONLY when:
 - document_id is NOT in input_data
 - query IS present in input_data
+- Query intent is NOT classified as BROAD
 
 SECURITY: Enforces business_id for tenant isolation.
 """
 
 import os
+import re
+from enum import Enum
 from typing import Dict, Any, List, Optional
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -38,10 +53,178 @@ _VECTOR_INDEX_NAME = "vector_index"
 _SEMANTIC_SCORE_THRESHOLD = 0.65  # cosine similarity (0-1, higher = better)
 _TEXT_SCORE_THRESHOLD = 0.5       # MongoDB text search score
 
+# Higher threshold for ambiguous queries — only resolve if we're confident
+_AMBIGUOUS_SEMANTIC_THRESHOLD = 0.78
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# QUERY INTENT CLASSIFICATION
+# ═══════════════════════════════════════════════════════════════════════════════
+
+class QueryIntent(Enum):
+	"""
+	Query intent for document resolution.
+
+	TARGETED: User wants info from a specific document.
+	  "Explain the Raj and Mehta case" → find that case file
+	  "What's the termination clause?" → find the contract
+
+	BROAD: User wants a cross-document view. Resolving to one doc is WRONG.
+	  "What documents do I have?" → show all documents
+	  "List all my cases" → overview of everything
+	  "Compare my contracts" → needs multiple documents
+
+	AMBIGUOUS: Could be either. Resolve only with high confidence.
+	  "What are the risks?" → could be about a specific case or general
+	  "Help me understand" → depends on context
+	"""
+	TARGETED = "targeted"
+	BROAD = "broad"
+	AMBIGUOUS = "ambiguous"
+
+
+# Signals that indicate a BROAD (cross-document) query
+_BROAD_SIGNALS = {
+	"all", "everything", "every", "each", "list", "show", "overview",
+	"summary", "summarize", "compare", "comparison", "across",
+	"portfolio", "inventory", "catalog", "collection",
+	# Generic document-type plurals (vertical-agnostic)
+	"cases", "documents", "files", "matters", "records", "reports",
+	"filings", "statements", "invoices", "contracts", "agreements",
+}
+
+# Patterns that strongly indicate BROAD intent (vertical-agnostic)
+_BROAD_PATTERNS = [
+	r"\bwhat\s+(documents?|files?|cases?|contracts?|records?|reports?)\s+(do\s+i|have\s+i)\b",
+	r"\blist\s+(all|my|the)\b",
+	r"\bshow\s+(me\s+)?(all|everything|my)\b",
+	r"\bhow\s+many\s+(documents?|files?|cases?|records?|reports?)\b",
+	r"\ball\s+(my|the|of)\s+(documents?|files?|cases?|records?|reports?)\b",
+	r"\bcompare\b.*\b(documents?|contracts?|cases?|reports?|filings?)\b",
+	r"\bacross\s+(all|my|the)\b",
+]
+
+# Signals that indicate a TARGETED (single-document) query
+_TARGETED_SIGNALS = {
+	"this", "the", "that", "specific", "particular",
+}
+
+# Named entity patterns that suggest a specific document
+_TARGETED_PATTERNS = [
+	r"\b(case|contract|agreement|document|file|report|statement|invoice)\s+(file\s+)?\d+\b",  # "case file 3", "invoice 42"
+	r"\bthe\s+[\w\s]{1,40}\s+(case|contract|agreement|dispute|lease|report|filing|document|file)\b",  # "the Raj and Mehta case", "the annual report"
+	r"\bthis\s+(case|contract|agreement|document|file|report)\b",  # "this case", "this contract"
+]
+
+
+def classify_query_intent(query: str) -> QueryIntent:
+	"""
+	Classify query intent for document resolution.
+
+	Uses a lightweight signal-based approach — no LLM call needed.
+	The classification determines whether the auto-document resolver should:
+	- TARGETED: Search for the best matching document (normal behavior)
+	- BROAD: Skip resolution entirely (let the tool handle cross-document search)
+	- AMBIGUOUS: Search but require higher confidence threshold
+
+	Returns:
+		QueryIntent enum value
+	"""
+	query_lower = query.lower().strip()
+	words = set(re.findall(r'\w+', query_lower))
+
+	# ── MULTI-DOCUMENT DETECTION ─────────────────────────────────────────
+	# If the query references multiple distinct documents, it's inherently
+	# cross-document. Resolving to a single doc would lose the others.
+	# Detect via "cross-reference", "and the [other doc]", multiple doc-type
+	# nouns separated by connectors.
+	if _is_multi_document_query(query_lower):
+		return QueryIntent.BROAD
+
+	# Check for BROAD patterns first (regex-based, more precise)
+	for pattern in _BROAD_PATTERNS:
+		if re.search(pattern, query_lower):
+			return QueryIntent.BROAD
+
+	# Check for TARGETED patterns (named entities, specific references)
+	for pattern in _TARGETED_PATTERNS:
+		if re.search(pattern, query, re.IGNORECASE):
+			return QueryIntent.TARGETED
+
+	# Signal-based classification
+	broad_count = len(words & _BROAD_SIGNALS)
+	targeted_count = len(words & _TARGETED_SIGNALS)
+
+	# Short queries with broad signals are almost always broad
+	if len(words) <= 5 and broad_count >= 2:
+		return QueryIntent.BROAD
+
+	# Strong broad signal
+	if broad_count >= 3:
+		return QueryIntent.BROAD
+
+	# Strong targeted signal
+	if targeted_count >= 1 and broad_count == 0:
+		return QueryIntent.TARGETED
+
+	# Default: ambiguous — resolve with higher confidence threshold
+	return QueryIntent.AMBIGUOUS
+
+
+def _is_multi_document_query(query_lower: str) -> bool:
+	"""
+	Detect if a query references multiple distinct documents.
+
+	Looks for patterns like:
+	- "cross-reference X with Y"
+	- "the agreement ... and the board minutes"
+	- "compare the contract with the report"
+	- Multiple document-type nouns connected by "and", "with", "against"
+
+	This is the key insight: a query that names 2+ specific documents
+	should NOT be resolved to a single document. It needs cross-document
+	search or multi-document analysis.
+	"""
+	# Document-type nouns (vertical-agnostic), with optional plural
+	doc_types = (
+		r"(?:agreements?|contracts?|leases?|documents?|files?|reports?|statements?|"
+		r"minutes|memos?|emails?|letters?|notices?|invoices?|filings?|briefs?|"
+		r"packets?|records?|certificates?|deeds?|orders?|petitions?|affidavits?)"
+	)
+
+	# Pattern: "cross-reference" anywhere in query
+	if re.search(r"\bcross[\s-]?referenc", query_lower):
+		return True
+
+	# Pattern: "[doc_type] ... (and|with|against|versus) ... [doc_type]"
+	# e.g., "the agreement ... and the board minutes"
+	# Use a bounded gap (up to 80 chars) to avoid false positives on very long queries
+	multi_doc_pattern = (
+		rf"\bthe\s+[\w\s]{{1,40}}{doc_types}\b"
+		rf"[\w\s,]{{1,80}}"
+		rf"\b(?:and|with|against|versus)\s+(?:the|a)\s+[\w\s]{{1,40}}{doc_types}\b"
+	)
+	if re.search(multi_doc_pattern, query_lower):
+		return True
+
+	# Count distinct document-type mentions — if 3+, likely multi-document
+	doc_mentions = re.findall(rf"\b{doc_types}\b", query_lower)
+	# Deduplicate (e.g., "contract" mentioned twice is still one doc type)
+	unique_doc_types = set(doc_mentions)
+	if len(unique_doc_types) >= 3:
+		return True
+
+	return False
+
 
 class AutoDocumentResolver(BaseResolver):
 	"""
 	Auto-resolves document_id when not provided.
+
+	Classifies query intent before searching:
+	- BROAD queries skip resolution entirely (saves ~1s, avoids wrong scoping)
+	- TARGETED queries search normally
+	- AMBIGUOUS queries search with a higher confidence threshold
 
 	Search order: semantic (vector) → text ($text index) → regex (fallback).
 	Scoped to business_id for tenant isolation.
@@ -78,12 +261,50 @@ class AutoDocumentResolver(BaseResolver):
 			logger.debug("Skipping auto-document resolver — tool does not use document_id",
 				tool_slug=context.get("tool_slug"))
 			return input_data
-		return await super().resolve(input_data, context)
+
+		# ── QUERY INTENT CLASSIFICATION ──────────────────────────────────
+		# Classify BEFORE doing any expensive work (embedding, search).
+		# BROAD queries skip resolution entirely — the downstream tool
+		# (e.g., document_search) will handle cross-document retrieval.
+		query = input_data.get("query", "")
+		intent = classify_query_intent(query)
+
+		if intent == QueryIntent.BROAD:
+			logger.info("Query classified as BROAD — skipping auto-document resolution",
+				query=query[:80], intent=intent.value,
+				business_id=context.get("business_id"))
+			# Store intent in context so downstream tools can adapt
+			context["query_intent"] = intent.value
+			return input_data
+
+		# Store intent for downstream use (threshold adjustment for AMBIGUOUS)
+		context["query_intent"] = intent.value
+
+		# For AMBIGUOUS queries, wrap the resolution in a try/catch so that
+		# low-confidence results gracefully skip instead of erroring
+		try:
+			result = await super().resolve(input_data, context)
+			# If _resolve_impl returned None (ambiguous skip), return input unchanged
+			if result.get(self.output_field) is None:
+				logger.info("Ambiguous query — no confident match, skipping document resolution",
+					query=query[:80], business_id=context.get("business_id"))
+				# Remove the None value so downstream resolvers don't see it
+				cleaned = {k: v for k, v in result.items() if v is not None or k != self.output_field}
+				return cleaned
+			return result
+		except ResolverError as e:
+			# For ambiguous queries, resolver errors are non-fatal — just skip
+			if intent == QueryIntent.AMBIGUOUS:
+				logger.info(f"Ambiguous query resolver error (non-fatal, skipping): {e.message}",
+					query=query[:80], business_id=context.get("business_id"))
+				return input_data
+			raise
 
 	async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> str:
 		query = str(input_value)
 		business_id = context.get("business_id")
 		system_mode = context.get("system_mode", False)
+		intent = context.get("query_intent", QueryIntent.TARGETED.value)
 
 		if not business_id and not system_mode:
 			raise ResolverError(
@@ -94,23 +315,39 @@ class AutoDocumentResolver(BaseResolver):
 				details={"query": query},
 			)
 
+		# Use higher threshold for ambiguous queries — only resolve if confident
+		semantic_threshold = (
+			_AMBIGUOUS_SEMANTIC_THRESHOLD if intent == QueryIntent.AMBIGUOUS.value
+			else _SEMANTIC_SCORE_THRESHOLD
+		)
+
 		# 1. Try semantic search (best accuracy)
-		result = await self._semantic_search(query, business_id)
+		result = await self._semantic_search(query, business_id, threshold=semantic_threshold)
 		search_method = "semantic"
 
-		# 2. Fall back to text search
-		if not result:
+		# 2. Fall back to text search (only for TARGETED, not AMBIGUOUS)
+		if not result and intent == QueryIntent.TARGETED.value:
 			logger.warning("Semantic search failed or no match, falling back to text search",
 				business_id=business_id, query=query[:80])
 			result = await self._text_search(query, business_id)
 			search_method = "text"
 
-		# 3. Last resort: regex
-		if not result:
+		# 3. Last resort: regex (only for TARGETED)
+		if not result and intent == QueryIntent.TARGETED.value:
 			logger.warning("Text search failed, falling back to regex search",
 				business_id=business_id, query=query[:80])
 			result = await self._regex_search(query, business_id)
 			search_method = "regex"
+
+		# For AMBIGUOUS queries that didn't meet the higher threshold: don't error,
+		# just skip resolution and let the tool handle it without document scoping
+		if not result and intent == QueryIntent.AMBIGUOUS.value:
+			logger.info("Ambiguous query did not meet confidence threshold — skipping document resolution",
+				query=query[:80], business_id=business_id, threshold=semantic_threshold)
+			# Don't raise — return None to signal "no document resolved"
+			# The resolve() method in BaseResolver will still set output_field,
+			# but we need to prevent that. Raise a special skip signal.
+			return None
 
 		if not result:
 			raise ResolverError(
@@ -127,7 +364,8 @@ class AutoDocumentResolver(BaseResolver):
 
 		logger.info("Auto-resolved document",
 			document_id=document_id, filename=filename, business_id=business_id,
-			search_method=search_method, score=round(score, 4), query=query[:100])
+			search_method=search_method, score=round(score, 4), query=query[:100],
+			intent=intent)
 
 		context["auto_resolved_document"] = {
 			"document_id": document_id,
@@ -141,8 +379,10 @@ class AutoDocumentResolver(BaseResolver):
 
 	# ─── SEMANTIC SEARCH (Vector) ────────────────────────────────────────
 
-	async def _semantic_search(self, query: str, business_id: str) -> Optional[Dict[str, Any]]:
+	async def _semantic_search(self, query: str, business_id: str,
+							   threshold: float = None) -> Optional[Dict[str, Any]]:
 		"""Search using MongoDB Atlas $vectorSearch on embeddings."""
+		threshold = threshold or _SEMANTIC_SCORE_THRESHOLD
 		try:
 			# Generate query embedding
 			query_embedding = await self._get_embedding(query)
@@ -172,13 +412,13 @@ class AutoDocumentResolver(BaseResolver):
 			cursor = self._db["document_chunks"].aggregate(pipeline)
 			results = await cursor.to_list(length=3)
 
-			if results and results[0].get("score", 0) >= _SEMANTIC_SCORE_THRESHOLD:
+			if results and results[0].get("score", 0) >= threshold:
 				return results[0]
 
 			if results:
 				logger.debug("Semantic search results below threshold",
 					top_score=results[0].get("score", 0),
-					threshold=_SEMANTIC_SCORE_THRESHOLD,
+					threshold=threshold,
 					business_id=business_id)
 
 			return None
@@ -228,7 +468,6 @@ class AutoDocumentResolver(BaseResolver):
 	async def _regex_search(self, query: str, business_id: str) -> Optional[Dict[str, Any]]:
 		"""Fallback regex search on content field."""
 		try:
-			import re
 			# Use individual words for broader matching
 			words = [w for w in query.split() if len(w) > 3]
 			if not words:
