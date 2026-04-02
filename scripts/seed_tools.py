@@ -60,20 +60,20 @@ TOOLS = [
             "clauses", "disputes", "clients", "semantic", "rag",
         ],
         "usage_examples": [
-            "Tell me about my property dispute case",
-            "Find the termination clause in the contract",
-            "What does my document say about the limitation period?",
-            "Search for GST compliance details in my files",
-            "Find all mentions of the defendant",
+            "Find information about the partnership agreement",
+            "Search for the termination clause in my contract",
+            "What do my documents say about the payment terms?",
+            "Find all mentions of compliance requirements in my files",
+            "Search for details about the quarterly review",
         ],
         "selection_hint": (
-            "Use for ANY query about the user's uploaded documents — cases, contracts, disputes, "
-            "financial records, compliance docs, client matters. This is the PRIMARY tool for "
-            "finding information. When in doubt, use this tool."
+            "Use for ANY query about the user's uploaded documents. This is the PRIMARY "
+            "tool for finding information across all uploaded files. When in doubt, use "
+            "this tool. Best for: searching, finding, looking up content in documents."
         ),
         "similar_tools_note": (
-            "This searches the user's OWN uploaded documents. Unlike legal_research (external "
-            "legal knowledge) or tax_advisor (tax knowledge), this searches files the user has "
+            "This searches the user's OWN uploaded documents. Other tools provide general "
+            "knowledge or specialized analysis — this tool searches files the user has "
             "uploaded to the platform."
         ),
         "icon": "search",
@@ -135,21 +135,20 @@ TOOLS = [
         ],
         "usage_examples": [
             "Summarize this document",
-            "What are the key points in this judgment?",
+            "What are the key points in this report?",
             "Answer: what is the total contract value?",
-            "Generate a case brief from this order",
+            "Give me an overview of this document",
         ],
         "selection_hint": (
             "Use when the user wants to understand, summarize, or ask questions about a "
             "SPECIFIC document. Best for: 'summarize this', 'what does this document say "
-            "about X', 'brief this case', 'key points'. For deep contract clause analysis, "
-            "use contract_analyzer. For risk assessment, use risk_analyzer. For searching "
-            "ACROSS documents, use document_search."
+            "about X', 'key points', 'overview'. For searching ACROSS multiple documents, "
+            "use a search tool instead."
         ),
         "similar_tools_note": (
-            "For searching across all documents, use document_search. For deep contract "
-            "clause-by-clause analysis, use contract_analyzer. This provides general analysis "
-            "of a single document."
+            "This provides general analysis of a single document — summaries, Q&A, key "
+            "points. For deep clause-by-clause contract review, use a specialized contract "
+            "tool. For searching across all documents, use a search tool."
         ),
         "icon": "file-text",
         "display_order": 2,
@@ -280,13 +279,14 @@ TOOLS = [
         ],
         "selection_hint": (
             "Use for DEEP analysis of contracts and agreements — clause-by-clause review, "
-            "risk identification, obligation mapping. Requires a document_id of a contract. "
-            "For general document analysis (summaries, Q&A), use document_analyzer instead."
+            "risk identification, obligation mapping. Best for: 'analyze this contract', "
+            "'review the clauses', 'what are my obligations', 'identify red flags in this "
+            "agreement'. For general document summaries, use a general analysis tool."
         ),
         "similar_tools_note": (
-            "document_analyzer provides general analysis of any document. contract_analyzer "
-            "provides specialized, deeper analysis specifically for contracts and agreements "
-            "with risk ratings and obligation mapping."
+            "This provides specialized, deep clause-by-clause analysis specifically for "
+            "contracts and agreements, with risk ratings and obligation mapping. General "
+            "analysis tools provide broader summaries of any document type."
         ),
         "icon": "file-check",
         "display_order": 4,
@@ -419,22 +419,22 @@ TOOLS = [
         ],
         "usage_examples": [
             "What are the risks in this contract?",
-            "Assess my legal exposure in this case",
+            "Assess my exposure in this agreement",
             "Identify compliance gaps in this document",
-            "Due diligence risk check on this agreement",
+            "Due diligence risk check on this document",
             "What's my financial exposure here?",
         ],
         "selection_hint": (
-            "Use when the user wants to identify, assess, or prioritize RISKS — legal "
-            "liability, financial exposure, compliance gaps, operational risks. Best for: "
-            "'what are the risks', 'assess my exposure', 'compliance gaps', 'due diligence "
-            "check'. For clause-by-clause contract review, use contract_analyzer. For general "
-            "summary, use document_analyzer."
+            "Use when the user wants to identify, assess, or prioritize RISKS — liability, "
+            "financial exposure, compliance gaps, operational risks. Best for: 'what are the "
+            "risks', 'assess my exposure', 'compliance gaps', 'due diligence check'. For "
+            "clause-by-clause contract review, use a contract analysis tool. For general "
+            "summaries, use a general analysis tool."
         ),
         "similar_tools_note": (
-            "contract_analyzer does clause-by-clause contract review. risk_analyzer provides "
-            "a broader risk assessment with severity/likelihood matrix. document_analyzer "
-            "provides general summaries and Q&A."
+            "This specifically focuses on risk identification, severity rating, and "
+            "mitigation strategies across any document type. Contract analysis tools do "
+            "deep clause-by-clause review. General analysis tools do summaries and Q&A."
         ),
         "icon": "shield-alert",
         "display_order": 5,
@@ -563,14 +563,15 @@ TOOLS = [
             "Identify anomalies in these financial statements",
         ],
         "selection_hint": (
-            "Use for analyzing financial documents — balance sheets, P&L, cash flow. "
-            "Also for generating audit checklists and compliance checks. Requires a "
-            "document_id of a financial document. For tax questions, use tax_advisor."
+            "Use for analyzing financial documents — balance sheets, P&L, cash flow "
+            "statements. Also for generating audit checklists and compliance checks. "
+            "Best for: 'analyze this balance sheet', 'calculate ratios', 'audit checklist', "
+            "'financial red flags'. For tax rules and calculations, use a tax tool."
         ),
         "similar_tools_note": (
-            "tax_advisor handles tax rules, rates, and calculations. financial_analyzer "
-            "handles financial statement analysis, ratios, and audit checklists. "
-            "For searching financial documents, use document_search first."
+            "This handles financial statement analysis, ratios, and audit checklists. "
+            "Tax tools handle tax rules, rates, and calculations. For searching financial "
+            "documents, use a search tool first."
         ),
         "icon": "bar-chart-2",
         "display_order": 7,
@@ -675,18 +676,19 @@ TOOLS = [
             "agreement", "petition", "application",
         ],
         "usage_examples": [
-            "Draft a legal notice for non-payment",
+            "Draft a notice for non-payment",
             "Generate an NDA template",
-            "Create a demand letter for rent arrears",
-            "Write a reply to this notice",
+            "Create a demand letter",
+            "Write a professional reply to this notice",
         ],
         "selection_hint": (
             "Use when the user wants to CREATE, DRAFT, WRITE, or GENERATE a new document "
-            "from scratch. Not for analyzing or searching existing documents."
+            "from scratch. Best for: 'draft a notice', 'generate a template', 'write a "
+            "letter', 'create an agreement'. Not for analyzing or searching existing documents."
         ),
         "similar_tools_note": (
-            "For analyzing existing documents, use document_analyzer. For searching documents, "
-            "use document_search. This tool CREATES new content."
+            "This tool CREATES new content from scratch. Analysis tools analyze existing "
+            "documents. Search tools find information in uploaded files."
         ),
         "icon": "edit",
         "display_order": 3,
@@ -791,13 +793,13 @@ TOOLS = [
         ],
         "selection_hint": (
             "Use for ANY legal research question — precedents, statutes, limitation periods, "
-            "legal principles, case law. This is the go-to tool for legal knowledge queries. "
-            "NOT for searching the user's own documents (use document_search for that)."
+            "legal principles, case law. This provides general legal knowledge. "
+            "NOT for searching the user's own documents (use a search tool for that)."
         ),
         "similar_tools_note": (
-            "document_search searches the user's uploaded files. legal_research provides "
-            "general legal knowledge — precedents, statutes, limitation periods. Think of it "
-            "as a legal encyclopedia, not a file search."
+            "This provides general legal knowledge — precedents, statutes, limitation "
+            "periods. Think of it as a legal encyclopedia. Search tools search the user's "
+            "own uploaded files instead."
         ),
         "icon": "scale",
         "display_order": 5,
@@ -917,13 +919,13 @@ TOOLS = [
         ],
         "selection_hint": (
             "Use for ANY tax-related question — GST rates, income tax provisions, TDS/TCS "
-            "calculations, compliance deadlines, filing requirements. This is the go-to tool "
-            "for all Indian taxation queries."
+            "calculations, compliance deadlines, filing requirements. This provides general "
+            "tax knowledge and calculations."
         ),
         "similar_tools_note": (
-            "financial_analyzer handles financial statement analysis and audit checklists. "
-            "tax_advisor handles taxation rules, rates, calculations, and compliance. "
-            "For searching the user's own tax documents, use document_search."
+            "This handles taxation rules, rates, calculations, and compliance. Financial "
+            "analysis tools handle financial statement analysis and audit checklists. "
+            "For searching the user's own tax documents, use a search tool."
         ),
         "icon": "calculator",
         "display_order": 6,
