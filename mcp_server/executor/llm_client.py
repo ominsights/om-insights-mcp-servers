@@ -24,9 +24,11 @@ from shared_layer.logging import StructuredLogger, LogContext
 
 logger=StructuredLogger.get_logger("mcp-server.llm-client")
 
-# Performance thresholds
-LLM_SLOW_WARNING_MS=5000  # 5 seconds
-LLM_SLOW_ERROR_MS=15000  # 15 seconds
+# Performance thresholds for LLM calls.
+# gpt-4.1 on complex legal/financial analysis regularly takes 8-15s.
+# These thresholds are tuned to avoid false alarms while catching real hangs.
+LLM_SLOW_WARNING_MS = 12000   # 12s — warn if LLM takes longer than expected
+LLM_SLOW_ERROR_MS = 30000     # 30s — critical, approaching timeout territory
 
 
 class OpenAILLMClient(LLMClientProtocol):

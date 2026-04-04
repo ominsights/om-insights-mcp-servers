@@ -64,7 +64,7 @@ class DocumentResolver(BaseResolver):
 		Fetch document content from MongoDB.
 		
 		Args:
-			input_value: document_id string
+			input_value: document_id string (internal doc_xxx ID or filename)
 			context: Execution context with business_id
 		
 		Returns:
@@ -91,17 +91,20 @@ class DocumentResolver(BaseResolver):
 								error_code="DOCUMENT_NOT_FOUND",
 								details={"document_id": document_id, "business_id": business_id})
 		
+		# Use the resolved internal _id for chunk lookup (handles filename→ID resolution)
+		resolved_id = str(document.get("_id", document_id))
+		
 		# 2. Fetch document chunks
-		chunks=await self._get_chunks(document_id)
+		chunks=await self._get_chunks(resolved_id)
 		if not chunks:
 			raise ResolverError(message=f"No content found for document: {document_id}",
 								resolver_type=self.resolver_type, input_field=self.input_field, error_code="NO_CONTENT",
-								details={"document_id": document_id})
+								details={"document_id": resolved_id})
 		
 		# 3. Concatenate chunks into full text
 		content=self._concatenate_chunks(chunks)
 		
-		logger.info("Resolved document", document_id=document_id, business_id=business_id, chunks_count=len(chunks),
+		logger.info("Resolved document", document_id=resolved_id, business_id=business_id, chunks_count=len(chunks),
 					content_length=len(content))
 		
 		return content
@@ -110,6 +113,11 @@ class DocumentResolver(BaseResolver):
 		Dict[str, Any]]:
 		"""
 		Get document metadata and verify access.
+		
+		Supports both internal document IDs (doc_xxx) and filenames.
+		When a filename is passed (e.g. "case_file_1_property_dispute.docx"),
+		falls back to a filename lookup so the LLM doesn't need to know
+		internal IDs.
 		
 		Access control:
 		- If business_id provided, document must belong to that business
@@ -122,6 +130,18 @@ class DocumentResolver(BaseResolver):
 			query["business_id"]=business_id
 		
 		document=await self._db["documents"].find_one(query)
+		
+		# Fallback: if not found by _id, try matching by filename.
+		# The LLM often passes the filename (from document_filenames in the request)
+		# instead of the internal doc_xxx ID.
+		if not document and business_id:
+			filename_query={"filename": document_id, "business_id": business_id}
+			document=await self._db["documents"].find_one(filename_query)
+			if document:
+				logger.info(f"Resolved document by filename fallback",
+							extra={"filename": document_id, "resolved_id": document.get("_id"),
+								   "business_id": business_id})
+		
 		return document
 	
 	async def _get_chunks(self, document_id: str) -> List[Dict[str, Any]]:

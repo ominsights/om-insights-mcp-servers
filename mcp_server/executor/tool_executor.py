@@ -40,9 +40,12 @@ from shared_layer.logging import StructuredLogger, log_operation, LogContext
 
 logger=StructuredLogger.get_logger("mcp-server.tool-executor")
 
-# Performance thresholds for alerting
-SLOW_EXECUTION_WARNING_MS=3000  # 3 seconds
-SLOW_EXECUTION_ERROR_MS=10000  # 10 seconds
+# Performance thresholds for alerting.
+# These are intentionally generous for gpt-4.1 which takes 8-15s on complex tasks.
+# Tune per tool type if needed — template tools (legal_research, draft_generator)
+# are inherently slower than native tools (document_search).
+SLOW_EXECUTION_WARNING_MS = 8000   # 8s — expected for gpt-4.1 template tools
+SLOW_EXECUTION_ERROR_MS = 25000    # 25s — genuinely stuck or timeout approaching
 
 
 class ToolExecutor:
@@ -100,10 +103,15 @@ class ToolExecutor:
 		"""
 		start_time=time.time()
 		execution_id=f"exec_{uuid.uuid4().hex[:12]}"
-		
+
+		# trace_id passed from tool_gateway → executor.execute(trace_id=...) via kwargs.
+		# Set it in LogContext so every downstream log entry in this execution carries it,
+		# enabling cross-service correlation with context-engine logs.
+		trace_id=kwargs.get("trace_id")
+
 		# Set execution context for all downstream logs
 		LogContext.set(business_id=business_id, session_id=session_id, execution_id=execution_id, tool_slug=tool_slug,
-					   query_id=query_id)
+					   query_id=query_id, trace_id=trace_id)
 		
 		try:
 			# 1. Get tool from registry
