@@ -190,6 +190,10 @@ def create_mcp_server(name: str = "OmInsights MCP Server", port: int = 8001) -> 
 	
 	_mcp_instance=FastMCP(name=name, port=port, lifespan=server_lifespan, json_response=True)
 	
+	# Register internal HTTP routes (service-to-service)
+	from mcp_server.api.internal_routes import invalidate_tool_cache
+	_mcp_instance.custom_route("/internal/cache/invalidate-tools", methods=["POST"])(invalidate_tool_cache)
+	
 	return _mcp_instance
 
 

@@ -76,6 +76,8 @@ TOOLS = [
             "knowledge or specialized analysis — this tool searches files the user has "
             "uploaded to the platform."
         ),
+        "output_format_hint": "auto",
+        "success_criteria": "Relevant document excerpts with source filename, page number, and relevance score",
         "icon": "search",
         "display_order": 1,
         "is_featured": True,
@@ -150,6 +152,8 @@ TOOLS = [
             "points. For deep clause-by-clause contract review, use a specialized contract "
             "tool. For searching across all documents, use a search tool."
         ),
+        "output_format_hint": "structured_report",
+        "success_criteria": "Clear summary with key findings, important details, and actionable insights",
         "icon": "file-text",
         "display_order": 2,
         "is_featured": True,
@@ -288,6 +292,8 @@ TOOLS = [
             "contracts and agreements, with risk ratings and obligation mapping. General "
             "analysis tools provide broader summaries of any document type."
         ),
+        "output_format_hint": "structured_report",
+        "success_criteria": "Clause-by-clause analysis with risk ratings, obligations, and key terms identified",
         "icon": "file-check",
         "display_order": 4,
         "is_featured": False,
@@ -436,6 +442,8 @@ TOOLS = [
             "mitigation strategies across any document type. Contract analysis tools do "
             "deep clause-by-clause review. General analysis tools do summaries and Q&A."
         ),
+        "output_format_hint": "structured_report",
+        "success_criteria": "Risk matrix with severity ratings, likelihood, and recommended mitigation strategies",
         "icon": "shield-alert",
         "display_order": 5,
         "is_featured": False,
@@ -573,6 +581,8 @@ TOOLS = [
             "Tax tools handle tax rules, rates, and calculations. For searching financial "
             "documents, use a search tool first."
         ),
+        "output_format_hint": "structured_report",
+        "success_criteria": "Financial analysis with key ratios, trends, and actionable observations",
         "icon": "bar-chart-2",
         "display_order": 7,
         "is_featured": False,
@@ -690,6 +700,8 @@ TOOLS = [
             "This tool CREATES new content from scratch. Analysis tools analyze existing "
             "documents. Search tools find information in uploaded files."
         ),
+        "output_format_hint": "narrative",
+        "success_criteria": "Professional, well-structured document ready for review and use",
         "icon": "edit",
         "display_order": 3,
         "is_featured": True,
@@ -801,6 +813,8 @@ TOOLS = [
             "periods. Think of it as a legal encyclopedia. Search tools search the user's "
             "own uploaded files instead."
         ),
+        "output_format_hint": "structured_report",
+        "success_criteria": "Relevant precedents, statutes, or legal principles with citations and applicability analysis",
         "icon": "scale",
         "display_order": 5,
         "is_featured": True,
@@ -927,6 +941,8 @@ TOOLS = [
             "analysis tools handle financial statement analysis and audit checklists. "
             "For searching the user's own tax documents, use a search tool."
         ),
+        "output_format_hint": "structured_report",
+        "success_criteria": "Clear tax guidance with applicable rules, rates, calculations, and compliance requirements",
         "icon": "calculator",
         "display_order": 6,
         "is_featured": True,

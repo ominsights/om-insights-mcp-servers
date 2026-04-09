@@ -122,6 +122,12 @@ class Tool(MongoModel):
 	similar_tools_note: Optional[str]=Field(None,
 		description="Disambiguation: how this differs from similar tools (e.g., 'Unlike X, this tool...')")
 	
+	# Execution Guidance
+	output_format_hint: str=Field(default="auto",
+		description="Expected output shape: auto, structured_report, bullet_points, table, narrative")
+	success_criteria: Optional[str]=Field(None,
+		description="What a successful execution looks like (max 200 chars)")
+	
 	# UI Display
 	icon: str=Field(default="tool", description="Icon name for UI")
 	display_order: int=Field(default=100, description="Sort order in UI")
@@ -174,10 +180,16 @@ class Tool(MongoModel):
 			schema["similar_tools_note"]=self.similar_tools_note
 		if self.tags:
 			schema["tags"]=self.tags
+		# Execution guidance (only when non-default)
+		if self.output_format_hint and self.output_format_hint != "auto":
+			schema["output_format_hint"]=self.output_format_hint
+		if self.success_criteria:
+			schema["success_criteria"]=self.success_criteria
 		return schema
 	
 	def to_ui_dict(self) -> Dict[str, Any]:
 		"""Get minimal dict for UI display."""
 		return {"tool_id": self.tool_id, "name": self.name, "slug": self.slug,
 				"short_description": self.short_description, "category": self.category, "tier": self.tier,
-				"icon": self.icon, "is_featured": self.is_featured, "vertical": self.vertical, "tags": self.tags}
+				"icon": self.icon, "is_featured": self.is_featured, "vertical": self.vertical, "tags": self.tags,
+				"output_format_hint": self.output_format_hint, "success_criteria": self.success_criteria}

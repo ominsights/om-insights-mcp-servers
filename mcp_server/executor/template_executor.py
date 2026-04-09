@@ -120,6 +120,18 @@ class TemplateExecutor:
 			template_data.setdefault("business_id", business_id or "")
 			filled_prompt=self._fill_template(prompt_template, template_data)
 			
+			# 5b. Inject output_format_hint if not "auto"
+			output_format=getattr(tool, 'output_format_hint', None) or impl.get("output_format_hint")
+			if output_format and output_format != "auto":
+				format_labels={
+					"structured_report": "a structured report with clear sections",
+					"bullet_points": "bullet points",
+					"table": "a table format",
+					"narrative": "a narrative paragraph format",
+				}
+				hint=format_labels.get(output_format, output_format)
+				filled_prompt += f"\n\nFormat your response as: {hint}"
+			
 			# 6. Call LLM
 			response_text, tokens_used=await self._invoke_llm(prompt=filled_prompt, system_prompt=system_prompt,
 															  model=model, max_tokens=max_tokens,

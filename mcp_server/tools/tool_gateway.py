@@ -93,7 +93,9 @@ async def register_tool_gateway(mcp, db) -> int:
 			# LLM selection guidance (if available)
 			**({"usage_examples": tool.usage_examples} if getattr(tool, 'usage_examples', None) else {}),
 			**({"selection_hint": tool.selection_hint} if getattr(tool, 'selection_hint', None) else {}),
-			**({"similar_tools_note": tool.similar_tools_note} if getattr(tool, 'similar_tools_note', None) else {}), }
+			**({"similar_tools_note": tool.similar_tools_note} if getattr(tool, 'similar_tools_note', None) else {}),
+			**({"output_format_hint": tool.output_format_hint} if getattr(tool, 'output_format_hint', None) and tool.output_format_hint != "auto" else {}),
+			**({"success_criteria": tool.success_criteria} if getattr(tool, 'success_criteria', None) else {}), }
 			for tool in tools]
 		
 		logger.info("Tool discovery complete", business_id=business_id, domain=domain, tier=tier,
