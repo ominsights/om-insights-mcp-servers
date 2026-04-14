@@ -10,16 +10,15 @@ server:
   port: 8001
   transport: "sse"  # sse, stdio, streamable-http
 
-# LLM Configuration (OpenAI - for development)
-# For production, switch to AWS Bedrock
+# LLM Configuration
 llm:
-  provider: "openai"  # openai or bedrock
+  provider: "bedrock"  # openai or bedrock
   # OpenAI settings
-  openai_api_key: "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"
+  openai_api_key: ""
   openai_model: "gpt-4o-mini"
   # Bedrock settings (for production)
   bedrock_model: "anthropic.claude-3-haiku-20240307-v1:0"
-  bedrock_region: "us-east-1"
+  bedrock_region: "ap-south-1"
   # Common settings
   default_max_tokens: 1000
   default_temperature: 0.3

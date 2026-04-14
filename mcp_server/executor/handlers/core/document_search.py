@@ -27,55 +27,44 @@ Prerequisites:
 Queries business-service.document_chunks (cross-database read).
 """
 
-import os
 import re
 from typing import Dict, Any, List, Optional
 
+from mcp_server.executor.embeddings import embed_text, embedding_model
 from mcp_server.executor.handlers.base import BaseNativeHandler
 from shared_layer.logging import StructuredLogger, log_operation
 
 logger=StructuredLogger.get_logger("mcp-server.handlers.document-search")
 
-# Embedding config — must match the model used by file processor
-_EMBEDDING_MODEL="text-embedding-3-small"
-_EMBEDDING_DIMS=1536
+# Embedding config — must match the model used by file processor in prod.
 _VECTOR_INDEX_NAME="vector_index"
 
 # Words that signal the user wants an overview, not a targeted search
-_OVERVIEW_SIGNALS={"all", "everything", "list", "summary", "overview", "show", "what", "which", "every", "each", "my",
-	"cases", "documents", "files", "matters", "dealing", "handling", "working", }
-
-# Singleton OpenAI client (lazy init)
-_openai_client=None
-
-
-def _get_openai_client():
-	"""Lazy-init singleton OpenAI client."""
-	global _openai_client
-	if _openai_client is None:
-		import openai
-		api_key=os.environ.get("OPENAI_API_KEY", "")
-		if not api_key:
-			raise RuntimeError("OPENAI_API_KEY is required for document search embeddings")
-		_openai_client=openai.OpenAI(api_key=api_key)
-	return _openai_client
-
+# IMPORTANT: Only include words that STRONGLY indicate cross-document intent.
+# Do NOT include generic words like "what", "my", "which" — they appear in
+# targeted queries constantly ("what does my contract say about X?").
+_OVERVIEW_SIGNALS={"all", "everything", "list", "overview", "every", "each",
+	"documents", "files", "matters", }
 
 def _embed_query(query: str) -> List[float]:
-	"""Generate embedding for a search query using OpenAI."""
-	client=_get_openai_client()
-	response=client.embeddings.create(model=_EMBEDDING_MODEL, input=query)
-	return response.data[0].embedding
+	"""Generate an embedding for a search query with the configured provider."""
+	return embed_text(query)
 
 
 def _is_overview_query(query: str) -> bool:
-	"""Detect if the query is asking for a broad overview rather than a specific search."""
+	"""Detect if the query is asking for a broad overview rather than a specific search.
+	
+	Conservative: only triggers on clearly cross-document queries.
+	When in doubt, prefer vector search over overview — vector search
+	returns relevant results while overview returns first chunks which
+	may not answer the question at all.
+	"""
 	words=set(re.findall(r'\w+', query.lower()))
 	overlap=words & _OVERVIEW_SIGNALS
-	# If more than half the words are overview signals, it's an overview query
-	# OR if the query is very short and contains overview words
-	if len(words) <= 4 and len(overlap) >= 2:
+	# Short query with strong overview signals: "list all documents", "show everything"
+	if len(words) <= 5 and len(overlap) >= 2:
 		return True
+	# Longer query needs very strong signal
 	if len(overlap) >= 3:
 		return True
 	return False
@@ -195,7 +184,8 @@ class DocumentSearchHandler(BaseNativeHandler):
 		try:
 			query_embedding=_embed_query(query)
 		except Exception as e:
-			logger.warning("Failed to generate query embedding, skipping vector search", error=str(e))
+			logger.warning("Failed to generate query embedding, skipping vector search", error=str(e),
+						   embedding_model=embedding_model())
 			return []
 		
 		# Build filter — always scope to business, optionally scope to document

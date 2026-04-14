@@ -79,6 +79,10 @@ class OpenAILLMClient(LLMClientProtocol):
 		
 		if not self._api_key:
 			raise LLMInvocationError(message="OpenAI API key not configured", model=model, error_code="MISSING_API_KEY")
+			
+		# Lazy init HTTP client for connection pooling
+		if not hasattr(self, "_http_client") or self._http_client is None:
+			self._http_client = httpx.AsyncClient(timeout=60.0)
 		
 		# Build messages
 		messages=[]
@@ -96,42 +100,41 @@ class OpenAILLMClient(LLMClientProtocol):
 					 prompt_length=len(prompt), execution_id=ctx.get("execution_id"), tool_slug=ctx.get("tool_slug"))
 		
 		try:
-			async with httpx.AsyncClient(timeout=60.0) as client:
-				response=await client.post(self._base_url, json=payload, headers=headers, )
-				
-				latency_ms=int((time.time() - start_time) * 1000)
-				
-				if response.status_code!=200:
-					error_body=response.json() if response.content else {}
-					error_msg=error_body.get("error", {}).get("message", response.text)
-					logger.error("OpenAI API error", provider="openai", model=actual_model,
-								 status_code=response.status_code, error=error_msg, latency_ms=latency_ms,
-								 execution_id=ctx.get("execution_id"), tool_slug=ctx.get("tool_slug"))
-					raise LLMInvocationError(message=f"OpenAI API error: {error_msg}", model=model,
-											 error_code=f"OPENAI_{response.status_code}")
-				
-				result=response.json()
-				
-				# Extract response
-				text=result["choices"][0]["message"]["content"]
-				usage=result.get("usage", {})
-				tokens_used=usage.get("total_tokens", 0)
-				input_tokens=usage.get("prompt_tokens", 0)
-				output_tokens=usage.get("completion_tokens", 0)
-				
-				# Log with performance alerting
-				log_data={"provider": "openai", "model": actual_model, "tokens_used": tokens_used,
-						  "input_tokens": input_tokens, "output_tokens": output_tokens, "latency_ms": latency_ms,
-						  "execution_id": ctx.get("execution_id"), "tool_slug": ctx.get("tool_slug")}
-				
-				if latency_ms >= LLM_SLOW_ERROR_MS:
-					logger.error("LLM SLOW - Critical", alert_type="llm_slow_critical", **log_data)
-				elif latency_ms >= LLM_SLOW_WARNING_MS:
-					logger.warning("LLM SLOW - Warning", alert_type="llm_slow_warning", **log_data)
-				else:
-					logger.info("LLM invocation complete", **log_data)
-				
-				return text, tokens_used
+			response=await self._http_client.post(self._base_url, json=payload, headers=headers)
+			
+			latency_ms=int((time.time() - start_time) * 1000)
+			
+			if response.status_code!=200:
+				error_body=response.json() if response.content else {}
+				error_msg=error_body.get("error", {}).get("message", response.text)
+				logger.error("OpenAI API error", provider="openai", model=actual_model,
+							 status_code=response.status_code, error=error_msg, latency_ms=latency_ms,
+							 execution_id=ctx.get("execution_id"), tool_slug=ctx.get("tool_slug"))
+				raise LLMInvocationError(message=f"OpenAI API error: {error_msg}", model=model,
+										 error_code=f"OPENAI_{response.status_code}")
+			
+			result=response.json()
+			
+			# Extract response
+			text=result["choices"][0]["message"]["content"]
+			usage=result.get("usage", {})
+			tokens_used=usage.get("total_tokens", 0)
+			input_tokens=usage.get("prompt_tokens", 0)
+			output_tokens=usage.get("completion_tokens", 0)
+			
+			# Log with performance alerting
+			log_data={"provider": "openai", "model": actual_model, "tokens_used": tokens_used,
+					  "input_tokens": input_tokens, "output_tokens": output_tokens, "latency_ms": latency_ms,
+					  "execution_id": ctx.get("execution_id"), "tool_slug": ctx.get("tool_slug")}
+			
+			if latency_ms >= LLM_SLOW_ERROR_MS:
+				logger.error("LLM SLOW - Critical", alert_type="llm_slow_critical", **log_data)
+			elif latency_ms >= LLM_SLOW_WARNING_MS:
+				logger.warning("LLM SLOW - Warning", alert_type="llm_slow_warning", **log_data)
+			else:
+				logger.info("LLM invocation complete", **log_data)
+			
+			return text, tokens_used
 		
 		except httpx.RequestError as e:
 			latency_ms=int((time.time() - start_time) * 1000)
@@ -170,8 +173,10 @@ class BedrockLLMClient(LLMClientProtocol):
 			region: AWS region (defaults to AWS_REGION env var)
 			max_retries: Maximum retry attempts for transient errors
 		"""
-		self._region=region or os.getenv("AWS_REGION", "us-east-1")
+		self._region=region or os.getenv("AWS_REGION", "ap-south-1")
 		self._max_retries=max_retries
+		self._session_pool = None
+		self._client_pool = None
 	
 	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
 					 temperature: float) -> tuple[str, int]:
@@ -195,26 +200,31 @@ class BedrockLLMClient(LLMClientProtocol):
 		from botocore.exceptions import ClientError
 		
 		try:
-			session=aioboto3.Session()
-			async with session.client("bedrock-runtime", region_name=self._region) as client:
-				# Build request body
-				body=self._build_request_body(prompt=prompt, system_prompt=system_prompt, model=model,
-											  max_tokens=max_tokens, temperature=temperature)
-				
-				# Call Bedrock
-				response=await client.invoke_model(modelId=model, body=json.dumps(body), contentType="application/json",
-												   accept="application/json")
-				
-				# Read response body
-				response_body_bytes=await response["body"].read()
-				response_body=json.loads(response_body_bytes)
-				
-				# Parse response
-				text, tokens_used=self._parse_response(response_body, model)
-				
-				logger.debug("Bedrock invocation complete", model=model, tokens_used=tokens_used)
-				
-				return text, tokens_used
+			# Lazy init connection pool
+			if self._session_pool is None:
+				self._session_pool = aioboto3.Session()
+				# Open an async context manager and retain it. Process exit cleans it up.
+				client_ctx = self._session_pool.client("bedrock-runtime", region_name=self._region)
+				self._client_pool = await client_ctx.__aenter__()
+
+			# Build request body
+			body=self._build_request_body(prompt=prompt, system_prompt=system_prompt, model=model,
+										  max_tokens=max_tokens, temperature=temperature)
+			
+			# Call Bedrock
+			response=await self._client_pool.invoke_model(modelId=model, body=json.dumps(body), contentType="application/json",
+											   accept="application/json")
+			
+			# Read response body
+			response_body_bytes=await response["body"].read()
+			response_body=json.loads(response_body_bytes)
+			
+			# Parse response
+			text, tokens_used=self._parse_response(response_body, model)
+			
+			logger.debug("Bedrock invocation complete", model=model, tokens_used=tokens_used)
+			
+			return text, tokens_used
 		
 		except ClientError as e:
 			error_code=e.response.get("Error", {}).get("Code", "Unknown")
@@ -287,8 +297,8 @@ def create_llm_client(config: dict) -> LLMClientProtocol:
 							   max_retries=llm_config.get("max_retries", 3), )
 	
 	elif provider=="bedrock":
-		logger.info("Using Bedrock LLM client", region=llm_config.get("bedrock_region", "us-east-1"))
-		return BedrockLLMClient(region=llm_config.get("bedrock_region", "us-east-1"),
+		logger.info("Using Bedrock LLM client", region=llm_config.get("bedrock_region", "ap-south-1"))
+		return BedrockLLMClient(region=llm_config.get("bedrock_region", "ap-south-1"),
 								max_retries=llm_config.get("max_retries", 3), )
 	
 	else:
