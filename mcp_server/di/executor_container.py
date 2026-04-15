@@ -76,11 +76,26 @@ def load_config() -> dict:
 	if os.getenv("AWS_REGION"):
 		config.setdefault("llm", {})["bedrock_region"]=os.getenv("AWS_REGION")
 	
+	if os.getenv("MCP_LLM_PROVIDER"):
+		config.setdefault("llm", {})["provider"]=os.getenv("MCP_LLM_PROVIDER")
+	
 	if os.getenv("OPENAI_API_KEY"):
 		config.setdefault("llm", {})["openai_api_key"]=os.getenv("OPENAI_API_KEY")
 	
+	if os.getenv("MCP_OPENAI_MODEL"):
+		config.setdefault("llm", {})["openai_model"]=os.getenv("MCP_OPENAI_MODEL")
+	
+	if os.getenv("MCP_BEDROCK_MODEL"):
+		config.setdefault("llm", {})["bedrock_model"]=os.getenv("MCP_BEDROCK_MODEL")
+	
 	if os.getenv("REDIS_HOST"):
 		config.setdefault("redis", {})["host"]=os.getenv("REDIS_HOST")
+	elif os.getenv("REDIS_URL"):
+		from urllib.parse import urlparse
+		parsed=urlparse(os.getenv("REDIS_URL"))
+		config.setdefault("redis", {})["host"]=parsed.hostname or "localhost"
+		config.setdefault("redis", {})["port"]=parsed.port or 6379
+		config.setdefault("redis", {})["use_tls"]=parsed.scheme=="rediss"
 	
 	if os.getenv("MCP_PORT"):
 		config.setdefault("server", {})["port"]=int(os.getenv("MCP_PORT"))
@@ -160,8 +175,7 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	
 	client_resolver=providers.Singleton(ClientResolver, db=db, )
 	
-	auto_document_resolver=providers.Singleton(AutoDocumentResolver, db=business_db,
-											openai_api_key=config.llm.openai_api_key, )
+	auto_document_resolver=providers.Singleton(AutoDocumentResolver, db=business_db, )
 	
 	resolver_registry=providers.Singleton(_create_resolver_registry,
 										  auto_document_resolver=auto_document_resolver,
@@ -176,7 +190,11 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	llm_client=providers.Singleton(_create_llm_client)
 	
 	template_executor=providers.Singleton(TemplateExecutor, llm_client=llm_client, resolver_registry=resolver_registry,
-										  default_model=config.llm.openai_model,
+										  default_model=providers.Callable(
+											  lambda llm_cfg: llm_cfg.get("bedrock_model") if llm_cfg.get("provider")=="bedrock"
+											  else llm_cfg.get("openai_model"),
+											  config.llm,
+										  ),
 										  default_max_tokens=config.llm.default_max_tokens,
 										  default_temperature=config.llm.default_temperature, )
 	

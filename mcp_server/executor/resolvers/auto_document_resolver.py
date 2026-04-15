@@ -31,7 +31,6 @@ Activates ONLY when:
 SECURITY: Enforces business_id for tenant isolation.
 """
 
-import os
 import re
 from enum import Enum
 from typing import Dict, Any, List, Optional
@@ -39,14 +38,12 @@ from typing import Dict, Any, List, Optional
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from mcp_server.exceptions import ResolverError
+from mcp_server.executor.embeddings import embed_text
 from mcp_server.executor.resolvers.base import BaseResolver
 from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.auto-document-resolver")
 
-# Embedding config — must match the model used by file processor
-_EMBEDDING_MODEL = "text-embedding-3-small"
-_EMBEDDING_DIMS = 1536
 _VECTOR_INDEX_NAME = "vector_index"
 
 # Minimum scores to accept a match
@@ -102,6 +99,7 @@ _BROAD_PATTERNS = [
 	r"\ball\s+(my|the|of)\s+(documents?|files?|cases?|records?|reports?)\b",
 	r"\bcompare\b.*\b(documents?|contracts?|cases?|reports?|filings?)\b",
 	r"\bacross\s+(all|my|the)\b",
+	r"\b(uploaded|my)\s+documents\b",  # "uploaded documents", "my documents" = cross-document
 ]
 
 # Signals that indicate a TARGETED (single-document) query
@@ -151,6 +149,11 @@ def classify_query_intent(query: str) -> QueryIntent:
 		if re.search(pattern, query, re.IGNORECASE):
 			return QueryIntent.TARGETED
 
+	# Filename detection: if the query contains what looks like a filename
+	# (e.g., "report.pdf", "Yaswanth Muppalla.docx"), it's clearly targeted
+	if re.search(r'\b\w+\.(pdf|docx?|xlsx?|csv|txt|pptx?|rtf)\b', query_lower):
+		return QueryIntent.TARGETED
+
 	# Signal-based classification
 	broad_count = len(words & _BROAD_SIGNALS)
 	targeted_count = len(words & _TARGETED_SIGNALS)
@@ -163,8 +166,9 @@ def classify_query_intent(query: str) -> QueryIntent:
 	if broad_count >= 3:
 		return QueryIntent.BROAD
 
-	# Strong targeted signal
-	if targeted_count >= 1 and broad_count == 0:
+	# Targeted signal present — if broad signals are weak (1 word like "summary"
+	# which is ambiguous on its own), favor TARGETED
+	if targeted_count >= 1 and broad_count <= 1:
 		return QueryIntent.TARGETED
 
 	# Default: ambiguous — resolve with higher confidence threshold
@@ -230,9 +234,8 @@ class AutoDocumentResolver(BaseResolver):
 	Scoped to business_id for tenant isolation.
 	"""
 
-	def __init__(self, db: AsyncIOMotorDatabase, openai_api_key: str = None):
+	def __init__(self, db: AsyncIOMotorDatabase):
 		self._db = db
-		self._openai_api_key = openai_api_key or os.environ.get("OPENAI_API_KEY", "")
 
 	@property
 	def resolver_type(self) -> str:
@@ -428,15 +431,9 @@ class AutoDocumentResolver(BaseResolver):
 			return None
 
 	async def _get_embedding(self, text: str) -> Optional[List[float]]:
-		"""Generate embedding for query text using OpenAI API."""
+		"""Generate embedding for query text using the configured provider."""
 		try:
-			import openai
-			client = openai.AsyncOpenAI(api_key=self._openai_api_key)
-			response = await client.embeddings.create(
-				model=_EMBEDDING_MODEL,
-				input=text,
-			)
-			return response.data[0].embedding
+			return embed_text(text)
 		except Exception as e:
 			logger.warning("Failed to generate query embedding", error=str(e))
 			return None

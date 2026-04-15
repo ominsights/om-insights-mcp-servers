@@ -172,7 +172,7 @@ async def server_lifespan(server: FastMCP):
 		pass
 
 
-def create_mcp_server(name: str = "OmInsights MCP Server", port: int = 8001) -> FastMCP:
+def create_mcp_server(name: str = "OmInsights MCP Server", port: int = 8001, host: str = "0.0.0.0") -> FastMCP:
 	"""
 	Create and configure the MCP server.
 	
@@ -188,11 +188,13 @@ def create_mcp_server(name: str = "OmInsights MCP Server", port: int = 8001) -> 
 	if _mcp_instance is not None:
 		return _mcp_instance
 	
-	_mcp_instance=FastMCP(name=name, port=port, lifespan=server_lifespan, json_response=True)
+	_mcp_instance=FastMCP(name=name, host=host, port=port, lifespan=server_lifespan, json_response=True)
 	
 	# Register internal HTTP routes (service-to-service)
-	from mcp_server.api.internal_routes import invalidate_tool_cache
+	from mcp_server.api.internal_routes import invalidate_tool_cache, health_check, ping
 	_mcp_instance.custom_route("/internal/cache/invalidate-tools", methods=["POST"])(invalidate_tool_cache)
+	_mcp_instance.custom_route("/health", methods=["GET"])(health_check)
+	_mcp_instance.custom_route("/ping", methods=["GET"])(ping)
 	
 	return _mcp_instance
 
@@ -204,17 +206,20 @@ def main():
 						default=os.getenv("MCP_TRANSPORT", "sse"), help="Transport type (default: sse)")
 	parser.add_argument("--port", type=int, default=int(os.getenv("MCP_PORT", "8001")),
 						help="Port number (default: 8001)")
+	parser.add_argument("--host", default=os.getenv("MCP_HOST", "0.0.0.0"),
+						help="Bind host (default: 0.0.0.0)")
 	
 	args=parser.parse_args()
 	
 	# Create server with port
-	mcp=create_mcp_server(port=args.port)
+	mcp=create_mcp_server(port=args.port, host=args.host)
 	
 	# Print startup info
 	print(f"\n{'=' * 60}")
 	print(f"  OmInsights MCP Server v2.1.0")
 	print(f"  Transport: {args.transport}")
 	print(f"  Port: {args.port}")
+	print(f"  Host: {args.host}")
 	print(f"  Database: {get_database_name()}")
 	if args.transport=="sse":
 		print(f"  MCP URL: http://0.0.0.0:{args.port}/sse")

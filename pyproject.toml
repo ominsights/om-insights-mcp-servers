@@ -9,7 +9,7 @@ dependencies = [
 ]
 
 [tool.setuptools]
-packages = ["mcp_server", "shared_layer"]
+packages = ["mcp_server"]
 
 [tool.uv]
 dependencies = [

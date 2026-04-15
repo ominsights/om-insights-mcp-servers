@@ -322,8 +322,10 @@ class ToolRegistry:
 			else:
 				await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.avg_latency_ms": latency_ms}})
 			
-			# Invalidate cache
-			self._cache.invalidate()
+			# NOTE: Do NOT invalidate cache here. Analytics updates change counters,
+			# not tool definitions. Cache holds definitions (name, schema, prompt).
+			# Invalidating on every execution makes cache hit rate ~0%.
+			# Cache invalidation happens only on tool CRUD (via /internal/cache/invalidate-tools).
 		
 		except Exception as e:
 			logger.error(f"Failed to update tool analytics: {e}")

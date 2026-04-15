@@ -8,11 +8,11 @@ Run: python -m scripts.seed_tools
 
 Tool catalog:
   FREE (all verticals):  document_search, document_analyzer, draft_generator
-  FREE (all verticals):  contract_analyzer, legal_research, risk_analyzer
+  FREE (all verticals):  contract_analyzer, precedent_research, risk_analyzer
   FREE (all verticals):  tax_advisor, financial_analyzer
 
 Model assignment:
-  Knowledge tools (legal_research, tax_advisor, financial_analyzer): gpt-4.1
+  Knowledge tools (precedent_research, tax_advisor, financial_analyzer): gpt-4.1
   Processing tools (document_analyzer, contract_analyzer, risk_analyzer, draft_generator): gpt-4.1-mini
 """
 
@@ -196,14 +196,14 @@ TOOLS = [
                 "({domain}). For legal professionals: you analyze case files, judgments, "
                 "contracts, and legal correspondence with precision, citing specific sections "
                 "and dates. For CAs: you analyze financial statements, audit reports, and "
-                "compliance documents with attention to Ind AS and statutory requirements. "
+                "compliance documents with attention to statutory requirements. "
                 "For consultants: you analyze strategy documents, market research, and business "
                 "plans with a focus on actionable insights. You write for busy professionals "
                 "— lead with the answer, then support with evidence. Never make up information "
                 "not in the document."
             ),
             "prompt_template": (
-                "Analyze the following document for a legal/business professional.\n\n"
+                "Analyze the following document for a {domain} professional.\n\n"
                 "Analysis type: {analysis_type}\n"
                 "User's question: {query}\n"
                 "Preferred length: {max_length}\n\n"
@@ -344,7 +344,7 @@ TOOLS = [
                 "observations."
             ),
             "prompt_template": (
-                "You are performing a detailed contract analysis for a legal professional.\n\n"
+                "You are performing a detailed contract analysis for a {domain} professional.\n\n"
                 "Analysis focus: {analysis_focus}\n"
                 "Perspective: {party_perspective}\n"
                 "User question: {query}\n\n"
@@ -483,7 +483,7 @@ TOOLS = [
             "system_prompt": (
                 "You are a senior risk management consultant with expertise across multiple "
                 "professional domains. For legal: you assess litigation risk, regulatory "
-                "exposure, and contractual liability under Indian law. For CA: you assess "
+                "exposure, and contractual liability under standard commercial law. For CA: you assess "
                 "financial risk, audit risk, compliance gaps, and statutory penalties. For "
                 "consulting: you assess operational risk, market risk, and strategic risk. "
                 "For healthcare: you assess patient safety risk, regulatory compliance, and "
@@ -493,7 +493,7 @@ TOOLS = [
             ),
             "prompt_template": (
                 "You are performing a comprehensive risk assessment of a document for a "
-                "legal/business professional.\n\n"
+                "{domain} professional.\n\n"
                 "Risk focus: {risk_focus}\n"
                 "Perspective: {party_perspective}\n"
                 "Specific concern: {query}\n\n"
@@ -621,10 +621,10 @@ TOOLS = [
             "type": "template",
             "system_prompt": (
                 "You are a senior Chartered Accountant (FCA) with 15+ years of experience "
-                "in Indian corporate finance, statutory audit, and tax compliance. You follow "
+                "in corporate finance, statutory audit, and tax compliance. You follow "
                 "Indian Accounting Standards (Ind AS), Companies Act 2013, and ICAI guidelines. "
                 "You calculate ratios precisely, showing your work. You flag anomalies that a "
-                "junior might miss. You always consider tax implications (Income Tax Act, GST). "
+                "junior might miss. You always consider tax implications. "
                 "You write for practicing CAs and CFOs — precise, numbers-driven, actionable."
             ),
             "prompt_template": (
@@ -733,30 +733,30 @@ TOOLS = [
             "type": "template",
             "system_prompt": (
                 "You are an experienced professional document drafter. For legal domain: you "
-                "follow Indian legal drafting conventions (CPC, CrPC, Indian Contract Act), "
+                "follow standard professional drafting conventions, "
                 "use proper legal formalities, recitals, and boilerplate clauses. For CA domain: "
                 "you draft financial reports, audit opinions, management letters, and compliance "
-                "certificates following ICAI standards. For consulting domain: you draft "
+                "certificates following professional standards. For consulting domain: you draft "
                 "proposals, SOWs, engagement letters, and strategic reports. You include all "
                 "necessary elements, use formal precise language, and mark placeholders clearly "
                 "as [PLACEHOLDER: description]."
             ),
             "prompt_template": (
-                "Generate a professional {document_type} for a legal/business professional.\n\n"
+                "Generate a professional {document_type} for a {domain} professional.\n\n"
                 "Context and instructions: {context}\n"
                 "Tone: {tone}\n"
                 "Reference document (if provided): {document_text}\n\n"
                 "---\n\n"
                 "Create a complete, ready-to-use document following these principles:\n\n"
-                "1. **Format**: Follow the standard Indian legal/professional format for a "
+                "1. **Format**: Follow the standard professional format for a "
                 "{document_type}\n"
                 "2. **Structure**: Include all mandatory sections, clauses, and recitals\n"
                 "3. **Language**: Formal, precise legal language appropriate for Indian "
                 "courts/authorities\n"
                 "4. **Placeholders**: Mark missing specifics as [PLACEHOLDER: description] "
                 "in bold\n"
-                "5. **Dates**: Use Indian date format (DD/MM/YYYY)\n"
-                "6. **Currency**: Use INR (₹) with Indian numbering (lakhs, crores)\n"
+                "5. **Dates**: Use standard date format (DD/MM/YYYY)\n"
+                "6. **Currency**: Use the standard localized currency and numbering format\n"
                 "7. **References**: Cite relevant sections of applicable Acts where "
                 "appropriate\n\n"
                 "Generate the complete document below:"
@@ -774,13 +774,13 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 7. LEGAL RESEARCH (free, all) — gpt-4.1
+    # 7. PRECEDENT & STATUTE RESEARCH (free, all) — gpt-4.1
     #    Merges: precedent_finder + statute_lookup + limitation_lookup
     # ─────────────────────────────────────────────────────────────────────────
     {
-        "_id": "legal_research",
-        "name": "Legal Research",
-        "slug": "legal_research",
+        "_id": "precedent_research",
+        "name": "Precedent Research",
+        "slug": "precedent_research",
         "description": (
             "Research legal topics — find relevant precedents and case law, look up statutes "
             "and sections, check limitation periods, or get legal principles on any topic. "
@@ -848,7 +848,7 @@ TOOLS = [
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are a senior legal researcher at a top Indian law firm with deep expertise "
+                "You are a senior legal researcher at a top professional firm with deep expertise "
                 "in Indian constitutional, civil, criminal, commercial, and regulatory law. You "
                 "have extensive knowledge of Indian statutes (IPC, CPC, CrPC, Indian Contract "
                 "Act 1872, Transfer of Property Act 1882, Companies Act 2013, Limitation Act "
@@ -859,7 +859,7 @@ TOOLS = [
                 "for practicing advocates who will use this research in court."
             ),
             "prompt_template": (
-                "The user is a legal professional in India who needs legal research "
+                "The user is a legal professional in the relevant jurisdiction who needs legal research "
                 "assistance.\n\n"
                 "Their research query: {query}\n"
                 "Research type: {research_type}\n"
@@ -1041,8 +1041,7 @@ async def seed_tools():
     """
     uri = os.environ.get(
         "MONGODB_URI",
-        "mongodb+srv://ominsights1:xIbYfjmt4lvQebmP@ominsightscluster1.x9cy7ib.mongodb.net/"
-        "?retryWrites=true&w=majority&tlsAllowInvalidCertificates=true",
+        "mongodb://localhost:27017",
     )
     db_name = os.environ.get("MONGODB_DATABASE", "mcp-server")
 
