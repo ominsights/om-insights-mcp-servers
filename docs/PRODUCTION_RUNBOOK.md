@@ -11,14 +11,14 @@
 ### Service Health Check
 
 ```bash
-# Check if server is running
+# Shallow ECS health check
+curl http://localhost:8001/ping
+
+# Check MongoDB connection and registry initialization
 curl http://localhost:8001/health
 
-# Check MongoDB connection
-curl http://localhost:8001/health/db
-
-# List available tools (verifies full stack)
-curl "http://localhost:8001/sse" -d '{"method": "tools/call", "params": {"name": "get_available_tools", "arguments": {"domain": "all", "tier": "free"}}}'
+# MCP protocol endpoint used by Context Engine
+echo "Streamable HTTP: http://localhost:8001/mcp"
 ```
 
 ### Key Log Fields
