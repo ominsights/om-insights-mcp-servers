@@ -25,7 +25,8 @@ Usage:
 
 import time
 import uuid
-from datetime import datetime
+import copy
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -116,7 +117,7 @@ class ToolExecutor:
 		try:
 			# 1. Get tool from registry
 			registry=get_tool_registry()
-			tool=await registry.get_tool(tool_slug)
+			tool=await registry.get_tool(tool_slug, business_id=business_id)
 			
 			if not tool:
 				raise ToolNotFoundError(tool_slug=tool_slug)
@@ -208,17 +209,72 @@ class ToolExecutor:
 		try:
 			execution=ToolExecution(execution_id=execution_id, tool_id=tool.tool_id, tool_slug=tool.slug,
 									business_id=business_id, user_id=user_id, query_id=query_id, session_id=session_id,
-									input=input_data,
+									input=self._sanitize_input_for_log(tool, input_data),
 									output_summary=self._summarize_output(result.data) if result.success else None,
 									output_size_bytes=len(str(result.data)) if result.data else 0,
 									success=result.success, error_message=result.error if not result.success else None,
 									latency_ms=result.latency_ms, tokens_used=result.tokens_used,
-									implementation_type=tool.implementation_type.value, executed_at=datetime.utcnow())
+									implementation_type=tool.implementation_type.value,
+									executed_at=datetime.now(timezone.utc))
 			
 			await self._db["tool_executions"].insert_one(execution.to_mongo_dict())
 		
 		except Exception as e:
 			logger.error("Failed to log execution", execution_id=execution_id, error=str(e))
+
+	def _sanitize_input_for_log(self, tool: Tool, input_data: Dict[str, Any]) -> Dict[str, Any]:
+		"""
+		Remove heavy request-local artifact payloads from durable execution logs.
+
+		CE may inject compact artifacts such as evidence chunks into template tools.
+		Those payloads are valid execution inputs, but persisting them into
+		tool_executions would duplicate document snippets and grow MongoDB quickly.
+		Keep the flight-recorder metadata, not the prompt payload.
+		"""
+		sanitized=copy.deepcopy(input_data or {})
+		artifact_meta=sanitized.pop("_artifact_context_meta", {}) or {}
+		accepted_context=(tool.input_contract or {}).get("accepted_context", {}) or {}
+		logged_artifacts={}
+
+		if not isinstance(accepted_context, dict):
+			return sanitized
+
+		for artifact_type, contract in accepted_context.items():
+			if not isinstance(contract, dict):
+				continue
+			target_arg=contract.get("target_arg") or contract.get("field") or artifact_type
+			if target_arg not in sanitized:
+				continue
+			payload=sanitized.pop(target_arg)
+			meta=artifact_meta.get(artifact_type, {}) if isinstance(artifact_meta, dict) else {}
+			logged_artifacts[artifact_type]={
+				"target_arg": target_arg,
+				"artifact_id": meta.get("artifact_id"),
+				"schema_version": meta.get("schema_version"),
+				"producer_tool": meta.get("producer_tool"),
+				"token_estimate": meta.get("token_estimate") or self._estimate_tokens(payload),
+				"truncated": bool(meta.get("truncated", False)),
+				"item_count": self._item_count(payload),
+			}
+
+		if logged_artifacts:
+			sanitized["_artifact_context"] = logged_artifacts
+		return sanitized
+
+	@staticmethod
+	def _estimate_tokens(value: Any) -> int:
+		return max(1, len(str(value)) // 4)
+
+	@staticmethod
+	def _item_count(value: Any) -> Optional[int]:
+		if isinstance(value, list):
+			return len(value)
+		if isinstance(value, dict):
+			for key in ("chunks", "results", "items"):
+				items=value.get(key)
+				if isinstance(items, list):
+					return len(items)
+		return None
 	
 	def _summarize_output(self, data: Dict[str, Any], max_length: int = 200) -> str:
 		"""Create a brief summary of the output."""

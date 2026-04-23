@@ -136,6 +136,16 @@ class Tool(MongoModel):
 	# Input/Output Schema (JSON Schema format)
 	input_schema: Dict[str, Any]=Field(..., description="JSON Schema for input validation")
 	output_schema: Optional[Dict[str, Any]]=Field(None, description="JSON Schema for output")
+	input_contract: Dict[str, Any]=Field(default_factory=dict,
+		description="Declared runtime context this tool can accept from upstream artifacts")
+	provides: List[str]=Field(default_factory=list,
+		description="Artifact types produced by this tool, used by generic orchestrators")
+	requires: List[str]=Field(default_factory=list,
+		description="Artifact types this tool can consume when produced earlier in a request")
+	output_artifacts: Dict[str, Any]=Field(default_factory=dict,
+		description="Artifact extraction metadata keyed by artifact type")
+	timeout_class: str=Field(default="standard", description="Execution latency class: fast, standard, or slow")
+	side_effect: str=Field(default="read", description="Side-effect class: read, write, external_read, external_write")
 	
 	# Implementation
 	implementation: Dict[str, Any]=Field(..., description="Implementation details (type-specific)")
@@ -152,6 +162,7 @@ class Tool(MongoModel):
 	created_at: datetime=Field(default_factory=datetime.utcnow, description="Creation timestamp")
 	updated_at: datetime=Field(default_factory=datetime.utcnow, description="Last update timestamp")
 	created_by: str=Field(default="system", description="Creator: system or admin user_id")
+	business_id: Optional[str]=Field(None, description="Owning business for custom tools; empty for system tools")
 	
 	@property
 	def implementation_type(self) -> ToolImplementationType:
@@ -185,6 +196,11 @@ class Tool(MongoModel):
 			schema["output_format_hint"]=self.output_format_hint
 		if self.success_criteria:
 			schema["success_criteria"]=self.success_criteria
+		for key in ("input_contract", "provides", "requires", "output_artifacts",
+					"output_schema", "timeout_class", "side_effect"):
+			value=getattr(self, key, None)
+			if value:
+				schema[key]=value
 		return schema
 	
 	def to_ui_dict(self) -> Dict[str, Any]:

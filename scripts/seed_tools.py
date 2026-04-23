@@ -78,6 +78,18 @@ TOOLS = [
         ),
         "output_format_hint": "auto",
         "success_criteria": "Relevant document excerpts with source filename, page number, and relevance score",
+        "provides": ["evidence_chunks"],
+        "output_artifacts": {
+            "evidence_chunks": {
+                "source_path": "data.results",
+                "schema_version": "evidence_chunks.v1",
+                "rank_by": "score",
+                "promptable": True,
+                "cacheable": False,
+            }
+        },
+        "timeout_class": "fast",
+        "side_effect": "read",
         "icon": "search",
         "display_order": 1,
         "is_featured": True,
@@ -154,6 +166,20 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Clear summary with key findings, important details, and actionable insights",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "file-text",
         "display_order": 2,
         "is_featured": True,
@@ -187,27 +213,25 @@ TOOLS = [
                     "description": "Output length preference",
                 },
             },
-            "required": ["document_id"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are a senior professional analyst specializing in the user's domain "
-                "({domain}). For legal professionals: you analyze case files, judgments, "
-                "contracts, and legal correspondence with precision, citing specific sections "
-                "and dates. For CAs: you analyze financial statements, audit reports, and "
-                "compliance documents with attention to statutory requirements. "
-                "For consultants: you analyze strategy documents, market research, and business "
-                "plans with a focus on actionable insights. You write for busy professionals "
-                "— lead with the answer, then support with evidence. Never make up information "
-                "not in the document."
+                "You are a senior professional analyst for the user's domain ({domain}). "
+                "Analyze uploaded records, reports, correspondence, files, and supporting "
+                "evidence with precision. Lead with the answer, cite specific sections, dates, "
+                "amounts, and source details when available, and clearly separate facts from "
+                "interpretation. Never make up information that is not supported by the provided "
+                "evidence or document text."
             ),
             "prompt_template": (
                 "Analyze the following document for a {domain} professional.\n\n"
                 "Analysis type: {analysis_type}\n"
                 "User's question: {query}\n"
                 "Preferred length: {max_length}\n\n"
-                "Document:\n{document_text}\n\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
+                "Document text, if available:\n{document_text:}\n\n"
                 "---\n\n"
                 "Based on the analysis type requested:\n\n"
                 "**If summary:**\n"
@@ -294,6 +318,20 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Clause-by-clause analysis with risk ratings, obligations, and key terms identified",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "file-check",
         "display_order": 4,
         "is_featured": False,
@@ -329,26 +367,24 @@ TOOLS = [
                     "description": "Specific question or concern about the contract",
                 },
             },
-            "required": ["document_id"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are a senior contract review specialist with 20+ years of experience. "
-                "For legal domain: you focus on Indian commercial law, Contract Act 1872, and "
-                "litigation risk. For CA domain: you focus on financial terms, tax implications, "
-                "and compliance clauses. For consulting domain: you focus on SLAs, deliverables, "
-                "and commercial viability. You analyze contracts methodically — clause by clause "
-                "— identifying risks, obligations, and negotiation opportunities. You always cite "
-                "specific clause numbers. You provide actionable recommendations, not just "
-                "observations."
+                "You are a senior contract review specialist for the user's domain ({domain}). "
+                "Analyze agreements methodically, clause by clause, identifying risks, obligations, "
+                "exceptions, deadlines, commercial terms, and negotiation opportunities. Cite "
+                "specific clause numbers or section headings when available. Provide actionable "
+                "recommendations, not just observations."
             ),
             "prompt_template": (
                 "You are performing a detailed contract analysis for a {domain} professional.\n\n"
                 "Analysis focus: {analysis_focus}\n"
                 "Perspective: {party_perspective}\n"
                 "User question: {query}\n\n"
-                "Contract text:\n{document_text}\n\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
+                "Contract text, if available:\n{document_text:}\n\n"
                 "Provide a structured, actionable analysis:\n\n"
                 "## 1. CONTRACT OVERVIEW\n"
                 "- Parties involved (with roles)\n"
@@ -444,6 +480,20 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Risk matrix with severity ratings, likelihood, and recommended mitigation strategies",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "shield-alert",
         "display_order": 5,
         "is_featured": False,
@@ -476,20 +526,16 @@ TOOLS = [
                     "description": "Specific risk concern or question",
                 },
             },
-            "required": ["document_id"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are a senior risk management consultant with expertise across multiple "
-                "professional domains. For legal: you assess litigation risk, regulatory "
-                "exposure, and contractual liability under standard commercial law. For CA: you assess "
-                "financial risk, audit risk, compliance gaps, and statutory penalties. For "
-                "consulting: you assess operational risk, market risk, and strategic risk. "
-                "For healthcare: you assess patient safety risk, regulatory compliance, and "
-                "liability exposure. You identify risks methodically, rate them by severity "
-                "and likelihood, and provide actionable mitigation strategies. You always cite "
-                "specific document sections and quantify financial exposure where possible."
+                "You are a senior risk management analyst for the user's domain ({domain}). "
+                "Identify risks methodically across operational, financial, contractual, regulatory, "
+                "delivery, and reputation dimensions when supported by the provided evidence. Rate "
+                "risks by severity and likelihood, cite specific document sections when available, "
+                "and provide actionable mitigation strategies."
             ),
             "prompt_template": (
                 "You are performing a comprehensive risk assessment of a document for a "
@@ -497,7 +543,8 @@ TOOLS = [
                 "Risk focus: {risk_focus}\n"
                 "Perspective: {party_perspective}\n"
                 "Specific concern: {query}\n\n"
-                "Document text:\n{document_text}\n\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
+                "Document text, if available:\n{document_text:}\n\n"
                 "Provide a structured risk assessment:\n\n"
                 "## EXECUTIVE SUMMARY\n"
                 "One paragraph overview of the overall risk profile (Low/Medium/High) and "
@@ -583,6 +630,8 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Financial analysis with key ratios, trends, and actionable observations",
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "bar-chart-2",
         "display_order": 7,
         "is_featured": False,
@@ -702,6 +751,8 @@ TOOLS = [
         ),
         "output_format_hint": "narrative",
         "success_criteria": "Professional, well-structured document ready for review and use",
+        "timeout_class": "slow",
+        "side_effect": "none",
         "icon": "edit",
         "display_order": 3,
         "is_featured": True,
@@ -815,6 +866,8 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Relevant precedents, statutes, or legal principles with citations and applicability analysis",
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "scale",
         "display_order": 5,
         "is_featured": True,
@@ -943,6 +996,8 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Clear tax guidance with applicable rules, rates, calculations, and compliance requirements",
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "calculator",
         "display_order": 6,
         "is_featured": True,
