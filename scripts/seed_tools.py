@@ -589,7 +589,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 5. FINANCIAL ANALYZER (free, all) — gpt-4.1
+    # 5. FINANCIAL ANALYZER (free, ca) — gpt-4.1
     #    Enhanced with audit_checklist absorbed as analysis_type
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -603,7 +603,7 @@ TOOLS = [
         ),
         "short_description": "Financial statements & audit analysis",
         "version": "2.0.0",
-        "vertical": "all",
+        "vertical": "ca",
         "category": "analysis",
         "tier": "free",
         "tags": [
@@ -783,14 +783,12 @@ TOOLS = [
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are an experienced professional document drafter. For legal domain: you "
-                "follow standard professional drafting conventions, "
-                "use proper legal formalities, recitals, and boilerplate clauses. For CA domain: "
-                "you draft financial reports, audit opinions, management letters, and compliance "
-                "certificates following professional standards. For consulting domain: you draft "
-                "proposals, SOWs, engagement letters, and strategic reports. You include all "
-                "necessary elements, use formal precise language, and mark placeholders clearly "
-                "as [PLACEHOLDER: description]."
+                "You are an experienced professional document drafter. Adapt the structure, "
+                "tone, and conventions to the user's domain ({domain}), audience, and requested "
+                "document type. Include all necessary sections, use formal precise language, "
+                "and mark missing specifics clearly as [PLACEHOLDER: description]. When the "
+                "document type implies regulated, legal, financial, or advisory conventions, "
+                "follow the standard professional form for that document."
             ),
             "prompt_template": (
                 "Generate a professional {document_type} for a {domain} professional.\n\n"
@@ -802,14 +800,14 @@ TOOLS = [
                 "1. **Format**: Follow the standard professional format for a "
                 "{document_type}\n"
                 "2. **Structure**: Include all mandatory sections, clauses, and recitals\n"
-                "3. **Language**: Formal, precise legal language appropriate for Indian "
-                "courts/authorities\n"
+                "3. **Language**: Formal, precise professional language appropriate for the "
+                "document type, audience, and jurisdiction\n"
                 "4. **Placeholders**: Mark missing specifics as [PLACEHOLDER: description] "
                 "in bold\n"
                 "5. **Dates**: Use standard date format (DD/MM/YYYY)\n"
                 "6. **Currency**: Use the standard localized currency and numbering format\n"
-                "7. **References**: Cite relevant sections of applicable Acts where "
-                "appropriate\n\n"
+                "7. **References**: Cite applicable policies, standards, regulations, or laws "
+                "only when they are relevant to the requested document type\n\n"
                 "Generate the complete document below:"
             ),
             "model": "gpt-4.1-mini",
@@ -825,7 +823,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 7. PRECEDENT & STATUTE RESEARCH (free, all) — gpt-4.1
+    # 7. PRECEDENT & STATUTE RESEARCH (free, legal) — gpt-4.1
     #    Merges: precedent_finder + statute_lookup + limitation_lookup
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -840,7 +838,7 @@ TOOLS = [
         ),
         "short_description": "Legal precedents, statutes & research",
         "version": "2.0.0",
-        "vertical": "all",
+        "vertical": "legal",
         "category": "lookup",
         "tier": "free",
         "tags": [
@@ -956,7 +954,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 8. TAX ADVISOR (free, all) — gpt-4.1
+    # 8. TAX ADVISOR (free, ca) — gpt-4.1
     #    Merges: gst_lookup + income_tax_lookup + tds_calculator + compliance_tracker
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -970,7 +968,7 @@ TOOLS = [
         ),
         "short_description": "GST, income tax, TDS & compliance",
         "version": "2.0.0",
-        "vertical": "all",
+        "vertical": "ca",
         "category": "lookup",
         "tier": "free",
         "tags": [

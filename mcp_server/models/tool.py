@@ -16,7 +16,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, Dict, Any, List, Union, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from shared_layer.model import MongoModel
 
@@ -145,7 +145,13 @@ class Tool(MongoModel):
 	output_artifacts: Dict[str, Any]=Field(default_factory=dict,
 		description="Artifact extraction metadata keyed by artifact type")
 	timeout_class: str=Field(default="standard", description="Execution latency class: fast, standard, or slow")
-	side_effect: str=Field(default="read", description="Side-effect class: read, write, external_read, external_write")
+	side_effect: Literal["none", "read", "write", "external_read", "external_write"]=Field(
+		default="read", description="Side-effect class: none, read, write, external_read, external_write")
+
+	@field_validator("side_effect", mode="before")
+	@classmethod
+	def _normalize_side_effect(cls, v: Any) -> str:
+		return str(v).strip().lower() if v else "read"
 	
 	# Implementation
 	implementation: Dict[str, Any]=Field(..., description="Implementation details (type-specific)")
