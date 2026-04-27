@@ -51,11 +51,37 @@ def get_mongodb_uri() -> str:
 
 
 def get_database_name() -> str:
-	"""Get database name from environment or config."""
+	"""Get the MCP tool-catalog database name.
+
+	Prefer an MCP-specific override so the server does not accidentally inherit
+	the Business Service's generic ``MONGODB_DATABASE`` value from a shared
+	shell/session. Fall back to the YAML-configured MCP database, and only then
+	use the generic variable when it does not clearly point at the business DB.
+	"""
 	global _config
+	explicit_db=os.getenv("MCP_MONGODB_DATABASE")
+	if explicit_db:
+		return explicit_db
+
+	configured_db="mcp-server"
 	if _config and "mongo" in _config:
-		return os.getenv("MONGODB_DATABASE", _config["mongo"].get("database", "mcp-server"))
-	return os.getenv("MONGODB_DATABASE", "mcp-server")
+		configured_db=_config["mongo"].get("database", configured_db)
+
+	generic_db=os.getenv("MONGODB_DATABASE")
+	business_db=os.getenv("BUSINESS_DATABASE", "business-service")
+	if generic_db:
+		if generic_db == business_db and generic_db != configured_db:
+			logger.warning(
+				"Ignoring generic MONGODB_DATABASE for MCP catalog because it matches the business database; "
+				"use MCP_MONGODB_DATABASE to override the MCP tool-catalog database explicitly",
+				generic_database=generic_db,
+				configured_database=configured_db,
+				business_database=business_db,
+			)
+			return configured_db
+		return generic_db
+
+	return configured_db
 
 
 def get_business_database_name() -> str:
@@ -224,12 +250,13 @@ def create_streamable_http_app(mcp: FastMCP) -> Starlette:
 	Mongo/tool-registry readiness before the first user query.
 	"""
 	streamable_app=mcp.streamable_http_app()
-
 	@asynccontextmanager
 	async def streamable_lifespan(app: Starlette):
 		async with server_lifespan(mcp):
+			app.state.ominsights_db_client=_db_client
 			async with streamable_app.router.lifespan_context(app):
 				yield
+			app.state.ominsights_db_client=None
 
 	return Starlette(
 		debug=mcp.settings.debug,

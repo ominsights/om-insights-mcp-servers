@@ -28,7 +28,7 @@ Queries business-service.document_chunks (cross-database read).
 """
 
 import re
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 from mcp_server.executor.embeddings import embed_text, embedding_model
 from mcp_server.executor.handlers.base import BaseNativeHandler
@@ -45,6 +45,10 @@ _VECTOR_INDEX_NAME="vector_index"
 # targeted queries constantly ("what does my contract say about X?").
 _OVERVIEW_SIGNALS={"all", "everything", "list", "overview", "every", "each",
 	"documents", "files", "matters", }
+_LEXICAL_STOP_WORDS={"about", "after", "again", "against", "among", "around", "because", "before", "being",
+	"between", "could", "every", "first", "found", "have", "into", "later", "need", "please", "regarding",
+	"said", "should", "show", "tell", "than", "that", "their", "them", "then", "there", "these", "they",
+	"this", "those", "what", "when", "where", "which", "while", "with", "would", "your", }
 
 def _embed_query(query: str) -> List[float]:
 	"""Generate an embedding for a search query with the configured provider."""
@@ -78,12 +82,45 @@ def _format_chunk(doc: Dict[str, Any], score: float, source: str) -> Dict[str, A
 		"source": source, }
 
 
+def _lexical_terms(query: str) -> Tuple[str, List[str]]:
+	"""Return a normalized phrase + significant tokens for regex fallback."""
+	phrase=query.strip().lower()
+	tokens=[]
+	seen=set()
+	for token in re.findall(r"[a-z0-9]+", phrase):
+		if len(token) < 3 or token in _LEXICAL_STOP_WORDS or token in seen:
+			continue
+		seen.add(token)
+		tokens.append(token)
+	return phrase, tokens[:10]
+
+
+def _lexical_score(doc: Dict[str, Any], phrase: str, tokens: List[str]) -> float:
+	"""Score lexical matches conservatively so semantic hits still outrank them."""
+	search_blob=" \n".join(str(doc.get(field, "") or "") for field in ("content", "document_filename", "heading")).lower()
+	if not search_blob:
+		return 0.0
+	exact_phrase=bool(phrase and len(phrase) >= 4 and phrase in search_blob)
+	token_overlap=sum(1 for token in tokens if token in search_blob)
+	if not exact_phrase and token_overlap == 0:
+		return 0.0
+	base=0.72 if exact_phrase else 0.28
+	score=base + min(token_overlap * 0.08, 0.32)
+	# Prefer earlier chunks slightly when lexical scores tie.
+	chunk_bonus=max(0.0, 0.04 - (doc.get("chunk_index", 0) * 0.002))
+	return min(score + chunk_bonus, 0.96)
+
+
 class DocumentSearchHandler(BaseNativeHandler):
 	"""
 	Hybrid document search: vector → text → overview fallback.
 
 	Injected with business-service DB (has document_chunks collection).
 	"""
+
+	def __init__(self, *args, **kwargs):
+		super().__init__(*args, **kwargs)
+		self._text_index_available: Optional[bool]=None
 	
 	@property
 	def slug(self) -> str:
@@ -155,6 +192,20 @@ class DocumentSearchHandler(BaseNativeHandler):
 					strategy_used="hybrid" if strategy_used=="vector" else "text"
 					logger.info("Text search returned results", count=len(text_results), query=query[:80])
 			
+			# ── Layer 2b: Regex lexical fallback ──────────────────────────
+			# Covers exact chunk phrases and strong keyword matches when the
+			# Atlas text index is missing or semantic embeddings are misaligned.
+			if len(results) < limit:
+				remaining=limit - len(results)
+				seen_ids={r["document_id"] + str(r["chunk_index"]) for r in results}
+				lexical_results=await self._lexical_search(
+					chunks_col, query, business_id, remaining, seen_ids, document_id=document_id
+				)
+				if lexical_results:
+					results.extend(lexical_results)
+					strategy_used="hybrid" if strategy_used in {"vector", "text"} else "lexical"
+					logger.info("Lexical fallback returned results", count=len(lexical_results), query=query[:80])
+			
 			# ── Layer 3: Overview fallback (if targeted search found nothing)
 			if not results:
 				overview_results=await self._overview_search(chunks_col, business_id, limit, document_id=document_id)
@@ -218,6 +269,9 @@ class DocumentSearchHandler(BaseNativeHandler):
 		Deduplicates against already-seen chunks from vector search.
 		"""
 		seen_ids=seen_ids or set()
+		if not await self._has_text_index(collection):
+			logger.debug("Skipping text search because no text index is available", business_id=business_id)
+			return []
 		
 		try:
 			match_filter={"business_id": business_id, "$text": {"$search": query}}
@@ -242,7 +296,78 @@ class DocumentSearchHandler(BaseNativeHandler):
 					break
 			return results
 		except Exception as e:
+			if "text index required" in str(e).lower():
+				self._text_index_available=False
+				logger.info("Text search disabled after detecting missing text index", business_id=business_id)
+				return []
 			logger.warning("Text search failed", error=str(e))
+			return []
+
+	async def _has_text_index(self, collection) -> bool:
+		if self._text_index_available is not None:
+			return self._text_index_available
+		try:
+			indexes=await collection.index_information()
+		except Exception as e:
+			logger.warning("Failed to inspect text indexes", error=str(e))
+			self._text_index_available=False
+			return False
+		self._text_index_available=any(
+			any(key_type == "text" for _, key_type in spec.get("key", []))
+			for spec in indexes.values()
+		)
+		return self._text_index_available
+
+	async def _lexical_search(self, collection, query: str, business_id: str, limit: int,
+			seen_ids: Optional[set] = None, document_id: Optional[str] = None) -> List[Dict[str, Any]]:
+		"""
+		Layer 2b: Regex lexical fallback.
+
+		Used when vector search returns nothing useful and Atlas text search
+		is unavailable or empty. This is intentionally conservative and ranks
+		exact phrase matches above partial token overlap.
+		"""
+		seen_ids=seen_ids or set()
+		phrase, tokens=_lexical_terms(query)
+		if not phrase:
+			return []
+		
+		or_clauses=[]
+		if len(phrase) >= 4:
+			escaped_phrase=re.escape(phrase)
+			for field in ("content", "document_filename", "heading"):
+				or_clauses.append({field: {"$regex": escaped_phrase, "$options": "i"}})
+		
+		if tokens:
+			token_pattern="|".join(re.escape(token) for token in tokens)
+			for field in ("content", "document_filename", "heading"):
+				or_clauses.append({field: {"$regex": token_pattern, "$options": "i"}})
+		
+		if not or_clauses:
+			return []
+		
+		match_filter={"business_id": business_id, "$or": or_clauses}
+		if document_id:
+			match_filter["document_id"]=document_id
+		
+		try:
+			cursor=collection.find(
+				match_filter,
+				{"content": 1, "document_filename": 1, "document_id": 1, "heading": 1, "page_number": 1, "chunk_index": 1},
+			).limit(max(limit * 20, 40))
+			scored=[]
+			async for doc in cursor:
+				chunk_key=doc.get("document_id", "") + str(doc.get("chunk_index", 0))
+				if chunk_key in seen_ids:
+					continue
+				score=_lexical_score(doc, phrase, tokens)
+				if score <= 0:
+					continue
+				scored.append((score, doc))
+			scored.sort(key=lambda item: (-item[0], item[1].get("chunk_index", 0), item[1].get("document_filename", "")))
+			return [_format_chunk(doc, score, "lexical") for score, doc in scored[:limit]]
+		except Exception as e:
+			logger.warning("Lexical fallback search failed", error=str(e))
 			return []
 	
 	async def _overview_search(self, collection, business_id: str, limit: int,

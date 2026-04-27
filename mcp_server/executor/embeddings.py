@@ -1,8 +1,9 @@
 """
 Shared embedding helpers for MCP document retrieval.
 
-The file-processing pipeline writes Titan v2 embeddings in production, so
-document retrieval must use the same embedding family to remain compatible.
+The current OmInsights document pipeline stores OpenAI text-embedding-3-small
+vectors in MongoDB, so retrieval defaults must stay aligned with that family.
+Deployments can still override the provider/model explicitly via env vars.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ _bedrock_client=None
 
 
 def embedding_provider() -> str:
-	return (os.getenv("EMBEDDING_PROVIDER") or os.getenv("MCP_EMBEDDING_PROVIDER") or "bedrock").lower()
+	return (os.getenv("EMBEDDING_PROVIDER") or os.getenv("MCP_EMBEDDING_PROVIDER") or "openai").lower()
 
 
 def embedding_model() -> str:

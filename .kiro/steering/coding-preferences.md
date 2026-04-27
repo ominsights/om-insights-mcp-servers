@@ -32,6 +32,7 @@
 - **All data models go in the `models/` folder**
 - Don't define dataclasses or Pydantic models inline in service files
 - Export models from `models/__init__.py`
+- Tool definitions are not complete until their runtime contract metadata is clear: `provides`, `requires`, `side_effect`, `implementation_type`, and `output_schema` are part of production behavior, not optional decoration
 
 ## Interface Design
 
@@ -66,5 +67,6 @@
 
 ## Testing Philosophy
 
-- Don't add tests unless explicitly requested
-- Focus on making the code correct first
+- Cold-path tools (0 or very low executions) need explicit validation; do not assume hot-path coverage tells you they work
+- When a change touches retrieval, tool contracts, or async execution, verify the real downstream effect (tool result shape, execution log, sink collection), not just that the code path compiles
+- Focus on making the code correct first, then prove the runtime contract actually holds

@@ -252,11 +252,24 @@ class AutoDocumentResolver(BaseResolver):
 	def can_resolve(self, input_data: Dict[str, Any]) -> bool:
 		has_query = "query" in input_data and input_data["query"]
 		has_document_id = "document_id" in input_data and input_data["document_id"]
-		return has_query and not has_document_id
+		has_evidence_chunks = bool(input_data.get("evidence_chunks"))
+		return has_query and not has_document_id and not has_evidence_chunks
 
 	async def resolve(self, input_data: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
 		"""Only resolve if the tool's schema actually has document_id as a field."""
+		if context.get("tool_slug") == "document_search":
+			logger.info(
+				"Skipping auto-document resolver for document_search",
+				business_id=context.get("business_id"),
+			)
+			return input_data
 		if not self.can_resolve(input_data):
+			if input_data.get("evidence_chunks") and not input_data.get("document_id"):
+				logger.info(
+					"Skipping auto-document resolver — evidence_chunks already supplied",
+					tool_slug=context.get("tool_slug"),
+					business_id=context.get("business_id"),
+				)
 			return input_data
 		# Check if the tool actually needs document_id
 		tool_fields = context.get("tool_schema_fields", [])
@@ -324,6 +337,26 @@ class AutoDocumentResolver(BaseResolver):
 			else _SEMANTIC_SCORE_THRESHOLD
 		)
 
+		# 0. Deterministic alias resolution for numbered document references
+		# like "case file 2" or "document 03". This is more reliable than
+		# semantic search for explicit file-number requests.
+		alias_result = await self._direct_alias_lookup(query, business_id)
+		if alias_result:
+			document_id = alias_result["document_id"]
+			filename = alias_result.get("filename")
+			score = alias_result.get("score", 1.0)
+			logger.info("Auto-resolved document via alias",
+				document_id=document_id, filename=filename, business_id=business_id,
+				search_method="alias", score=round(score, 4), query=query[:100], intent=intent)
+			context["auto_resolved_document"] = {
+				"document_id": document_id,
+				"filename": filename,
+				"auto_resolved": True,
+				"search_method": "alias",
+				"score": score,
+			}
+			return document_id
+
 		# 1. Try semantic search (best accuracy)
 		result = await self._semantic_search(query, business_id, threshold=semantic_threshold)
 		search_method = "semantic"
@@ -379,6 +412,59 @@ class AutoDocumentResolver(BaseResolver):
 		}
 
 		return document_id
+
+	async def _direct_alias_lookup(self, query: str, business_id: str) -> Optional[Dict[str, Any]]:
+		"""Resolve explicit numbered document references before semantic search."""
+		number = self._extract_numbered_reference(query)
+		if not number:
+			return None
+
+		patterns = self._alias_patterns(number, query)
+		if not patterns:
+			return None
+
+		for pattern in patterns:
+			doc = await self._db["documents"].find_one(
+				{"business_id": business_id, "filename": {"$regex": pattern, "$options": "i"}},
+				{"_id": 1, "filename": 1},
+			)
+			if doc:
+				return {
+					"document_id": str(doc.get("_id")),
+					"filename": doc.get("filename"),
+					"score": 1.0,
+				}
+		return None
+
+	@staticmethod
+	def _extract_numbered_reference(query: str) -> Optional[int]:
+		match = re.search(
+			r"\b(case\s+file|file|document|report|statement|packet|agreement|contract)\s+0*(\d{1,2})\b",
+			query,
+			flags=re.I,
+		)
+		if not match:
+			return None
+		try:
+			return int(match.group(2))
+		except (TypeError, ValueError):
+			return None
+
+	@staticmethod
+	def _alias_patterns(number: int, query: str) -> List[str]:
+		query_lower = query.lower()
+		normalized = f"{number:02d}"
+		patterns: List[str] = []
+		if "case file" in query_lower:
+			patterns.append(rf"^case[_ -]?file[_ -]?0*{number}(?=[_ .-]|$)")
+		if any(token in query_lower for token in ("vendor", "agreement", "contract")):
+			patterns.append(rf"^{normalized}[_ -].*(vendor|agreement|contract)")
+		if any(token in query_lower for token in ("financial", "statement")):
+			patterns.append(rf"^{normalized}[_ -].*(financial|statement)")
+		if any(token in query_lower for token in ("policy", "incident", "hr")):
+			patterns.append(rf"^{normalized}[_ -].*(policy|incident|hr)")
+		patterns.append(rf"^0*{number}[_ -]")
+		return patterns
 
 	# ─── SEMANTIC SEARCH (Vector) ────────────────────────────────────────
 

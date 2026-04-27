@@ -12,7 +12,8 @@ server:
 
 # LLM Configuration
 llm:
-  provider: "bedrock"  # openai or bedrock
+  provider: "auto"  # auto, openai, or bedrock
+  default_provider: "openai"
   # OpenAI settings
   openai_api_key: ""
   openai_model: "gpt-4o-mini"

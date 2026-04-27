@@ -10,6 +10,7 @@ SECURITY: Enforces business_id for tenant isolation.
 - System/internal tools can use system_mode=True in context
 """
 
+import re
 from typing import Dict, Any, Optional, List
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -84,7 +85,12 @@ class DocumentResolver(BaseResolver):
 								details={"document_id": document_id})
 		
 		# 1. Verify document exists and user has access
-		document=await self._get_document(document_id, business_id, system_mode)
+		document=await self._get_document(
+			document_id,
+			business_id,
+			system_mode,
+			context_query=str(context.get("query", "") or ""),
+		)
 		if not document:
 			raise ResolverError(message=f"Document not found or access denied: {document_id}",
 								resolver_type=self.resolver_type, input_field=self.input_field,
@@ -109,8 +115,13 @@ class DocumentResolver(BaseResolver):
 		
 		return content
 	
-	async def _get_document(self, document_id: str, business_id: Optional[str], system_mode: bool = False) -> Optional[
-		Dict[str, Any]]:
+	async def _get_document(
+		self,
+		document_id: str,
+		business_id: Optional[str],
+		system_mode: bool = False,
+		context_query: str = "",
+	) -> Optional[Dict[str, Any]]:
 		"""
 		Get document metadata and verify access.
 		
@@ -141,8 +152,56 @@ class DocumentResolver(BaseResolver):
 				logger.info(f"Resolved document by filename fallback",
 							extra={"filename": document_id, "resolved_id": document.get("_id"),
 								   "business_id": business_id})
+
+		if not document and business_id:
+			alias_query=self._alias_regex(document_id=document_id, original_query=context_query)
+			if alias_query:
+				document=await self._db["documents"].find_one(
+					{"business_id": business_id, "filename": {"$regex": alias_query, "$options": "i"}}
+				)
+				if document:
+					logger.info(
+						"Resolved document by alias fallback",
+						extra={
+							"document_id_alias": document_id,
+							"query_hint": context_query,
+							"resolved_id": document.get("_id"),
+							"business_id": business_id,
+						},
+					)
 		
 		return document
+
+	@staticmethod
+	def _alias_regex(*, document_id: str, original_query: Optional[str]) -> Optional[str]:
+		"""Build a filename regex for numeric or numbered document aliases."""
+		raw=(document_id or "").strip()
+		if not raw:
+			return None
+
+		query=(original_query or "").lower()
+		number: Optional[int]=None
+		match=re.search(r"\b(case\s+file|file|document|report|statement|packet|agreement|contract)\s+0*(\d{1,2})\b",
+						query, flags=re.I)
+		if match:
+			number=int(match.group(2))
+		elif raw.isdigit():
+			number=int(raw)
+
+		if number is None:
+			return None
+
+		if "case file" in query:
+			return rf"^case[_ -]?file[_ -]?0*{number}(?=[_ .-]|$)"
+		if any(token in query for token in ("vendor", "agreement", "contract")):
+			return rf"^{number:02d}[_ -].*(vendor|agreement|contract)"
+		if any(token in query for token in ("financial", "statement")):
+			return rf"^{number:02d}[_ -].*(financial|statement)"
+		if any(token in query for token in ("policy", "incident", "hr")):
+			return rf"^{number:02d}[_ -].*(policy|incident|hr)"
+		if raw.isdigit():
+			return None
+		return rf"^0*{number}[_ -]"
 	
 	async def _get_chunks(self, document_id: str) -> List[Dict[str, Any]]:
 		"""

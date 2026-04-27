@@ -104,6 +104,7 @@ class ToolExecutor:
 		"""
 		start_time=time.time()
 		execution_id=f"exec_{uuid.uuid4().hex[:12]}"
+		input_data=self._strip_null_inputs(input_data)
 
 		# trace_id passed from tool_gateway → executor.execute(trace_id=...) via kwargs.
 		# Set it in LogContext so every downstream log entry in this execution carries it,
@@ -139,7 +140,8 @@ class ToolExecutor:
 			
 			# 5. Log execution to MongoDB
 			await self._log_execution(execution_id=execution_id, tool=tool, business_id=business_id, user_id=user_id,
-									  input_data=input_data, result=result, query_id=query_id, session_id=session_id)
+									  input_data=input_data, result=result, query_id=query_id, session_id=session_id,
+									  trace_id=trace_id)
 			
 			# 6. Update analytics
 			await registry.update_tool_analytics(tool_id=tool.tool_id, success=result.success, latency_ms=latency_ms,
@@ -197,18 +199,19 @@ class ToolExecutor:
 		# Build context for executors
 		context={"business_id": business_id, "user_id": user_id, "tool_slug": tool.slug,
 				 "tool_schema_fields": list((tool.input_schema or {}).get("properties", {}).keys()),
-				 "domain": domain}
+				 "domain": domain, "query": input_data.get("query")}
 		
 		# Execute via protocol
 		return await executor.execute(tool, context, input_data)
 	
 	async def _log_execution(self, execution_id: str, tool: Tool, business_id: Optional[str], user_id: Optional[str],
 							 input_data: Dict[str, Any], result: ExecutionResult, query_id: Optional[str] = None,
-							 session_id: Optional[str] = None):
+							 session_id: Optional[str] = None, trace_id: Optional[str] = None):
 		"""Log tool execution to MongoDB."""
 		try:
 			execution=ToolExecution(execution_id=execution_id, tool_id=tool.tool_id, tool_slug=tool.slug,
 									business_id=business_id, user_id=user_id, query_id=query_id, session_id=session_id,
+									trace_id=trace_id,
 									input=self._sanitize_input_for_log(tool, input_data),
 									output_summary=self._summarize_output(result.data) if result.success else None,
 									output_size_bytes=len(str(result.data)) if result.data else 0,
@@ -221,6 +224,12 @@ class ToolExecutor:
 		
 		except Exception as e:
 			logger.error("Failed to log execution", execution_id=execution_id, error=str(e))
+
+	def _strip_null_inputs(self, input_data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+		"""Drop None-valued arguments so optional JSON-schema fields stay truly optional."""
+		if not isinstance(input_data, dict):
+			return {}
+		return {key: value for key, value in input_data.items() if value is not None}
 
 	def _sanitize_input_for_log(self, tool: Tool, input_data: Dict[str, Any]) -> Dict[str, Any]:
 		"""

@@ -90,6 +90,7 @@ async def register_tool_gateway(mcp, db) -> int:
 		# Build tool definitions for LLM binding (include selection guidance)
 		tool_definitions=[{"name": tool.slug, "description": tool.description, "input_schema": tool.input_schema,
 			"category": tool.category, "tier": tool.tier, "vertical": tool.vertical, "tags": tool.tags,
+			"implementation_type": tool.implementation_type.value,
 			"output_schema": tool.output_schema, "input_contract": tool.input_contract,
 			"provides": tool.provides, "requires": tool.requires, "output_artifacts": tool.output_artifacts,
 			"timeout_class": tool.timeout_class, "side_effect": tool.side_effect,
