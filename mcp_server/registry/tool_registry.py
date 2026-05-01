@@ -188,9 +188,9 @@ class ToolRegistry:
 		if business_id:
 			doc=await self.collection.find_one({"$and": [id_match, {"business_id": business_id}]})
 		if not doc:
-			doc=await self.collection.find_one({"$and": [id_match, {"business_id": {"$exists": False}}]})
+			doc=await self.collection.find_one({"$and": [id_match, {"created_by": "system"}]})
 		if not doc:
-			doc=await self.collection.find_one({"$and": [id_match, {"business_id": None}]})
+			doc=await self.collection.find_one({"$and": [id_match, {"business_id": None}, {"created_by": "system"}]})
 		
 		if not doc:
 			return None
@@ -202,9 +202,12 @@ class ToolRegistry:
 
 	@staticmethod
 	def _tool_visible_to_business(tool: Tool, business_id: Optional[str]) -> bool:
-		"""System tools are global; custom tools must match the current business."""
+		"""System tools are global; every non-system tool must match the current business."""
 		owner=getattr(tool, "business_id", None)
-		return not owner or bool(business_id and owner==business_id)
+		created_by=getattr(tool, "created_by", None)
+		if created_by=="system":
+			return True
+		return bool(owner and business_id and owner==business_id)
 	
 	async def get_tools_for_business(self, business_id: str, domain: str = "all", tier: str = "free",
 									 category: Optional[str] = None) -> List[Tool]:
@@ -227,6 +230,7 @@ class ToolRegistry:
 		# Filter by tenant ownership first. System tools have no business_id;
 		# custom tools are visible only to their owning business.
 		visible_tools=[t for t in all_tools if self._tool_visible_to_business(t, business_id)]
+		visible_tools=[t for t in visible_tools if getattr(t, "selection_visibility", "auto_selectable")!="hidden"]
 
 		# Filter by vertical (domain)
 		# Tool vertical "all" is available to all domains

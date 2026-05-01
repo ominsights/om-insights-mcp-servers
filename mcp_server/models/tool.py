@@ -147,6 +147,10 @@ class Tool(MongoModel):
 	timeout_class: str=Field(default="standard", description="Execution latency class: fast, standard, or slow")
 	side_effect: Literal["none", "read", "write", "external_read", "external_write"]=Field(
 		default="read", description="Side-effect class: none, read, write, external_read, external_write")
+	contract_role: Literal["consumer", "producer"]=Field(
+		default="consumer", description="Whether this tool produces reusable artifacts or only consumes context")
+	selection_visibility: Literal["auto_selectable", "query_scoped", "explicit_only", "hidden"]=Field(
+		default="auto_selectable", description="How this tool should appear to selectors and explicit invocations")
 
 	@field_validator("side_effect", mode="before")
 	@classmethod
@@ -203,7 +207,7 @@ class Tool(MongoModel):
 		if self.success_criteria:
 			schema["success_criteria"]=self.success_criteria
 		for key in ("input_contract", "provides", "requires", "output_artifacts",
-					"output_schema", "timeout_class", "side_effect"):
+					"output_schema", "timeout_class", "side_effect", "contract_role", "selection_visibility"):
 			value=getattr(self, key, None)
 			if value:
 				schema[key]=value
@@ -214,4 +218,5 @@ class Tool(MongoModel):
 		return {"tool_id": self.tool_id, "name": self.name, "slug": self.slug,
 				"short_description": self.short_description, "category": self.category, "tier": self.tier,
 				"icon": self.icon, "is_featured": self.is_featured, "vertical": self.vertical, "tags": self.tags,
-				"output_format_hint": self.output_format_hint, "success_criteria": self.success_criteria}
+				"output_format_hint": self.output_format_hint, "success_criteria": self.success_criteria,
+				"contract_role": self.contract_role, "selection_visibility": self.selection_visibility}

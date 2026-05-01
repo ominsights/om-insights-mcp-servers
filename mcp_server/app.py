@@ -250,20 +250,18 @@ def create_streamable_http_app(mcp: FastMCP) -> Starlette:
 	Mongo/tool-registry readiness before the first user query.
 	"""
 	streamable_app=mcp.streamable_http_app()
+	original_lifespan=streamable_app.router.lifespan_context
+
 	@asynccontextmanager
 	async def streamable_lifespan(app: Starlette):
 		async with server_lifespan(mcp):
 			app.state.ominsights_db_client=_db_client
-			async with streamable_app.router.lifespan_context(app):
+			async with original_lifespan(app):
 				yield
 			app.state.ominsights_db_client=None
 
-	return Starlette(
-		debug=mcp.settings.debug,
-		routes=list(streamable_app.routes),
-		middleware=list(streamable_app.user_middleware),
-		lifespan=streamable_lifespan,
-	)
+	streamable_app.router.lifespan_context=streamable_lifespan
+	return streamable_app
 
 
 def run_streamable_http_transport(mcp: FastMCP) -> None:

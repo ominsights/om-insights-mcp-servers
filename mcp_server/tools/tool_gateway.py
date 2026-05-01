@@ -94,6 +94,8 @@ async def register_tool_gateway(mcp, db) -> int:
 			"output_schema": tool.output_schema, "input_contract": tool.input_contract,
 			"provides": tool.provides, "requires": tool.requires, "output_artifacts": tool.output_artifacts,
 			"timeout_class": tool.timeout_class, "side_effect": tool.side_effect,
+			"contract_role": getattr(tool, "contract_role", "producer"),
+			"selection_visibility": getattr(tool, "selection_visibility", "auto_selectable"),
 			# LLM selection guidance (if available)
 			**({"usage_examples": tool.usage_examples} if getattr(tool, 'usage_examples', None) else {}),
 			**({"selection_hint": tool.selection_hint} if getattr(tool, 'selection_hint', None) else {}),

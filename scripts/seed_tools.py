@@ -109,6 +109,8 @@ def _normalize_tool(tool: dict) -> dict:
     normalized["output_artifacts"] = _default_output_artifacts(normalized)
     normalized.setdefault("timeout_class", "standard")
     normalized.setdefault("side_effect", "read")
+    normalized.setdefault("contract_role", "producer" if normalized.get("provides") else "consumer")
+    normalized.setdefault("selection_visibility", "auto_selectable")
     return normalized
 
 # ═══════════════════════════════════════════════════════════════════════════════
