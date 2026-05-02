@@ -32,9 +32,11 @@ export OPENAI_API_KEY="sk-..."  # For development
 # 3. Seed tools
 python3 -m scripts.seed_tools
 
-# 4. Run
-python3 -m mcp_server.app --transport sse --port 8001
+# 4. Run Streamable HTTP
+python3 -m mcp_server.app --transport streamable-http --port 8001
 ```
+
+Modern MCP endpoint: `http://localhost:8001/mcp`
 
 ---
 
@@ -188,6 +190,7 @@ Environment variables override YAML:
 - `OPENAI_API_KEY` → `llm.openai_api_key`
 - `AWS_REGION` → `llm.bedrock_region`
 - `MCP_PORT` → `server.port`
+- `MCP_TRANSPORT` → `server.transport` (`http`, `streamable-http`)
 
 ---
 

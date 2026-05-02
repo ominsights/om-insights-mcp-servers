@@ -16,7 +16,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, Dict, Any, List, Union, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from shared_layer.model import MongoModel
 
@@ -136,6 +136,26 @@ class Tool(MongoModel):
 	# Input/Output Schema (JSON Schema format)
 	input_schema: Dict[str, Any]=Field(..., description="JSON Schema for input validation")
 	output_schema: Optional[Dict[str, Any]]=Field(None, description="JSON Schema for output")
+	input_contract: Dict[str, Any]=Field(default_factory=dict,
+		description="Declared runtime context this tool can accept from upstream artifacts")
+	provides: List[str]=Field(default_factory=list,
+		description="Artifact types produced by this tool, used by generic orchestrators")
+	requires: List[str]=Field(default_factory=list,
+		description="Artifact types this tool can consume when produced earlier in a request")
+	output_artifacts: Dict[str, Any]=Field(default_factory=dict,
+		description="Artifact extraction metadata keyed by artifact type")
+	timeout_class: str=Field(default="standard", description="Execution latency class: fast, standard, or slow")
+	side_effect: Literal["none", "read", "write", "external_read", "external_write"]=Field(
+		default="read", description="Side-effect class: none, read, write, external_read, external_write")
+	contract_role: Literal["consumer", "producer"]=Field(
+		default="consumer", description="Whether this tool produces reusable artifacts or only consumes context")
+	selection_visibility: Literal["auto_selectable", "query_scoped", "explicit_only", "hidden"]=Field(
+		default="auto_selectable", description="How this tool should appear to selectors and explicit invocations")
+
+	@field_validator("side_effect", mode="before")
+	@classmethod
+	def _normalize_side_effect(cls, v: Any) -> str:
+		return str(v).strip().lower() if v else "read"
 	
 	# Implementation
 	implementation: Dict[str, Any]=Field(..., description="Implementation details (type-specific)")
@@ -152,6 +172,7 @@ class Tool(MongoModel):
 	created_at: datetime=Field(default_factory=datetime.utcnow, description="Creation timestamp")
 	updated_at: datetime=Field(default_factory=datetime.utcnow, description="Last update timestamp")
 	created_by: str=Field(default="system", description="Creator: system or admin user_id")
+	business_id: Optional[str]=Field(None, description="Owning business for custom tools; empty for system tools")
 	
 	@property
 	def implementation_type(self) -> ToolImplementationType:
@@ -185,6 +206,11 @@ class Tool(MongoModel):
 			schema["output_format_hint"]=self.output_format_hint
 		if self.success_criteria:
 			schema["success_criteria"]=self.success_criteria
+		for key in ("input_contract", "provides", "requires", "output_artifacts",
+					"output_schema", "timeout_class", "side_effect", "contract_role", "selection_visibility"):
+			value=getattr(self, key, None)
+			if value:
+				schema[key]=value
 		return schema
 	
 	def to_ui_dict(self) -> Dict[str, Any]:
@@ -192,4 +218,6 @@ class Tool(MongoModel):
 		return {"tool_id": self.tool_id, "name": self.name, "slug": self.slug,
 				"short_description": self.short_description, "category": self.category, "tier": self.tier,
 				"icon": self.icon, "is_featured": self.is_featured, "vertical": self.vertical, "tags": self.tags,
-				"output_format_hint": self.output_format_hint, "success_criteria": self.success_criteria}
+				"output_format_hint": self.output_format_hint, "success_criteria": self.success_criteria,
+				"contract_role": self.contract_role, "selection_visibility": self.selection_visibility,
+				"side_effect": self.side_effect, "implementation_type": self.implementation_type.value}

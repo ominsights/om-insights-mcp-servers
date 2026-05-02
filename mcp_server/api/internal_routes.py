@@ -31,13 +31,12 @@ async def invalidate_tool_cache(request: Request) -> JSONResponse:
 
 async def health_check(request: Request) -> JSONResponse:
     """Basic health check for ECS / ALB health probing."""
-    from mcp_server import app as mcp_app
-
     checks = {"status": "healthy", "service": "mcp-server"}
     try:
-        if mcp_app._db_client is None:
+        db_client = getattr(request.app.state, "ominsights_db_client", None)
+        if db_client is None:
             raise RuntimeError("MongoDB client not initialized")
-        await mcp_app._db_client.admin.command("ping")
+        await db_client.admin.command("ping")
         checks["mongodb"] = "connected"
     except Exception as exc:
         checks["status"] = "unhealthy"

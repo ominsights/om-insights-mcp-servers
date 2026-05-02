@@ -6,11 +6,12 @@ LLM Client
 LLM clients implementing LLMClientProtocol.
 
 Supports:
-- OpenAI (for development)
-- AWS Bedrock (for production)
+- OpenAI
+- AWS Bedrock
+- Model-family aware auto-routing for mixed catalogs
 
 Configuration via mcp_server_config.yaml:
-  llm.provider: "openai" or "bedrock"
+  llm.provider: "openai", "bedrock", or "auto"
 """
 
 import json
@@ -270,13 +271,86 @@ class BedrockLLMClient(LLMClientProtocol):
 			text=results[0].get("outputText", "") if results else ""
 			tokens=response_body.get("inputTextTokenCount", 0) + sum(r.get("tokenCount", 0) for r in results)
 			return text, tokens
-		
+
 		else:
 			text=response_body.get("completion", response_body.get("text", ""))
 			tokens=response_body.get("usage", {}).get("total_tokens", 0)
 			return text, tokens
 
 
+class RoutingLLMClient(LLMClientProtocol):
+	"""
+	Route LLM invocations to the correct provider based on model family.
+
+	This lets the tool catalog stay model-centric (for example `gpt-4.1`,
+	`gpt-4.1-mini`, `anthropic.claude-*`) instead of forcing one global
+	provider switch for every template tool.
+	"""
+
+	def __init__(
+		self,
+		*,
+		openai_client: Optional[LLMClientProtocol] = None,
+		bedrock_client: Optional[LLMClientProtocol] = None,
+		default_provider: str = "openai",
+	):
+		self._openai_client = openai_client
+		self._bedrock_client = bedrock_client
+		self._default_provider = default_provider if default_provider in {"openai", "bedrock"} else "openai"
+
+	def _select_provider(self, model: str) -> str:
+		model_lower = (model or "").lower()
+
+		openai_markers = ("gpt-", "o1", "o3", "o4", "text-", "chatgpt")
+		bedrock_markers = ("claude", "anthropic", "titan", "amazon.", "nova", "llama", "mistral")
+
+		if any(marker in model_lower for marker in openai_markers):
+			return "openai"
+		if any(marker in model_lower for marker in bedrock_markers):
+			return "bedrock"
+		return self._default_provider
+
+	async def invoke(
+		self,
+		prompt: str,
+		*,
+		system_prompt: Optional[str] = None,
+		model: str,
+		max_tokens: int,
+		temperature: float,
+	) -> tuple[str, int]:
+		provider = self._select_provider(model)
+
+		if provider == "openai":
+			if self._openai_client is None:
+				raise LLMInvocationError(
+					message="OpenAI client not configured for model-routed invocation",
+					model=model,
+					error_code="MISSING_OPENAI_CLIENT",
+				)
+			logger.info("Routing LLM invocation", provider="openai", model=model)
+			return await self._openai_client.invoke(
+				prompt=prompt,
+				system_prompt=system_prompt,
+				model=model,
+				max_tokens=max_tokens,
+				temperature=temperature,
+			)
+
+		if self._bedrock_client is None:
+			raise LLMInvocationError(
+				message="Bedrock client not configured for model-routed invocation",
+				model=model,
+				error_code="MISSING_BEDROCK_CLIENT",
+			)
+		logger.info("Routing LLM invocation", provider="bedrock", model=model)
+		return await self._bedrock_client.invoke(
+			prompt=prompt,
+			system_prompt=system_prompt,
+			model=model,
+			max_tokens=max_tokens,
+			temperature=temperature,
+		)
 def create_llm_client(config: dict) -> LLMClientProtocol:
 	"""
 	Factory function to create LLM client based on config.
@@ -288,18 +362,39 @@ def create_llm_client(config: dict) -> LLMClientProtocol:
 		LLMClientProtocol implementation
 	"""
 	llm_config=config.get("llm", {})
-	provider=llm_config.get("provider", "openai")
+	provider=llm_config.get("provider", "auto")
+	default_provider=llm_config.get("default_provider", "openai")
+
+	openai_client = OpenAILLMClient(
+		api_key=llm_config.get("openai_api_key"),
+		default_model=llm_config.get("openai_model", "gpt-4o-mini"),
+		max_retries=llm_config.get("max_retries", 3),
+	)
+	bedrock_client = BedrockLLMClient(
+		region=llm_config.get("bedrock_region", "ap-south-1"),
+		max_retries=llm_config.get("max_retries", 3),
+	)
 	
 	if provider=="openai":
 		logger.info("Using OpenAI LLM client", model=llm_config.get("openai_model", "gpt-4o-mini"))
-		return OpenAILLMClient(api_key=llm_config.get("openai_api_key"),
-							   default_model=llm_config.get("openai_model", "gpt-4o-mini"),
-							   max_retries=llm_config.get("max_retries", 3), )
+		return openai_client
 	
 	elif provider=="bedrock":
 		logger.info("Using Bedrock LLM client", region=llm_config.get("bedrock_region", "ap-south-1"))
-		return BedrockLLMClient(region=llm_config.get("bedrock_region", "ap-south-1"),
-								max_retries=llm_config.get("max_retries", 3), )
+		return bedrock_client
+
+	elif provider in {"auto", "hybrid"}:
+		logger.info(
+			"Using auto-routed LLM client",
+			default_provider=default_provider,
+			openai_model=llm_config.get("openai_model", "gpt-4o-mini"),
+			bedrock_model=llm_config.get("bedrock_model", "anthropic.claude-3-haiku-20240307-v1:0"),
+		)
+		return RoutingLLMClient(
+			openai_client=openai_client,
+			bedrock_client=bedrock_client,
+			default_provider=default_provider,
+		)
 	
 	else:
 		raise ValueError(f"Unknown LLM provider: {provider}")

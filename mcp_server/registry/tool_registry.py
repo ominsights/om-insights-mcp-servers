@@ -159,30 +159,38 @@ class ToolRegistry:
 		
 		return tools
 	
-	async def get_tool(self, tool_id: str) -> Optional[Tool]:
+	async def get_tool(self, tool_id: str, business_id: Optional[str] = None) -> Optional[Tool]:
 		"""
 		Get a specific tool by ID or slug.
 		
 		Args:
 			tool_id: Tool ID or slug
+			business_id: Optional business scope for custom tools
 		
 		Returns:
 			Tool object or None
 		"""
 		# Check in-memory cache
 		cached=self._cache.get(tool_id)
-		if cached is not None:
+		if cached is not None and self._tool_visible_to_business(cached, business_id):
 			return cached
 		
 		# Also check by slug in cache
 		all_cached=self._cache.get_all()
 		if all_cached:
 			for tool in all_cached:
-				if tool.slug==tool_id:
+				if tool.slug==tool_id and self._tool_visible_to_business(tool, business_id):
 					return tool
 		
 		# Load from MongoDB
-		doc=await self.collection.find_one({"$or": [{"_id": tool_id}, {"slug": tool_id}]})
+		id_match={"$or": [{"_id": tool_id}, {"slug": tool_id}]}
+		doc=None
+		if business_id:
+			doc=await self.collection.find_one({"$and": [id_match, {"business_id": business_id}]})
+		if not doc:
+			doc=await self.collection.find_one({"$and": [id_match, {"created_by": "system"}]})
+		if not doc:
+			doc=await self.collection.find_one({"$and": [id_match, {"business_id": None}, {"created_by": "system"}]})
 		
 		if not doc:
 			return None
@@ -191,6 +199,15 @@ class ToolRegistry:
 		self._cache.set(tool.tool_id, tool)
 		
 		return tool
+
+	@staticmethod
+	def _tool_visible_to_business(tool: Tool, business_id: Optional[str]) -> bool:
+		"""System tools are global; every non-system tool must match the current business."""
+		owner=getattr(tool, "business_id", None)
+		created_by=getattr(tool, "created_by", None)
+		if created_by=="system":
+			return True
+		return bool(owner and business_id and owner==business_id)
 	
 	async def get_tools_for_business(self, business_id: str, domain: str = "all", tier: str = "free",
 									 category: Optional[str] = None) -> List[Tool]:
@@ -210,10 +227,15 @@ class ToolRegistry:
 		"""
 		all_tools=await self.get_all_tools(enabled_only=True)
 		
+		# Filter by tenant ownership first. System tools have no business_id;
+		# custom tools are visible only to their owning business.
+		visible_tools=[t for t in all_tools if self._tool_visible_to_business(t, business_id)]
+		visible_tools=[t for t in visible_tools if getattr(t, "selection_visibility", "auto_selectable")!="hidden"]
+
 		# Filter by vertical (domain)
 		# Tool vertical "all" is available to all domains
 		# Tool vertical "legal" is only for domain "legal"
-		domain_tools=[t for t in all_tools if t.vertical=="all" or t.vertical==domain]
+		domain_tools=[t for t in visible_tools if t.vertical=="all" or t.vertical==domain]
 		
 		# Filter by tier
 		tier_hierarchy={"free": ["free"], "starter": ["free"],  # Starter plan = free tier tools
@@ -305,7 +327,7 @@ class ToolRegistry:
 			
 			# Update success rate (simplified - in production use aggregation)
 			if not success:
-				tool=await self.get_tool(tool_id)
+				tool=await self.get_tool(tool_id, business_id=business_id)
 				if tool:
 					total=tool.analytics.total_executions + 1
 					current_successes=int(tool.analytics.success_rate * tool.analytics.total_executions)
@@ -314,7 +336,7 @@ class ToolRegistry:
 					await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.success_rate": new_rate}})
 			
 			# Update average latency (exponential moving average)
-			tool=await self.get_tool(tool_id)
+			tool=await self.get_tool(tool_id, business_id=business_id)
 			if tool and tool.analytics.avg_latency_ms > 0:
 				alpha=0.1  # Smoothing factor
 				new_avg=alpha * latency_ms + (1 - alpha) * tool.analytics.avg_latency_ms

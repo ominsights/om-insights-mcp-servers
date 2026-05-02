@@ -12,12 +12,13 @@ Tool catalog:
   FREE (all verticals):  tax_advisor, financial_analyzer
 
 Model assignment:
-  Knowledge tools (precedent_research, tax_advisor, financial_analyzer): gpt-4.1
+  Knowledge tools (precedent_research, tax_advisor, financial_analyzer): gpt-4.1-mini
   Processing tools (document_analyzer, contract_analyzer, risk_analyzer, draft_generator): gpt-4.1-mini
 """
 
 import asyncio
 import os
+from copy import deepcopy
 from datetime import datetime
 
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -32,6 +33,85 @@ _DEFAULT_ANALYTICS = {
 }
 
 _NOW = datetime.utcnow()
+_INTRINSIC_REQUEST_CONTEXT = "request_context"
+_GENERIC_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "success": {"type": "boolean"},
+        "data": {"type": ["object", "array", "string", "number", "boolean", "null"]},
+        "error": {"type": ["string", "null"]},
+    },
+    "additionalProperties": True,
+}
+
+
+def _default_provides(tool: dict) -> list[str]:
+    if tool.get("provides"):
+        return list(tool["provides"])
+
+    slug = tool.get("slug", "")
+    explicit = {
+        "document_analyzer": "document_analysis",
+        "contract_analyzer": "contract_analysis",
+        "risk_analyzer": "risk_assessment",
+        "financial_analyzer": "financial_analysis",
+        "draft_generator": "generated_draft",
+        "precedent_research": "research_results",
+        "tax_advisor": "tax_guidance",
+    }
+    artifact_type = explicit.get(slug, f"{slug}_result")
+    return [artifact_type]
+
+
+def _default_requires(tool: dict) -> list[str]:
+    if tool.get("requires"):
+        return list(tool["requires"])
+    return [_INTRINSIC_REQUEST_CONTEXT]
+
+
+def _default_input_contract(tool: dict) -> dict:
+    if tool.get("input_contract"):
+        return deepcopy(tool["input_contract"])
+    return {
+        "accepted_context": {
+            _INTRINSIC_REQUEST_CONTEXT: {
+                "target_arg": "request_context",
+                "required": False,
+                "source": "request",
+            }
+        }
+    }
+
+
+def _default_output_artifacts(tool: dict) -> dict:
+    artifacts = deepcopy(tool.get("output_artifacts") or {})
+    for artifact_type in tool.get("provides") or []:
+        artifacts.setdefault(
+            artifact_type,
+            {
+                "source_path": "data",
+                "schema_version": f"{artifact_type}.v1",
+                "promptable": artifact_type == "evidence_chunks",
+                "cacheable": False,
+            },
+        )
+    return artifacts
+
+
+def _normalize_tool(tool: dict) -> dict:
+    normalized = deepcopy(tool)
+    implementation = normalized.get("implementation") or {}
+    normalized["implementation_type"] = implementation.get("type", "native")
+    normalized["output_schema"] = deepcopy(normalized.get("output_schema") or _GENERIC_OUTPUT_SCHEMA)
+    normalized["provides"] = _default_provides(normalized)
+    normalized["requires"] = _default_requires(normalized)
+    normalized["input_contract"] = _default_input_contract(normalized)
+    normalized["output_artifacts"] = _default_output_artifacts(normalized)
+    normalized.setdefault("timeout_class", "standard")
+    normalized.setdefault("side_effect", "read")
+    normalized.setdefault("contract_role", "producer" if normalized.get("provides") else "consumer")
+    normalized.setdefault("selection_visibility", "auto_selectable")
+    return normalized
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # CONSOLIDATED TOOL CATALOG (8 tools)
@@ -78,6 +158,18 @@ TOOLS = [
         ),
         "output_format_hint": "auto",
         "success_criteria": "Relevant document excerpts with source filename, page number, and relevance score",
+        "provides": ["evidence_chunks"],
+        "output_artifacts": {
+            "evidence_chunks": {
+                "source_path": "data.results",
+                "schema_version": "evidence_chunks.v1",
+                "rank_by": "score",
+                "promptable": True,
+                "cacheable": False,
+            }
+        },
+        "timeout_class": "fast",
+        "side_effect": "read",
         "icon": "search",
         "display_order": 1,
         "is_featured": True,
@@ -154,6 +246,20 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Clear summary with key findings, important details, and actionable insights",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "file-text",
         "display_order": 2,
         "is_featured": True,
@@ -187,27 +293,25 @@ TOOLS = [
                     "description": "Output length preference",
                 },
             },
-            "required": ["document_id"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are a senior professional analyst specializing in the user's domain "
-                "({domain}). For legal professionals: you analyze case files, judgments, "
-                "contracts, and legal correspondence with precision, citing specific sections "
-                "and dates. For CAs: you analyze financial statements, audit reports, and "
-                "compliance documents with attention to statutory requirements. "
-                "For consultants: you analyze strategy documents, market research, and business "
-                "plans with a focus on actionable insights. You write for busy professionals "
-                "— lead with the answer, then support with evidence. Never make up information "
-                "not in the document."
+                "You are a senior professional analyst for the user's domain ({domain}). "
+                "Analyze uploaded records, reports, correspondence, files, and supporting "
+                "evidence with precision. Lead with the answer, cite specific sections, dates, "
+                "amounts, and source details when available, and clearly separate facts from "
+                "interpretation. Never make up information that is not supported by the provided "
+                "evidence or document text."
             ),
             "prompt_template": (
                 "Analyze the following document for a {domain} professional.\n\n"
                 "Analysis type: {analysis_type}\n"
                 "User's question: {query}\n"
                 "Preferred length: {max_length}\n\n"
-                "Document:\n{document_text}\n\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
+                "Document text, if available:\n{document_text:}\n\n"
                 "---\n\n"
                 "Based on the analysis type requested:\n\n"
                 "**If summary:**\n"
@@ -294,6 +398,20 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Clause-by-clause analysis with risk ratings, obligations, and key terms identified",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "file-check",
         "display_order": 4,
         "is_featured": False,
@@ -329,26 +447,24 @@ TOOLS = [
                     "description": "Specific question or concern about the contract",
                 },
             },
-            "required": ["document_id"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are a senior contract review specialist with 20+ years of experience. "
-                "For legal domain: you focus on Indian commercial law, Contract Act 1872, and "
-                "litigation risk. For CA domain: you focus on financial terms, tax implications, "
-                "and compliance clauses. For consulting domain: you focus on SLAs, deliverables, "
-                "and commercial viability. You analyze contracts methodically — clause by clause "
-                "— identifying risks, obligations, and negotiation opportunities. You always cite "
-                "specific clause numbers. You provide actionable recommendations, not just "
-                "observations."
+                "You are a senior contract review specialist for the user's domain ({domain}). "
+                "Analyze agreements methodically, clause by clause, identifying risks, obligations, "
+                "exceptions, deadlines, commercial terms, and negotiation opportunities. Cite "
+                "specific clause numbers or section headings when available. Provide actionable "
+                "recommendations, not just observations."
             ),
             "prompt_template": (
                 "You are performing a detailed contract analysis for a {domain} professional.\n\n"
                 "Analysis focus: {analysis_focus}\n"
                 "Perspective: {party_perspective}\n"
                 "User question: {query}\n\n"
-                "Contract text:\n{document_text}\n\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
+                "Contract text, if available:\n{document_text:}\n\n"
                 "Provide a structured, actionable analysis:\n\n"
                 "## 1. CONTRACT OVERVIEW\n"
                 "- Parties involved (with roles)\n"
@@ -444,6 +560,20 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Risk matrix with severity ratings, likelihood, and recommended mitigation strategies",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "shield-alert",
         "display_order": 5,
         "is_featured": False,
@@ -476,20 +606,16 @@ TOOLS = [
                     "description": "Specific risk concern or question",
                 },
             },
-            "required": ["document_id"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are a senior risk management consultant with expertise across multiple "
-                "professional domains. For legal: you assess litigation risk, regulatory "
-                "exposure, and contractual liability under standard commercial law. For CA: you assess "
-                "financial risk, audit risk, compliance gaps, and statutory penalties. For "
-                "consulting: you assess operational risk, market risk, and strategic risk. "
-                "For healthcare: you assess patient safety risk, regulatory compliance, and "
-                "liability exposure. You identify risks methodically, rate them by severity "
-                "and likelihood, and provide actionable mitigation strategies. You always cite "
-                "specific document sections and quantify financial exposure where possible."
+                "You are a senior risk management analyst for the user's domain ({domain}). "
+                "Identify risks methodically across operational, financial, contractual, regulatory, "
+                "delivery, and reputation dimensions when supported by the provided evidence. Rate "
+                "risks by severity and likelihood, cite specific document sections when available, "
+                "and provide actionable mitigation strategies."
             ),
             "prompt_template": (
                 "You are performing a comprehensive risk assessment of a document for a "
@@ -497,7 +623,8 @@ TOOLS = [
                 "Risk focus: {risk_focus}\n"
                 "Perspective: {party_perspective}\n"
                 "Specific concern: {query}\n\n"
-                "Document text:\n{document_text}\n\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
+                "Document text, if available:\n{document_text:}\n\n"
                 "Provide a structured risk assessment:\n\n"
                 "## EXECUTIVE SUMMARY\n"
                 "One paragraph overview of the overall risk profile (Low/Medium/High) and "
@@ -542,7 +669,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 5. FINANCIAL ANALYZER (free, all) — gpt-4.1
+    # 5. FINANCIAL ANALYZER (free, all) — gpt-4.1-mini
     #    Enhanced with audit_checklist absorbed as analysis_type
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -583,6 +710,20 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Financial analysis with key ratios, trends, and actionable observations",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "bar-chart-2",
         "display_order": 7,
         "is_featured": False,
@@ -615,7 +756,7 @@ TOOLS = [
                     "description": "Financial period (e.g., 'FY 2023-24', 'Q3 2024')",
                 },
             },
-            "required": ["document_id"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
@@ -632,7 +773,8 @@ TOOLS = [
                 "Analysis type: {analysis_type}\n"
                 "Period: {period}\n"
                 "Specific focus: {query}\n\n"
-                "Financial data:\n{document_text}\n\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
+                "Financial document text, if available:\n{document_text:}\n\n"
                 "---\n\n"
                 "## FINANCIAL OVERVIEW\n"
                 "- **Entity**: Company/firm name\n"
@@ -672,9 +814,9 @@ TOOLS = [
         "name": "Draft Generator",
         "slug": "draft_generator",
         "description": (
-            "Generate professional document drafts — legal notices, applications, affidavits, "
-            "agreements, petitions, demand letters, and more. Creates ready-to-review documents "
-            "with proper formatting, standard clauses, and placeholders for specific details."
+            "Generate professional document drafts — notices, applications, affidavits, "
+            "agreements, petitions, demand letters, reports, and more. Drafts can be created "
+            "from scratch or grounded in the user's uploaded evidence and prior discussion."
         ),
         "short_description": "Generate document drafts",
         "version": "2.0.0",
@@ -692,22 +834,41 @@ TOOLS = [
             "Write a professional reply to this notice",
         ],
         "selection_hint": (
-            "Use when the user wants to CREATE, DRAFT, WRITE, or GENERATE a new document "
-            "from scratch. Best for: 'draft a notice', 'generate a template', 'write a "
-            "letter', 'create an agreement'. Not for analyzing or searching existing documents."
+            "Use when the user wants to CREATE, DRAFT, WRITE, or GENERATE a professional "
+            "document. If the draft should be based on uploaded records, prior case facts, or "
+            "search evidence, use this tool together with document_search so the draft is "
+            "grounded in the available facts."
         ),
         "similar_tools_note": (
-            "This tool CREATES new content from scratch. Analysis tools analyze existing "
-            "documents. Search tools find information in uploaded files."
+            "This tool creates new content. When the draft needs to rely on uploaded records, "
+            "pair it with search/retrieval so the draft is fact-grounded instead of generic."
         ),
         "output_format_hint": "narrative",
         "success_criteria": "Professional, well-structured document ready for review and use",
+        "requires": ["evidence_chunks"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "target_arg": "evidence_chunks",
+                    "max_tokens": 4000,
+                    "max_items": 8,
+                    "prefer": "top_ranked",
+                    "required": False,
+                }
+            }
+        },
+        "timeout_class": "slow",
+        "side_effect": "none",
         "icon": "edit",
         "display_order": 3,
         "is_featured": True,
         "input_schema": {
             "type": "object",
             "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "User's drafting request in natural language",
+                },
                 "document_type": {
                     "type": "string",
                     "description": (
@@ -727,38 +888,44 @@ TOOLS = [
                     "description": "Tone of the document",
                 },
             },
-            "required": ["document_type", "context"],
+            "required": [],
         },
         "implementation": {
             "type": "template",
             "system_prompt": (
-                "You are an experienced professional document drafter. For legal domain: you "
-                "follow standard professional drafting conventions, "
-                "use proper legal formalities, recitals, and boilerplate clauses. For CA domain: "
-                "you draft financial reports, audit opinions, management letters, and compliance "
-                "certificates following professional standards. For consulting domain: you draft "
-                "proposals, SOWs, engagement letters, and strategic reports. You include all "
-                "necessary elements, use formal precise language, and mark placeholders clearly "
-                "as [PLACEHOLDER: description]."
+                "You are an experienced professional document drafter. Adapt the structure, "
+                "tone, and conventions to the user's domain ({domain}), audience, and requested "
+                "document type. Include all necessary sections, use formal precise language, "
+                "and mark missing specifics clearly as [PLACEHOLDER: description]. When the "
+                "document type implies regulated, legal, financial, or advisory conventions, "
+                "follow the standard professional form for that document. When ranked evidence "
+                "or document excerpts are provided, treat them as the primary factual record and "
+                "incorporate concrete parties, dates, amounts, locations, clauses, and events "
+                "directly into the draft. Use placeholders only for facts that are genuinely "
+                "missing from the provided context."
             ),
             "prompt_template": (
                 "Generate a professional {document_type} for a {domain} professional.\n\n"
+                "User request: {query}\n"
                 "Context and instructions: {context}\n"
                 "Tone: {tone}\n"
+                "Query-ranked excerpts, if available:\n{evidence_chunks:}\n\n"
                 "Reference document (if provided): {document_text}\n\n"
                 "---\n\n"
                 "Create a complete, ready-to-use document following these principles:\n\n"
                 "1. **Format**: Follow the standard professional format for a "
                 "{document_type}\n"
                 "2. **Structure**: Include all mandatory sections, clauses, and recitals\n"
-                "3. **Language**: Formal, precise legal language appropriate for Indian "
-                "courts/authorities\n"
-                "4. **Placeholders**: Mark missing specifics as [PLACEHOLDER: description] "
-                "in bold\n"
-                "5. **Dates**: Use standard date format (DD/MM/YYYY)\n"
-                "6. **Currency**: Use the standard localized currency and numbering format\n"
-                "7. **References**: Cite relevant sections of applicable Acts where "
-                "appropriate\n\n"
+                "3. **Language**: Formal, precise professional language appropriate for the "
+                "document type, audience, and jurisdiction\n"
+                "4. **Grounding**: If the evidence identifies parties, property, dates, amounts, "
+                "or events, use them explicitly instead of placeholders\n"
+                "5. **Placeholders**: Mark only genuinely missing specifics as "
+                "[PLACEHOLDER: description] in bold\n"
+                "6. **Dates**: Use standard date format (DD/MM/YYYY)\n"
+                "7. **Currency**: Use the standard localized currency and numbering format\n"
+                "8. **References**: Cite applicable policies, standards, regulations, or laws "
+                "only when they are relevant to the requested document type\n\n"
                 "Generate the complete document below:"
             ),
             "model": "gpt-4.1-mini",
@@ -774,7 +941,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 7. PRECEDENT & STATUTE RESEARCH (free, all) — gpt-4.1
+    # 7. PRECEDENT & STATUTE RESEARCH (free, legal) — concise case-brief research
     #    Merges: precedent_finder + statute_lookup + limitation_lookup
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -789,7 +956,7 @@ TOOLS = [
         ),
         "short_description": "Legal precedents, statutes & research",
         "version": "2.0.0",
-        "vertical": "all",
+        "vertical": "legal",
         "category": "lookup",
         "tier": "free",
         "tags": [
@@ -815,6 +982,8 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Relevant precedents, statutes, or legal principles with citations and applicability analysis",
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "scale",
         "display_order": 5,
         "is_featured": True,
@@ -875,23 +1044,25 @@ TOOLS = [
                 "type of case that established it.\n"
                 "- Focus on INDIAN LAW.\n"
                 "- Be practical and actionable.\n\n"
-                "Provide your research covering:\n\n"
-                "1. DIRECT ANSWER — Answer the legal question in 2-3 sentences first.\n\n"
-                "2. RELEVANT STATUTES — Cite specific Indian Acts and Sections that apply. "
-                "Explain what each section says in plain language.\n\n"
-                "3. KEY CASE LAW — Cite 3-5 relevant Indian Supreme Court or High Court "
-                "judgments. For each, give the case name, court, year, and the legal principle "
-                "it established.\n\n"
-                "4. PRACTICAL APPLICATION — How does this law apply to the user's situation? "
-                "What are the strongest arguments?\n\n"
-                "5. LIMITATION PERIOD — If relevant, what is the limitation period and when "
-                "does it start running?\n\n"
-                "6. RECOMMENDED NEXT STEPS — What should the user do next?\n\n"
-                "Write as a senior legal researcher advising a colleague. Be specific, cite "
-                "real law, and be actionable."
+                "Return a concise, court-usable research brief. Keep the full answer under 900 words.\n\n"
+                "Use this exact structure:\n\n"
+                "1. DIRECT ANSWER — 2-3 sentences answering the legal question.\n\n"
+                "2. RELEVANT STATUTES — Cite only the most relevant Indian Acts/Sections. "
+                "Use short plain-language explanations.\n\n"
+                "3. KEY PRECEDENTS — Cite exactly 3 strongest authorities. For each precedent use:\n"
+                "   - Case Title\n"
+                "   - Citation\n"
+                "   - Court\n"
+                "   - Material Facts (1-2 bullets)\n"
+                "   - Legal Principle / Held\n"
+                "   - Why It Matters Here\n\n"
+                "4. PRACTICAL APPLICATION — Strongest arguments and likely counterpoints.\n\n"
+                "5. LIMITATION PERIOD — Only if relevant.\n\n"
+                "6. RECOMMENDED NEXT STEPS — 3-5 concrete next actions.\n\n"
+                "Do not add filler. Do not list more than 3 precedents. Prefer specificity over breadth."
             ),
-            "model": "gpt-4.1",
-            "max_tokens": 4000,
+            "model": "gpt-4.1-mini",
+            "max_tokens": 1400,
             "temperature": 0.2,
         },
         "enabled": True,
@@ -903,7 +1074,7 @@ TOOLS = [
     },
 
     # ─────────────────────────────────────────────────────────────────────────
-    # 8. TAX ADVISOR (free, all) — gpt-4.1
+    # 8. TAX ADVISOR (free, all) — gpt-4.1-mini
     #    Merges: gst_lookup + income_tax_lookup + tds_calculator + compliance_tracker
     # ─────────────────────────────────────────────────────────────────────────
     {
@@ -943,6 +1114,8 @@ TOOLS = [
         ),
         "output_format_hint": "structured_report",
         "success_criteria": "Clear tax guidance with applicable rules, rates, calculations, and compliance requirements",
+        "timeout_class": "slow",
+        "side_effect": "read",
         "icon": "calculator",
         "display_order": 6,
         "is_featured": True,
@@ -1043,7 +1216,7 @@ async def seed_tools():
         "MONGODB_URI",
         "mongodb://localhost:27017",
     )
-    db_name = os.environ.get("MONGODB_DATABASE", "mcp-server")
+    db_name = os.environ.get("MCP_MONGODB_DATABASE") or os.environ.get("MONGODB_DATABASE", "mcp-server")
 
     client = AsyncIOMotorClient(uri)
     db = client[db_name]
@@ -1057,7 +1230,9 @@ async def seed_tools():
     print(f"{'='*60}\n")
 
     # --- Upsert active tools ---
-    for tool in TOOLS:
+    normalized_tools = [_normalize_tool(tool) for tool in TOOLS]
+
+    for tool in normalized_tools:
         result = await collection.replace_one(
             {"_id": tool["_id"]},
             tool,
@@ -1065,6 +1240,13 @@ async def seed_tools():
         )
         action = "updated" if result.matched_count else "inserted"
         print(f"  ✓ [{action:>8}] {tool['slug']:<25} ({tool['tier']}, {tool['vertical']})")
+
+    catalog_ids = [tool["_id"] for tool in normalized_tools]
+    stale = await collection.delete_many(
+        {"created_by": "system", "_id": {"$nin": catalog_ids}}
+    )
+    if stale.deleted_count:
+        print(f"  ✓ [ cleaned] removed {stale.deleted_count} stale system tool(s)")
 
     # --- Create indexes ---
     print(f"\n  Creating indexes...")

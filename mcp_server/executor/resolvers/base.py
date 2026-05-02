@@ -146,7 +146,11 @@ class ResolverRegistry:
 		
 		for resolver in self._resolvers:
 			if resolver.can_resolve(result):
-				result=await resolver.resolve(result, context)
-				applied_resolvers.append(resolver.resolver_type)
+				had_output=bool(result.get(resolver.output_field))
+				resolved=await resolver.resolve(result, context)
+				has_output=bool(resolved.get(resolver.output_field))
+				result=resolved
+				if has_output and not had_output:
+					applied_resolvers.append(resolver.resolver_type)
 		
 		return result, applied_resolvers

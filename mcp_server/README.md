@@ -24,14 +24,14 @@ business type using a 4-layer system.
 # Install dependencies
 pip install -r requirements.txt
 
-# Start server
-python -m mcp_server.app --transport sse
+# Start server with Streamable HTTP
+python -m mcp_server.app --transport streamable-http
 
 # Test connection
 python scripts/test_mcp_protocol.py
 ```
 
-**MCP Endpoint:** `http://localhost:8000/sse`
+**MCP Endpoint:** `http://localhost:8001/mcp`
 
 ---
 
@@ -163,7 +163,7 @@ The MCP server handles ALL tool logic. Your client should:
 
 ```
 Context Engine Client
-├── MCP Connection (SSE)
+├── MCP Connection (Streamable HTTP /mcp)
 ├── Tool Discovery (get_available_tools)
 ├── LLM Integration (tool selection)
 └── Response Formatting
@@ -173,7 +173,7 @@ Context Engine Client
 
 ```python
 # 1. Connect once, reuse connection
-async with sse_client(MCP_URL) as (read, write):
+async with streamablehttp_client(MCP_URL) as (read, write, _get_session_id):
 	async with ClientSession(read, write) as session:
 		await session.initialize()
 		
@@ -256,9 +256,9 @@ Minimal Context Engine MCP Client
 import asyncio
 import json
 from mcp import ClientSession
-from mcp.client.sse import sse_client
+from mcp.client.streamable_http import streamablehttp_client
 
-MCP_URL="http://localhost:8000/sse"
+MCP_URL="http://localhost:8001/mcp"
 
 
 class ContextEngineClient:
@@ -266,7 +266,7 @@ class ContextEngineClient:
 		self.tool_cache={}
 	
 	async def query(self, business_id: str, user_message: str) -> str:
-		async with sse_client(MCP_URL) as (read, write):
+		async with streamablehttp_client(MCP_URL) as (read, write, _get_session_id):
 			async with ClientSession(read, write) as session:
 				await session.initialize()
 				
@@ -393,8 +393,8 @@ Tool is automatically registered - no changes to `mcp_wrappers.py` needed.
 
 | Variable        | Default         | Description                                  |
 |-----------------|-----------------|----------------------------------------------|
-| `MCP_TRANSPORT` | `sse`           | Transport type (sse, stdio, streamable-http) |
-| `MCP_PORT`      | `8000`          | Server port                                  |
+| `MCP_TRANSPORT` | `streamable-http` | Transport type (http or streamable-http) |
+| `MCP_PORT`      | `8001`          | Server port                                  |
 | `MONGODB_URI`   | -               | MongoDB connection string                    |
 | `MONGODB_DB`    | `summarization` | Database name                                |
 | `REDIS_URL`     | -               | Redis URL for caching                        |

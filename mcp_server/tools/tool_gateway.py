@@ -90,6 +90,12 @@ async def register_tool_gateway(mcp, db) -> int:
 		# Build tool definitions for LLM binding (include selection guidance)
 		tool_definitions=[{"name": tool.slug, "description": tool.description, "input_schema": tool.input_schema,
 			"category": tool.category, "tier": tool.tier, "vertical": tool.vertical, "tags": tool.tags,
+			"implementation_type": tool.implementation_type.value,
+			"output_schema": tool.output_schema, "input_contract": tool.input_contract,
+			"provides": tool.provides, "requires": tool.requires, "output_artifacts": tool.output_artifacts,
+			"timeout_class": tool.timeout_class, "side_effect": tool.side_effect,
+			"contract_role": getattr(tool, "contract_role", "producer"),
+			"selection_visibility": getattr(tool, "selection_visibility", "auto_selectable"),
 			# LLM selection guidance (if available)
 			**({"usage_examples": tool.usage_examples} if getattr(tool, 'usage_examples', None) else {}),
 			**({"selection_hint": tool.selection_hint} if getattr(tool, 'selection_hint', None) else {}),
@@ -115,7 +121,9 @@ async def register_tool_gateway(mcp, db) -> int:
 															 description="Session identifier for context"),
 						   query_id: Optional[str] = Field(default=None, description="Query identifier for tracing"),
 						   trace_id: Optional[str] = Field(default=None,
-														   description="Trace ID for cross-service log correlation")) -> \
+														   description="Trace ID for cross-service log correlation"),
+						   idempotency_key: Optional[str] = Field(default=None,
+																  description="Client-generated retry correlation key")) -> \
 			Dict[str, Any]:
 		"""
 		Execute a tool with access control validation.
@@ -136,10 +144,10 @@ async def register_tool_gateway(mcp, db) -> int:
 		from mcp_server.registry.tool_registry import get_tool_registry
 		from mcp_server.executor.tool_executor import get_tool_executor
 		registry=get_tool_registry()
-		
+
 		# Get tool definition for access control
-		tool=await registry.get_tool(tool_name)
-		
+		tool=await registry.get_tool(tool_name, business_id=business_id)
+
 		if not tool:
 			logger.warning("Tool not found", tool_name=tool_name, business_id=business_id)
 			return {"success": False, "error": f"Tool not found: {tool_name}", "error_code": "TOOL_NOT_FOUND"}
@@ -168,7 +176,7 @@ async def register_tool_gateway(mcp, db) -> int:
 			executor=get_tool_executor()
 			result=await executor.execute(tool_slug=tool_name, business_id=business_id, input_data=arguments,
 										  query_id=query_id, session_id=session_id, domain=domain,
-										  trace_id=trace_id)
+										  trace_id=trace_id, idempotency_key=idempotency_key)
 			
 			return {"success": result.success, "data": result.data if result.success else None,
 					"error": result.error if not result.success else None,

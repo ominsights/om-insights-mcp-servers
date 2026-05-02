@@ -7,13 +7,13 @@ Production-ready MCP server with DI container integration.
 Configuration loaded from mcp_server/config/mcp_server_config.yaml
 
 For local development:
-    python -m mcp_server.app --transport sse --port 8001
+    python -m mcp_server.app --transport streamable-http --port 8001
 
 For ECS deployment:
-    python -m mcp_server.app --transport sse
+    python -m mcp_server.app --transport streamable-http
 
 Environment variables (override YAML config):
-    MCP_TRANSPORT: sse, stdio, or streamable-http (default: sse)
+    MCP_TRANSPORT: http or streamable-http (default: streamable-http)
     MCP_PORT: Port number (default: 8001)
     MONGODB_URI: MongoDB connection string
     AWS_REGION: AWS region for Bedrock
@@ -22,10 +22,12 @@ Environment variables (override YAML config):
 import argparse
 import os
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from dependency_injector import providers
 from mcp.server.fastmcp import FastMCP
 from motor.motor_asyncio import AsyncIOMotorClient
+from starlette.applications import Starlette
 
 from mcp_server.di import ExecutorContainer, load_config
 from shared_layer.logging import StructuredLogger
@@ -39,6 +41,9 @@ _db=None
 _container=None
 _config=None
 
+TransportName=Literal["streamable-http"]
+_STREAMABLE_ALIASES={"http", "streamable-http", "streamable_http"}
+
 
 def get_mongodb_uri() -> str:
 	"""Get MongoDB URI from environment."""
@@ -46,16 +51,53 @@ def get_mongodb_uri() -> str:
 
 
 def get_database_name() -> str:
-	"""Get database name from environment or config."""
+	"""Get the MCP tool-catalog database name.
+
+	Prefer an MCP-specific override so the server does not accidentally inherit
+	the Business Service's generic ``MONGODB_DATABASE`` value from a shared
+	shell/session. Fall back to the YAML-configured MCP database, and only then
+	use the generic variable when it does not clearly point at the business DB.
+	"""
 	global _config
+	explicit_db=os.getenv("MCP_MONGODB_DATABASE")
+	if explicit_db:
+		return explicit_db
+
+	configured_db="mcp-server"
 	if _config and "mongo" in _config:
-		return os.getenv("MONGODB_DATABASE", _config["mongo"].get("database", "mcp-server"))
-	return os.getenv("MONGODB_DATABASE", "mcp-server")
+		configured_db=_config["mongo"].get("database", configured_db)
+
+	generic_db=os.getenv("MONGODB_DATABASE")
+	business_db=os.getenv("BUSINESS_DATABASE", "business-service")
+	if generic_db:
+		if generic_db == business_db and generic_db != configured_db:
+			logger.warning(
+				"Ignoring generic MONGODB_DATABASE for MCP catalog because it matches the business database; "
+				"use MCP_MONGODB_DATABASE to override the MCP tool-catalog database explicitly",
+				generic_database=generic_db,
+				configured_database=configured_db,
+				business_database=business_db,
+			)
+			return configured_db
+		return generic_db
+
+	return configured_db
 
 
 def get_business_database_name() -> str:
 	"""Get business-service database name. Chunks live here."""
 	return os.getenv("BUSINESS_DATABASE", "business-service")
+
+
+def normalize_transport(raw_transport: str | None) -> TransportName:
+	"""Normalize CLI/env transport names into FastMCP-compatible values."""
+	transport=(raw_transport or "streamable-http").strip().lower().replace("_", "-")
+	if transport in _STREAMABLE_ALIASES:
+		return "streamable-http"
+	raise ValueError(
+		f"Unsupported MCP transport '{raw_transport}'. "
+		"Supported transports: http, streamable-http, streamable_http"
+	)
 
 
 @asynccontextmanager
@@ -70,9 +112,9 @@ async def server_lifespan(server: FastMCP):
 	- Tool registry (from MongoDB)
 	- Tool gateway
 	
-	NOTE: FastMCP re-runs lifespan on each new SSE connection.
-	Heavy init is guarded to only run once. Tool gateway registration
-	is also guarded internally.
+	NOTE: transports may re-enter lifespan for protocol sessions.
+	Heavy init is guarded to only run once. Tool gateway registration is also
+	guarded internally.
 	"""
 	global _db_client, _db, _container, _config
 	
@@ -157,7 +199,7 @@ async def server_lifespan(server: FastMCP):
 		# ═══════════════════════════════════════════════════════════════════════════
 		logger.info("MCP Server ready")
 	else:
-		logger.debug("MCP Server lifespan re-entered (new SSE connection), skipping init")
+		logger.debug("MCP Server lifespan re-entered, skipping guarded init")
 	
 	# Always get current singleton references for the yield context
 	from mcp_server.registry.tool_registry import get_tool_registry
@@ -166,9 +208,9 @@ async def server_lifespan(server: FastMCP):
 	try:
 		yield {"db": _db, "registry": get_tool_registry(), "executor": get_tool_executor(), "container": _container}
 	finally:
-		# Only shut down on actual server stop, not SSE disconnect
-		# FastMCP handles this — the finally block runs per-connection,
-		# but we only want to close the DB on true shutdown
+		# Only shut down on actual server stop. FastMCP transport sessions may
+		# enter this context independently; the process-level DB client stays
+		# open for the container lifetime.
 		pass
 
 
@@ -199,17 +241,62 @@ def create_mcp_server(name: str = "OmInsights MCP Server", port: int = 8001, hos
 	return _mcp_instance
 
 
+def create_streamable_http_app(mcp: FastMCP) -> Starlette:
+	"""
+	Create the Streamable HTTP ASGI app with eager OmInsights runtime init.
+
+	FastMCP's transport app manages MCP sessions. This wrapper also enters the
+	guarded OmInsights lifespan during container startup so /health reflects
+	Mongo/tool-registry readiness before the first user query.
+	"""
+	streamable_app=mcp.streamable_http_app()
+	original_lifespan=streamable_app.router.lifespan_context
+
+	@asynccontextmanager
+	async def streamable_lifespan(app: Starlette):
+		async with server_lifespan(mcp):
+			app.state.ominsights_db_client=_db_client
+			async with original_lifespan(app):
+				yield
+			app.state.ominsights_db_client=None
+
+	streamable_app.router.lifespan_context=streamable_lifespan
+	return streamable_app
+
+
+def run_streamable_http_transport(mcp: FastMCP) -> None:
+	"""Run FastMCP Streamable HTTP at /mcp."""
+	import uvicorn
+
+	starlette_app=create_streamable_http_app(mcp)
+	config=uvicorn.Config(
+		starlette_app,
+		host=mcp.settings.host,
+		port=mcp.settings.port,
+		log_level=mcp.settings.log_level.lower(),
+	)
+	server=uvicorn.Server(config)
+	server.run()
+
+
 def main():
 	"""Main entry point."""
 	parser=argparse.ArgumentParser(description="OmInsights MCP Server")
-	parser.add_argument("--transport", choices=["stdio", "sse", "streamable-http"],
-						default=os.getenv("MCP_TRANSPORT", "sse"), help="Transport type (default: sse)")
+	parser.add_argument(
+		"--transport",
+		default=os.getenv("MCP_TRANSPORT", "streamable-http"),
+		help="Transport type: http or streamable-http (default: streamable-http)",
+	)
 	parser.add_argument("--port", type=int, default=int(os.getenv("MCP_PORT", "8001")),
 						help="Port number (default: 8001)")
 	parser.add_argument("--host", default=os.getenv("MCP_HOST", "0.0.0.0"),
 						help="Bind host (default: 0.0.0.0)")
 	
 	args=parser.parse_args()
+	try:
+		transport=normalize_transport(args.transport)
+	except ValueError as exc:
+		parser.error(str(exc))
 	
 	# Create server with port
 	mcp=create_mcp_server(port=args.port, host=args.host)
@@ -217,18 +304,15 @@ def main():
 	# Print startup info
 	print(f"\n{'=' * 60}")
 	print(f"  OmInsights MCP Server v2.1.0")
-	print(f"  Transport: {args.transport}")
+	print(f"  Transport: {transport}")
 	print(f"  Port: {args.port}")
 	print(f"  Host: {args.host}")
 	print(f"  Database: {get_database_name()}")
-	if args.transport=="sse":
-		print(f"  MCP URL: http://0.0.0.0:{args.port}/sse")
-	elif args.transport=="streamable-http":
-		print(f"  MCP URL: http://0.0.0.0:{args.port}/mcp")
+	print(f"  MCP URL: http://0.0.0.0:{args.port}/mcp")
 	print(f"{'=' * 60}\n")
 	
 	# Run server
-	mcp.run(transport=args.transport)
+	run_streamable_http_transport(mcp)
 
 
 if __name__=="__main__":

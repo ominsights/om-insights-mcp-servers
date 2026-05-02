@@ -36,6 +36,8 @@ class ToolExecution(MongoModel):
 	user_id: Optional[str]=Field(None, description="User who executed (secondary identifier)")
 	query_id: Optional[str]=Field(None, description="Query that triggered this execution")
 	session_id: Optional[str]=Field(None, description="Session context")
+	trace_id: Optional[str]=Field(None, description="Cross-service trace identifier")
+	idempotency_key: Optional[str]=Field(None, description="Client retry correlation key")
 	
 	# Input/Output
 	input: Dict[str, Any]=Field(..., description="Input parameters")

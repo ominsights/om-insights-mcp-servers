@@ -8,11 +8,12 @@ server:
   name: "OmInsights MCP Server"
   version: "2.1.0"
   port: 8001
-  transport: "sse"  # sse, stdio, streamable-http
+  transport: "streamable-http"  # http or streamable-http
 
 # LLM Configuration
 llm:
-  provider: "bedrock"  # openai or bedrock
+  provider: "auto"  # auto, openai, or bedrock
+  default_provider: "openai"
   # OpenAI settings
   openai_api_key: ""
   openai_model: "gpt-4o-mini"
