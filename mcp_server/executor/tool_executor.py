@@ -23,9 +23,9 @@ Usage:
     )
 """
 
+import hashlib
 import time
 import uuid
-import copy
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
@@ -110,6 +110,7 @@ class ToolExecutor:
 		# Set it in LogContext so every downstream log entry in this execution carries it,
 		# enabling cross-service correlation with context-engine logs.
 		trace_id=kwargs.get("trace_id")
+		idempotency_key=kwargs.get("idempotency_key")
 
 		# Set execution context for all downstream logs
 		LogContext.set(business_id=business_id, session_id=session_id, execution_id=execution_id, tool_slug=tool_slug,
@@ -132,7 +133,8 @@ class ToolExecutor:
 			
 			# 3. Route to correct executor
 			result=await self._route_execution(tool=tool, business_id=business_id, user_id=user_id,
-											   input_data=input_data, domain=kwargs.get("domain", "all"))
+											   input_data=input_data, domain=kwargs.get("domain", "all"),
+											   idempotency_key=idempotency_key)
 			
 			# 4. Calculate latency
 			latency_ms=int((time.time() - start_time) * 1000)
@@ -141,7 +143,7 @@ class ToolExecutor:
 			# 5. Log execution to MongoDB
 			await self._log_execution(execution_id=execution_id, tool=tool, business_id=business_id, user_id=user_id,
 									  input_data=input_data, result=result, query_id=query_id, session_id=session_id,
-									  trace_id=trace_id)
+									  trace_id=trace_id, idempotency_key=idempotency_key)
 			
 			# 6. Update analytics
 			await registry.update_tool_analytics(tool_id=tool.tool_id, success=result.success, latency_ms=latency_ms,
@@ -186,7 +188,8 @@ class ToolExecutor:
 			logger.info("Tool execution complete", **log_data)
 	
 	async def _route_execution(self, tool: Tool, business_id: Optional[str], user_id: Optional[str],
-							   input_data: Dict[str, Any], domain: str = "all") -> ExecutionResult:
+							   input_data: Dict[str, Any], domain: str = "all",
+							   idempotency_key: Optional[str] = None) -> ExecutionResult:
 		"""Route execution to the correct executor based on implementation type."""
 		impl_type=tool.implementation_type
 		
@@ -199,19 +202,21 @@ class ToolExecutor:
 		# Build context for executors
 		context={"business_id": business_id, "user_id": user_id, "tool_slug": tool.slug,
 				 "tool_schema_fields": list((tool.input_schema or {}).get("properties", {}).keys()),
-				 "domain": domain, "query": input_data.get("query")}
+				 "domain": domain, "query": input_data.get("query"),
+				 "idempotency_key": idempotency_key}
 		
 		# Execute via protocol
 		return await executor.execute(tool, context, input_data)
 	
 	async def _log_execution(self, execution_id: str, tool: Tool, business_id: Optional[str], user_id: Optional[str],
 							 input_data: Dict[str, Any], result: ExecutionResult, query_id: Optional[str] = None,
-							 session_id: Optional[str] = None, trace_id: Optional[str] = None):
+							 session_id: Optional[str] = None, trace_id: Optional[str] = None,
+							 idempotency_key: Optional[str] = None):
 		"""Log tool execution to MongoDB."""
 		try:
 			execution=ToolExecution(execution_id=execution_id, tool_id=tool.tool_id, tool_slug=tool.slug,
 									business_id=business_id, user_id=user_id, query_id=query_id, session_id=session_id,
-									trace_id=trace_id,
+									trace_id=trace_id, idempotency_key=idempotency_key,
 									input=self._sanitize_input_for_log(tool, input_data),
 									output_summary=self._summarize_output(result.data) if result.success else None,
 									output_size_bytes=len(str(result.data)) if result.data else 0,
@@ -233,41 +238,67 @@ class ToolExecutor:
 
 	def _sanitize_input_for_log(self, tool: Tool, input_data: Dict[str, Any]) -> Dict[str, Any]:
 		"""
-		Remove heavy request-local artifact payloads from durable execution logs.
+		Build a safe execution log record from tool input.
 
-		CE may inject compact artifacts such as evidence chunks into template tools.
-		Those payloads are valid execution inputs, but persisting them into
-		tool_executions would duplicate document snippets and grow MongoDB quickly.
-		Keep the flight-recorder metadata, not the prompt payload.
+		Persists structural metadata only — never raw query text, document
+		content, or other user-generated free-text that may contain PII.
 		"""
-		sanitized=copy.deepcopy(input_data or {})
-		artifact_meta=sanitized.pop("_artifact_context_meta", {}) or {}
-		accepted_context=(tool.input_contract or {}).get("accepted_context", {}) or {}
-		logged_artifacts={}
+		sanitized: Dict[str, Any] = {}
+		raw = dict(input_data or {})
 
-		if not isinstance(accepted_context, dict):
-			return sanitized
+		# ── Whitelist: safe scalar metadata fields ────────────────────
+		_SAFE_KEYS = {
+			"tool_slug", "business_id", "user_id", "session_id", "trace_id",
+			"limit", "page", "response_mode", "data_type",
+			"domain", "tier", "idempotency_key",
+		}
+		for key in _SAFE_KEYS:
+			if key in raw and raw[key] is not None:
+				sanitized[key] = raw[key]
 
-		for artifact_type, contract in accepted_context.items():
-			if not isinstance(contract, dict):
-				continue
-			target_arg=contract.get("target_arg") or contract.get("field") or artifact_type
-			if target_arg not in sanitized:
-				continue
-			payload=sanitized.pop(target_arg)
-			meta=artifact_meta.get(artifact_type, {}) if isinstance(artifact_meta, dict) else {}
-			logged_artifacts[artifact_type]={
-				"target_arg": target_arg,
-				"artifact_id": meta.get("artifact_id"),
-				"schema_version": meta.get("schema_version"),
-				"producer_tool": meta.get("producer_tool"),
-				"token_estimate": meta.get("token_estimate") or self._estimate_tokens(payload),
-				"truncated": bool(meta.get("truncated", False)),
-				"item_count": self._item_count(payload),
-			}
+		# ── Free-text fields: hash + length only ─────────────────────
+		for text_key in ("query", "document_id", "user_instruction", "prompt_template", "system_prompt"):
+			value = raw.get(text_key)
+			if isinstance(value, str) and value:
+				sanitized[f"{text_key}_hash"] = hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+				sanitized[f"{text_key}_length"] = len(value)
+
+		# ── List fields: count only ──────────────────────────────────
+		for list_key in ("active_tools", "selected_tools", "tools_used", "document_filenames", "kb_entry_ids"):
+			value = raw.get(list_key)
+			if isinstance(value, (list, tuple)):
+				sanitized[f"{list_key}_count"] = len(value)
+
+		# ── Artifact context: structural metadata ────────────────────
+		artifact_meta = raw.get("_artifact_context_meta", {}) if isinstance(raw, dict) else {}
+		accepted_context = (tool.input_contract or {}).get("accepted_context", {}) or {}
+		logged_artifacts = {}
+
+		if isinstance(accepted_context, dict):
+			for artifact_type, contract in accepted_context.items():
+				if not isinstance(contract, dict):
+					continue
+				target_arg = contract.get("target_arg") or contract.get("field") or artifact_type
+				payload = raw.get(target_arg)
+				if payload is None:
+					continue
+				meta = artifact_meta.get(artifact_type, {}) if isinstance(artifact_meta, dict) else {}
+				logged_artifacts[artifact_type] = {
+					"target_arg": target_arg,
+					"artifact_id": meta.get("artifact_id"),
+					"schema_version": meta.get("schema_version"),
+					"producer_tool": meta.get("producer_tool"),
+					"token_estimate": meta.get("token_estimate") or self._estimate_tokens(payload),
+					"truncated": bool(meta.get("truncated", False)),
+					"item_count": self._item_count(payload),
+				}
 
 		if logged_artifacts:
 			sanitized["_artifact_context"] = logged_artifacts
+
+		# ── Record total input key count for debugging ───────────────
+		sanitized["_input_key_count"] = len(raw)
+
 		return sanitized
 
 	@staticmethod
@@ -286,20 +317,20 @@ class ToolExecutor:
 		return None
 	
 	def _summarize_output(self, data: Dict[str, Any], max_length: int = 200) -> str:
-		"""Create a brief summary of the output."""
+		"""Create a structural summary of the output without raw content."""
 		if not data:
 			return "No output"
-		
+
 		for key in ["results", "summary", "text", "analysis", "response"]:
 			if key in data:
-				value=data[key]
+				value = data[key]
 				if isinstance(value, list):
 					return f"Found {len(value)} results"
-				text=str(value)
-				return text[:max_length] + "..." if len(text) > max_length else text
-		
-		keys=list(data.keys())[:3]
-		return f"Output with keys: {', '.join(keys)}"
+				if isinstance(value, str):
+					return f"{key}: {len(value)} chars"
+				return f"{key}: present"
+
+		return f"Output with {len(data.keys())} top-level keys"
 
 
 # Singleton instance

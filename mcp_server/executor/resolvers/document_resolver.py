@@ -10,6 +10,7 @@ SECURITY: Enforces business_id for tenant isolation.
 - System/internal tools can use system_mode=True in context
 """
 
+import hashlib
 import re
 from typing import Dict, Any, Optional, List
 
@@ -20,6 +21,15 @@ from mcp_server.executor.resolvers.base import BaseResolver
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.document-resolver")
+
+
+def _safe_text_meta(prefix: str, value: Optional[str]) -> Dict[str, Any]:
+	"""Return non-raw metadata for potentially user-controlled text."""
+	text = str(value or "")
+	return {
+		f"{prefix}_hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
+		f"{prefix}_length": len(text),
+	}
 
 
 class DocumentResolver(BaseResolver):
@@ -82,7 +92,7 @@ class DocumentResolver(BaseResolver):
 		if not business_id and not system_mode:
 			raise ResolverError(message="business_id required for document access", resolver_type=self.resolver_type,
 								input_field=self.input_field, error_code="MISSING_BUSINESS_ID",
-								details={"document_id": document_id})
+								details=_safe_text_meta("document_id", document_id))
 		
 		# 1. Verify document exists and user has access
 		document=await self._get_document(
@@ -92,10 +102,10 @@ class DocumentResolver(BaseResolver):
 			context_query=str(context.get("query", "") or ""),
 		)
 		if not document:
-			raise ResolverError(message=f"Document not found or access denied: {document_id}",
+			raise ResolverError(message="Document not found or access denied",
 								resolver_type=self.resolver_type, input_field=self.input_field,
 								error_code="DOCUMENT_NOT_FOUND",
-								details={"document_id": document_id, "business_id": business_id})
+								details={**_safe_text_meta("document_id", document_id), "business_id": business_id})
 		
 		# Use the resolved internal _id for chunk lookup (handles filename→ID resolution)
 		resolved_id = str(document.get("_id", document_id))
@@ -103,9 +113,9 @@ class DocumentResolver(BaseResolver):
 		# 2. Fetch document chunks
 		chunks=await self._get_chunks(resolved_id)
 		if not chunks:
-			raise ResolverError(message=f"No content found for document: {document_id}",
+			raise ResolverError(message="No content found for document",
 								resolver_type=self.resolver_type, input_field=self.input_field, error_code="NO_CONTENT",
-								details={"document_id": resolved_id})
+								details=_safe_text_meta("document_id", resolved_id))
 		
 		# 3. Concatenate chunks into full text
 		content=self._concatenate_chunks(chunks)
@@ -150,7 +160,7 @@ class DocumentResolver(BaseResolver):
 			document=await self._db["documents"].find_one(filename_query)
 			if document:
 				logger.info(f"Resolved document by filename fallback",
-							extra={"filename": document_id, "resolved_id": document.get("_id"),
+							extra={**_safe_text_meta("filename", document_id), "resolved_id": document.get("_id"),
 								   "business_id": business_id})
 
 		if not document and business_id:
@@ -163,8 +173,8 @@ class DocumentResolver(BaseResolver):
 					logger.info(
 						"Resolved document by alias fallback",
 						extra={
-							"document_id_alias": document_id,
-							"query_hint": context_query,
+							**_safe_text_meta("document_id_alias", document_id),
+							**_safe_text_meta("query_hint", context_query),
 							"resolved_id": document.get("_id"),
 							"business_id": business_id,
 						},
@@ -279,7 +289,8 @@ class MultiDocumentResolver(BaseResolver):
 				content=await self._single_resolver._resolve_impl(input_value=doc_id, context=context)
 				results.append({"document_id": doc_id, "content": content})
 			except Exception as e:
-				logger.warning(f"Failed to resolve document {doc_id}: {e}")
+				logger.warning("Failed to resolve document",
+							   extra={**_safe_text_meta("document_id", doc_id), "error_type": type(e).__name__})
 				results.append({"document_id": doc_id, "content": f"[Error: {e}]"})
 		
 		return results

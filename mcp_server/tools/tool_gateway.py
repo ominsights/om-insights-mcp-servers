@@ -121,7 +121,9 @@ async def register_tool_gateway(mcp, db) -> int:
 															 description="Session identifier for context"),
 						   query_id: Optional[str] = Field(default=None, description="Query identifier for tracing"),
 						   trace_id: Optional[str] = Field(default=None,
-														   description="Trace ID for cross-service log correlation")) -> \
+														   description="Trace ID for cross-service log correlation"),
+						   idempotency_key: Optional[str] = Field(default=None,
+																  description="Client-generated retry correlation key")) -> \
 			Dict[str, Any]:
 		"""
 		Execute a tool with access control validation.
@@ -174,7 +176,7 @@ async def register_tool_gateway(mcp, db) -> int:
 			executor=get_tool_executor()
 			result=await executor.execute(tool_slug=tool_name, business_id=business_id, input_data=arguments,
 										  query_id=query_id, session_id=session_id, domain=domain,
-										  trace_id=trace_id)
+										  trace_id=trace_id, idempotency_key=idempotency_key)
 			
 			return {"success": result.success, "data": result.data if result.success else None,
 					"error": result.error if not result.success else None,

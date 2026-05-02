@@ -31,6 +31,7 @@ Activates ONLY when:
 SECURITY: Enforces business_id for tenant isolation.
 """
 
+import hashlib
 import re
 from enum import Enum
 from typing import Dict, Any, List, Optional
@@ -52,6 +53,25 @@ _TEXT_SCORE_THRESHOLD = 0.5       # MongoDB text search score
 
 # Higher threshold for ambiguous queries — only resolve if we're confident
 _AMBIGUOUS_SEMANTIC_THRESHOLD = 0.78
+
+
+def _query_log_meta(query: str) -> dict:
+	"""Return safe observability fields for a user query — never the raw text."""
+	query_text = str(query or "")
+	return {
+		"query_hash": hashlib.sha256(query_text.encode("utf-8")).hexdigest()[:16],
+		"query_length": len(query_text),
+		"query_token_est": max(1, len(query_text) // 4),
+	}
+
+
+def _text_log_meta(prefix: str, value: Optional[str]) -> dict:
+	"""Return non-raw metadata for potentially user-controlled text."""
+	text = str(value or "")
+	return {
+		f"{prefix}_hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
+		f"{prefix}_length": len(text),
+	}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -287,7 +307,7 @@ class AutoDocumentResolver(BaseResolver):
 
 		if intent == QueryIntent.BROAD:
 			logger.info("Query classified as BROAD — skipping auto-document resolution",
-				query=query[:80], intent=intent.value,
+				**_query_log_meta(query), intent=intent.value,
 				business_id=context.get("business_id"))
 			# Store intent in context so downstream tools can adapt
 			context["query_intent"] = intent.value
@@ -303,7 +323,7 @@ class AutoDocumentResolver(BaseResolver):
 			# If _resolve_impl returned None (ambiguous skip), return input unchanged
 			if result.get(self.output_field) is None:
 				logger.info("Ambiguous query — no confident match, skipping document resolution",
-					query=query[:80], business_id=context.get("business_id"))
+					**_query_log_meta(query), business_id=context.get("business_id"))
 				# Remove the None value so downstream resolvers don't see it
 				cleaned = {k: v for k, v in result.items() if v is not None or k != self.output_field}
 				return cleaned
@@ -311,8 +331,10 @@ class AutoDocumentResolver(BaseResolver):
 		except ResolverError as e:
 			# For ambiguous queries, resolver errors are non-fatal — just skip
 			if intent == QueryIntent.AMBIGUOUS:
-				logger.info(f"Ambiguous query resolver error (non-fatal, skipping): {e.message}",
-					query=query[:80], business_id=context.get("business_id"))
+				logger.info("Ambiguous query resolver error (non-fatal, skipping)",
+					**_query_log_meta(query), business_id=context.get("business_id"),
+					error_code=getattr(e, "error_code", "RESOLVER_ERROR"),
+					resolver_type=getattr(e, "resolver_type", "unknown"))
 				return input_data
 			raise
 
@@ -328,7 +350,7 @@ class AutoDocumentResolver(BaseResolver):
 				resolver_type=self.resolver_type,
 				input_field=self.input_field,
 				error_code="MISSING_BUSINESS_ID",
-				details={"query": query},
+				details=_query_log_meta(query),
 			)
 
 		# Use higher threshold for ambiguous queries — only resolve if confident
@@ -346,8 +368,8 @@ class AutoDocumentResolver(BaseResolver):
 			filename = alias_result.get("filename")
 			score = alias_result.get("score", 1.0)
 			logger.info("Auto-resolved document via alias",
-				document_id=document_id, filename=filename, business_id=business_id,
-				search_method="alias", score=round(score, 4), query=query[:100], intent=intent)
+				document_id=document_id, **_text_log_meta("filename", filename), business_id=business_id,
+				search_method="alias", score=round(score, 4), **_query_log_meta(query), intent=intent)
 			context["auto_resolved_document"] = {
 				"document_id": document_id,
 				"filename": filename,
@@ -364,14 +386,14 @@ class AutoDocumentResolver(BaseResolver):
 		# 2. Fall back to text search (only for TARGETED, not AMBIGUOUS)
 		if not result and intent == QueryIntent.TARGETED.value:
 			logger.warning("Semantic search failed or no match, falling back to text search",
-				business_id=business_id, query=query[:80])
+				business_id=business_id, **_query_log_meta(query))
 			result = await self._text_search(query, business_id)
 			search_method = "text"
 
 		# 3. Last resort: regex (only for TARGETED)
 		if not result and intent == QueryIntent.TARGETED.value:
 			logger.warning("Text search failed, falling back to regex search",
-				business_id=business_id, query=query[:80])
+				business_id=business_id, **_query_log_meta(query))
 			result = await self._regex_search(query, business_id)
 			search_method = "regex"
 
@@ -379,7 +401,7 @@ class AutoDocumentResolver(BaseResolver):
 		# just skip resolution and let the tool handle it without document scoping
 		if not result and intent == QueryIntent.AMBIGUOUS.value:
 			logger.info("Ambiguous query did not meet confidence threshold — skipping document resolution",
-				query=query[:80], business_id=business_id, threshold=semantic_threshold)
+				**_query_log_meta(query), business_id=business_id, threshold=semantic_threshold)
 			# Don't raise — return None to signal "no document resolved"
 			# The resolve() method in BaseResolver will still set output_field,
 			# but we need to prevent that. Raise a special skip signal.
@@ -391,7 +413,7 @@ class AutoDocumentResolver(BaseResolver):
 				resolver_type=self.resolver_type,
 				input_field=self.input_field,
 				error_code="NO_MATCHING_DOCUMENT",
-				details={"query": query, "business_id": business_id},
+				details={**_query_log_meta(query), "business_id": business_id},
 			)
 
 		document_id = result["document_id"]
@@ -399,8 +421,8 @@ class AutoDocumentResolver(BaseResolver):
 		filename = await self._get_document_filename(document_id, business_id)
 
 		logger.info("Auto-resolved document",
-			document_id=document_id, filename=filename, business_id=business_id,
-			search_method=search_method, score=round(score, 4), query=query[:100],
+			document_id=document_id, **_text_log_meta("filename", filename), business_id=business_id,
+			search_method=search_method, score=round(score, 4), **_query_log_meta(query),
 			intent=intent)
 
 		context["auto_resolved_document"] = {

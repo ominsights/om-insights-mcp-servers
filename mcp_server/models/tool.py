@@ -219,4 +219,5 @@ class Tool(MongoModel):
 				"short_description": self.short_description, "category": self.category, "tier": self.tier,
 				"icon": self.icon, "is_featured": self.is_featured, "vertical": self.vertical, "tags": self.tags,
 				"output_format_hint": self.output_format_hint, "success_criteria": self.success_criteria,
-				"contract_role": self.contract_role, "selection_visibility": self.selection_visibility}
+				"contract_role": self.contract_role, "selection_visibility": self.selection_visibility,
+				"side_effect": self.side_effect, "implementation_type": self.implementation_type.value}

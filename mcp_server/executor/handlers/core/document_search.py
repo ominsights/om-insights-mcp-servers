@@ -39,6 +39,16 @@ logger=StructuredLogger.get_logger("mcp-server.handlers.document-search")
 # Embedding config — must match the model used by file processor in prod.
 _VECTOR_INDEX_NAME="vector_index"
 
+
+def _query_log_meta(query: str) -> dict:
+	"""Return safe observability fields for a user query — never the raw text."""
+	import hashlib
+	return {
+		"query_hash": hashlib.sha256(query.encode("utf-8")).hexdigest()[:16],
+		"query_length": len(query),
+		"query_token_est": max(1, len(query) // 4),
+	}
+
 # Words that signal the user wants an overview, not a targeted search
 # IMPORTANT: Only include words that STRONGLY indicate cross-document intent.
 # Do NOT include generic words like "what", "my", "which" — they appear in
@@ -136,7 +146,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			input_data: {"query": str, "limit": int (optional), "document_id": str (optional)}
 
 		Returns:
-			{"results": [...], "total": int, "query": str, "search_strategy": str}
+			{"results": [...], "total": int, "query_hash": str, "query_length": int, "search_strategy": str}
 		"""
 		query=input_data.get("query", "").strip()
 		limit=input_data.get("limit", 10)
@@ -145,11 +155,11 @@ class DocumentSearchHandler(BaseNativeHandler):
 		document_id=input_data.get("document_id")
 		
 		if not query:
-			return {"results": [], "total": 0, "query": query, "search_strategy": "none",
+			return {"results": [], "total": 0, **_query_log_meta(query), "search_strategy": "none",
 					"message": "Empty query provided"}
 		
 		if not business_id:
-			return {"results": [], "total": 0, "query": query, "search_strategy": "none",
+			return {"results": [], "total": 0, **_query_log_meta(query), "search_strategy": "none",
 					"message": "No business context available"}
 		
 		chunks_col=self._db["document_chunks"]
@@ -171,7 +181,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 		}
 		
 		if document_id:
-			logger.info("Document-scoped search", document_id=document_id, query=query[:80], business_id=business_id)
+			logger.info("Document-scoped search", document_id=document_id, **_query_log_meta(query), business_id=business_id)
 		
 		# ── Fast path: overview queries go straight to overview ─────────────
 		# Queries like "what cases am I dealing with?" or "show me everything"
@@ -183,7 +193,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			if overview_results:
 				results.extend(overview_results)
 				strategy_used="overview"
-				logger.info("Overview search returned results", count=len(overview_results), query=query[:80])
+				logger.info("Overview search returned results", count=len(overview_results), **_query_log_meta(query))
 		
 		if not is_overview:
 			# ── Layer 1: Vector search (semantic) ──────────────────────────
@@ -193,9 +203,9 @@ class DocumentSearchHandler(BaseNativeHandler):
 			if vector_results:
 				results.extend(vector_results)
 				strategy_used="vector"
-				logger.info("Vector search returned results", count=len(vector_results), query=query[:80])
+				logger.info("Vector search returned results", count=len(vector_results), **_query_log_meta(query))
 			else:
-				logger.debug("Vector search returned no results", query=query[:80], business_id=business_id,
+				logger.debug("Vector search returned no results", **_query_log_meta(query), business_id=business_id,
 							 document_id=document_id)
 			
 			# ── Layer 2: Text search (keyword) ─────────────────────────────
@@ -208,9 +218,9 @@ class DocumentSearchHandler(BaseNativeHandler):
 				if text_results:
 					results.extend(text_results)
 					strategy_used="hybrid" if strategy_used=="vector" else "text"
-					logger.info("Text search returned results", count=len(text_results), query=query[:80])
+					logger.info("Text search returned results", count=len(text_results), **_query_log_meta(query))
 				else:
-					logger.debug("Text search returned no results", query=query[:80], business_id=business_id,
+					logger.debug("Text search returned no results", **_query_log_meta(query), business_id=business_id,
 								 document_id=document_id)
 			
 			# ── Layer 2b: Regex lexical fallback ──────────────────────────
@@ -227,9 +237,9 @@ class DocumentSearchHandler(BaseNativeHandler):
 				if lexical_results:
 					results.extend(lexical_results)
 					strategy_used="hybrid" if strategy_used in {"vector", "text"} else "lexical"
-					logger.info("Lexical fallback returned results", count=len(lexical_results), query=query[:80])
+					logger.info("Lexical fallback returned results", count=len(lexical_results), **_query_log_meta(query))
 				else:
-					logger.debug("Lexical fallback returned no results", query=query[:80], business_id=business_id,
+					logger.debug("Lexical fallback returned no results", **_query_log_meta(query), business_id=business_id,
 								 document_id=document_id)
 			
 			# ── Layer 3: Overview fallback (if targeted search found nothing)
@@ -244,11 +254,11 @@ class DocumentSearchHandler(BaseNativeHandler):
 		# Trim to limit
 		results=results[:limit]
 		
-		logger.info("Document search complete", strategy=strategy_used, total=len(results), query=query[:80],
+		logger.info("Document search complete", strategy=strategy_used, total=len(results), **_query_log_meta(query),
 					business_id=business_id, document_id=document_id,
 					document_scoped=bool(document_id), **search_metrics)
 		
-		return {"results": results, "total": len(results), "query": query, "search_strategy": strategy_used,
+		return {"results": results, "total": len(results), **_query_log_meta(query), "search_strategy": strategy_used,
 				**({
 					"document_scoped": True, "document_id": document_id} if document_id else {}), }
 	
