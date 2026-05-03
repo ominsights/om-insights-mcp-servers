@@ -109,6 +109,7 @@ class DocumentResolver(BaseResolver):
 		
 		# Use the resolved internal _id for chunk lookup (handles filename→ID resolution)
 		resolved_id = str(document.get("_id", document_id))
+		resolved_filename = document.get("filename") or document_id
 		
 		# 2. Fetch document chunks
 		chunks=await self._get_chunks(resolved_id)
@@ -119,6 +120,12 @@ class DocumentResolver(BaseResolver):
 		
 		# 3. Concatenate chunks into full text
 		content=self._concatenate_chunks(chunks)
+		context.setdefault("resolved_documents", [])
+		context["resolved_documents"].append({
+			"document_id": resolved_id,
+			"filename": resolved_filename,
+			"resolver": self.resolver_type,
+		})
 		
 		logger.info("Resolved document", document_id=resolved_id, business_id=business_id, chunks_count=len(chunks),
 					content_length=len(content))

@@ -178,6 +178,11 @@ class DocumentSearchHandler(BaseNativeHandler):
 					"message": "No business context available"}
 		
 		chunks_col=self._db["document_chunks"]
+		if document_id:
+			document_id=await self._resolve_document_scope_id(
+				business_id=business_id,
+				document_id=document_id,
+			)
 		project_document_ids: Optional[List[str]]=None
 		if project_id:
 			project_document_ids=await self._resolve_project_document_ids(
@@ -308,6 +313,30 @@ class DocumentSearchHandler(BaseNativeHandler):
 								   "project_document_count": len(project_document_ids or [])})
 		return {"results": results, "total": len(results), **_query_log_meta(query), "search_strategy": strategy_used,
 				**scope_metadata, }
+
+	async def _resolve_document_scope_id(self, *, business_id: str, document_id: str) -> str:
+		"""Accept either internal document IDs or filenames for document-scoped search."""
+		try:
+			document=await self._db["documents"].find_one(
+				{"_id": document_id, "business_id": business_id},
+				{"_id": 1},
+			)
+			if document:
+				return str(document.get("_id") or document_id)
+
+			document=await self._db["documents"].find_one(
+				{"filename": document_id, "business_id": business_id},
+				{"_id": 1},
+			)
+			if document:
+				resolved_id=str(document.get("_id") or document_id)
+				logger.info("Resolved document search scope by filename",
+							business_id=business_id, document_id=resolved_id)
+				return resolved_id
+		except Exception as error:
+			logger.warning("Document scope resolution failed; using provided value",
+						   business_id=business_id, error=str(error))
+		return document_id
 
 	async def _resolve_project_document_ids(self, *, business_id: str, project_id: str,
 											document_id: Optional[str] = None) -> List[str]:

@@ -143,9 +143,14 @@ class TemplateExecutor:
 			logger.info("Template execution complete", tool_slug=tool.slug, business_id=business_id,
 						latency_ms=latency_ms, tokens_used=tokens_used, model=model)
 			
-			# 8. Return success result
+			# 8. Return success result with provenance from document resolvers.
 			return ExecutionResult.success_result(
-				data={"response": response_text, "model": model, "tokens_used": tokens_used}, latency_ms=latency_ms,
+				data={
+					"response": response_text,
+					"model": model,
+					"tokens_used": tokens_used,
+					"sources": self._source_refs_from_context(context, tool.slug),
+				}, latency_ms=latency_ms,
 				tokens_used=tokens_used, model_used=model, resolvers_applied=resolvers_applied)
 		
 		except (TemplateExecutionError, ResolverError, LLMInvocationError, InputValidationError):
@@ -207,6 +212,32 @@ class TemplateExecutor:
 												 max_tokens=max_tokens, temperature=temperature)
 		except Exception as e:
 			raise LLMInvocationError(message=f"LLM invocation failed: {e}", model=model, tool_slug=tool_slug, cause=e)
+
+	@staticmethod
+	def _source_refs_from_context(context: Dict[str, Any], tool_slug: str) -> List[Dict[str, Any]]:
+		"""Return response-safe source refs captured by input resolvers."""
+		refs: List[Dict[str, Any]]=[]
+		seen=set()
+		for doc in context.get("resolved_documents", []) or []:
+			if not isinstance(doc, dict):
+				continue
+			document_id=str(doc.get("document_id") or "").strip()
+			filename=str(doc.get("filename") or "").strip()
+			label=filename or document_id
+			if not label:
+				continue
+			key=(document_id, label)
+			if key in seen:
+				continue
+			seen.add(key)
+			refs.append({
+				"kind": "document",
+				"document_id": document_id or None,
+				"filename": label,
+				"label": label,
+				"tool": tool_slug,
+			})
+		return refs
 	
 	def _fill_template(self, template: str, input_data: Dict[str, Any]) -> str:
 		"""

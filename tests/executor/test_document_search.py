@@ -18,6 +18,17 @@ class _FakeLogger:
 		self.records.append(("warning", message, kwargs))
 
 
+class _FakeDocuments:
+	def __init__(self):
+		self.queries=[]
+
+	async def find_one(self, query, projection=None):
+		self.queries.append((query, projection))
+		if query.get("filename") == "Lease Packet.docx":
+			return {"_id": "doc-lease"}
+		return None
+
+
 def test_seeded_document_search_schema_declares_project_id():
 	document_search=next(tool for tool in TOOLS if tool["slug"] == "document_search")
 
@@ -139,3 +150,38 @@ async def test_document_search_project_scope_returns_empty_when_project_has_no_d
 	assert result["project_scoped"] is True
 	assert result["project_id"] == "proj-empty"
 	assert result["project_document_count"] == 0
+
+
+@pytest.mark.asyncio
+async def test_document_search_accepts_filename_for_document_scope(monkeypatch):
+	documents=_FakeDocuments()
+	handler=document_search_module.DocumentSearchHandler(db={
+		"document_chunks": object(),
+		"documents": documents,
+	})
+	seen={}
+
+	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+		seen["document_id"]=document_id
+		return [{
+			"content": "Lease facts",
+			"filename": "Lease Packet.docx",
+			"document_id": "doc-lease",
+			"heading": "",
+			"page_number": 1,
+			"chunk_index": 0,
+			"score": 0.9,
+			"source": "vector",
+		}]
+
+	monkeypatch.setattr(handler, "_vector_search", fake_vector_search)
+
+	result=await handler.execute(
+		context={"business_id": "biz-123"},
+		input_data={"query": "rent grace period", "document_id": "Lease Packet.docx"},
+	)
+
+	assert seen["document_id"] == "doc-lease"
+	assert result["document_scoped"] is True
+	assert result["document_id"] == "doc-lease"
+	assert result["results"][0]["document_id"] == "doc-lease"
