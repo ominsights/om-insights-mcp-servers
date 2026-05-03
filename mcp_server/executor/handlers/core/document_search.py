@@ -121,6 +121,21 @@ def _lexical_score(doc: Dict[str, Any], phrase: str, tokens: List[str]) -> float
 	return min(score + chunk_bonus, 0.96)
 
 
+def _optional_text(value: Any) -> Optional[str]:
+	if value is None:
+		return None
+	text=str(value).strip()
+	return text or None
+
+
+def _apply_document_scope(match_filter: Dict[str, Any], *, document_id: Optional[str] = None,
+						  document_ids: Optional[List[str]] = None) -> None:
+	if document_ids:
+		match_filter["document_id"]=document_ids[0] if len(document_ids) == 1 else {"$in": document_ids}
+	elif document_id:
+		match_filter["document_id"]=document_id
+
+
 class DocumentSearchHandler(BaseNativeHandler):
 	"""
 	Hybrid document search: vector → text → overview fallback.
@@ -143,7 +158,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 
 		Args:
 			context: {"business_id": str, "user_id": str}
-			input_data: {"query": str, "limit": int (optional), "document_id": str (optional)}
+			input_data: {"query": str, "limit": int (optional), "document_id": str (optional), "project_id": str (optional)}
 
 		Returns:
 			{"results": [...], "total": int, "query_hash": str, "query_length": int, "search_strategy": str}
@@ -151,8 +166,8 @@ class DocumentSearchHandler(BaseNativeHandler):
 		query=input_data.get("query", "").strip()
 		limit=input_data.get("limit", 10)
 		business_id=context.get("business_id")
-		# Optional: scope search to a single document's chunks
-		document_id=input_data.get("document_id")
+		document_id=_optional_text(input_data.get("document_id"))
+		project_id=_optional_text(input_data.get("project_id"))
 		
 		if not query:
 			return {"results": [], "total": 0, **_query_log_meta(query), "search_strategy": "none",
@@ -163,6 +178,19 @@ class DocumentSearchHandler(BaseNativeHandler):
 					"message": "No business context available"}
 		
 		chunks_col=self._db["document_chunks"]
+		project_document_ids: Optional[List[str]]=None
+		if project_id:
+			project_document_ids=await self._resolve_project_document_ids(
+				business_id=business_id,
+				project_id=project_id,
+				document_id=document_id,
+			)
+			if not project_document_ids:
+				logger.info("Project-scoped search has no matching documents", business_id=business_id,
+							project_id=project_id, document_id=document_id, **_query_log_meta(query))
+				return {"results": [], "total": 0, **_query_log_meta(query), "search_strategy": "none",
+						"project_scoped": True, "project_id": project_id, "project_document_count": 0,
+						**({"document_id": document_id, "document_scoped": True} if document_id else {})}
 		
 		# Decide strategy based on query type
 		is_overview=_is_overview_query(query)
@@ -182,13 +210,18 @@ class DocumentSearchHandler(BaseNativeHandler):
 		
 		if document_id:
 			logger.info("Document-scoped search", document_id=document_id, **_query_log_meta(query), business_id=business_id)
+		if project_id:
+			logger.info("Project-scoped search", project_id=project_id, project_document_count=len(project_document_ids or []),
+						**_query_log_meta(query), business_id=business_id)
 		
 		# ── Fast path: overview queries go straight to overview ─────────────
 		# Queries like "what cases am I dealing with?" or "show me everything"
 		# benefit from seeing the first chunk of each document, not random
 		# keyword matches scattered across chunks.
 		if is_overview:
-			overview_results=await self._overview_search(chunks_col, business_id, limit, document_id=document_id)
+			overview_results=await self._overview_search(
+				chunks_col, business_id, limit, document_id=document_id, document_ids=project_document_ids
+			)
 			search_metrics["overview_hit_count"]=len(overview_results)
 			if overview_results:
 				results.extend(overview_results)
@@ -197,7 +230,9 @@ class DocumentSearchHandler(BaseNativeHandler):
 		
 		if not is_overview:
 			# ── Layer 1: Vector search (semantic) ──────────────────────────
-			vector_results=await self._vector_search(chunks_col, query, business_id, limit, document_id=document_id)
+			vector_results=await self._vector_search(
+				chunks_col, query, business_id, limit, document_id=document_id, document_ids=project_document_ids
+			)
 			search_metrics["vector_hit_count"]=len(vector_results)
 			search_metrics["vector_top_score"]=vector_results[0]["score"] if vector_results else None
 			if vector_results:
@@ -212,7 +247,10 @@ class DocumentSearchHandler(BaseNativeHandler):
 			if len(results) < limit:
 				remaining=limit - len(results)
 				seen_ids={r["document_id"] + str(r["chunk_index"]) for r in results}
-				text_results=await self._text_search(chunks_col, query, business_id, remaining, seen_ids, document_id=document_id)
+				text_results=await self._text_search(
+					chunks_col, query, business_id, remaining, seen_ids,
+					document_id=document_id, document_ids=project_document_ids
+				)
 				search_metrics["text_hit_count"]=len(text_results)
 				search_metrics["text_top_score"]=text_results[0]["score"] if text_results else None
 				if text_results:
@@ -230,7 +268,8 @@ class DocumentSearchHandler(BaseNativeHandler):
 				remaining=limit - len(results)
 				seen_ids={r["document_id"] + str(r["chunk_index"]) for r in results}
 				lexical_results=await self._lexical_search(
-					chunks_col, query, business_id, remaining, seen_ids, document_id=document_id
+					chunks_col, query, business_id, remaining, seen_ids,
+					document_id=document_id, document_ids=project_document_ids
 				)
 				search_metrics["lexical_hit_count"]=len(lexical_results)
 				search_metrics["lexical_top_score"]=lexical_results[0]["score"] if lexical_results else None
@@ -244,7 +283,9 @@ class DocumentSearchHandler(BaseNativeHandler):
 			
 			# ── Layer 3: Overview fallback (if targeted search found nothing)
 			if not results:
-				overview_results=await self._overview_search(chunks_col, business_id, limit, document_id=document_id)
+				overview_results=await self._overview_search(
+					chunks_col, business_id, limit, document_id=document_id, document_ids=project_document_ids
+				)
 				search_metrics["overview_hit_count"]=len(overview_results)
 				if overview_results:
 					results.extend(overview_results)
@@ -255,15 +296,42 @@ class DocumentSearchHandler(BaseNativeHandler):
 		results=results[:limit]
 		
 		logger.info("Document search complete", strategy=strategy_used, total=len(results), **_query_log_meta(query),
-					business_id=business_id, document_id=document_id,
-					document_scoped=bool(document_id), **search_metrics)
+					business_id=business_id, document_id=document_id, project_id=project_id,
+					document_scoped=bool(document_id), project_scoped=bool(project_id),
+					project_document_count=len(project_document_ids or []), **search_metrics)
 		
+		scope_metadata={}
+		if document_id:
+			scope_metadata.update({"document_scoped": True, "document_id": document_id})
+		if project_id:
+			scope_metadata.update({"project_scoped": True, "project_id": project_id,
+								   "project_document_count": len(project_document_ids or [])})
 		return {"results": results, "total": len(results), **_query_log_meta(query), "search_strategy": strategy_used,
-				**({
-					"document_scoped": True, "document_id": document_id} if document_id else {}), }
+				**scope_metadata, }
+
+	async def _resolve_project_document_ids(self, *, business_id: str, project_id: str,
+											document_id: Optional[str] = None) -> List[str]:
+		"""Resolve project scope to document IDs because chunks are not denormalized with project_id."""
+		query={"business_id": business_id, "project_id": project_id}
+		if document_id:
+			query["document_id"]=document_id
+		try:
+			cursor=self._db["documents"].find(query, {"document_id": 1, "_id": 1})
+			document_ids=[]
+			seen=set()
+			async for doc in cursor:
+				doc_id=_optional_text(doc.get("document_id") or doc.get("_id"))
+				if doc_id and doc_id not in seen:
+					seen.add(doc_id)
+					document_ids.append(doc_id)
+			return document_ids
+		except Exception as e:
+			logger.warning("Project document scope lookup failed", business_id=business_id, project_id=project_id,
+						   document_id=document_id, error=str(e))
+			return []
 	
 	async def _vector_search(self, collection, query: str, business_id: str, limit: int,
-			document_id: Optional[str] = None) -> List[Dict[str, Any]]:
+			document_id: Optional[str] = None, document_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
 		"""
 		Layer 1: Atlas Vector Search using $vectorSearch aggregation.
 
@@ -279,8 +347,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 		
 		# Build filter — always scope to business, optionally scope to document
 		vector_filter={"business_id": business_id}
-		if document_id:
-			vector_filter["document_id"]=document_id
+		_apply_document_scope(vector_filter, document_id=document_id, document_ids=document_ids)
 		
 		pipeline=[{"$vectorSearch": {"index": _VECTOR_INDEX_NAME, "path": "embedding", "queryVector": query_embedding,
 			"numCandidates": limit * 10, "limit": limit, "filter": vector_filter, }}, {
@@ -299,7 +366,8 @@ class DocumentSearchHandler(BaseNativeHandler):
 			return []
 	
 	async def _text_search(self, collection, query: str, business_id: str, limit: int,
-			seen_ids: Optional[set] = None, document_id: Optional[str] = None) -> List[Dict[str, Any]]:
+			seen_ids: Optional[set] = None, document_id: Optional[str] = None,
+			document_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
 		"""
 		Layer 2: MongoDB $text search with stemming.
 
@@ -313,8 +381,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 		
 		try:
 			match_filter={"business_id": business_id, "$text": {"$search": query}}
-			if document_id:
-				match_filter["document_id"]=document_id
+			_apply_document_scope(match_filter, document_id=document_id, document_ids=document_ids)
 			
 			cursor=collection.find(match_filter,
 				{"score": {"$meta": "textScore"}, "content": 1, "document_filename": 1, "document_id": 1, "heading": 1,
@@ -357,7 +424,8 @@ class DocumentSearchHandler(BaseNativeHandler):
 		return self._text_index_available
 
 	async def _lexical_search(self, collection, query: str, business_id: str, limit: int,
-			seen_ids: Optional[set] = None, document_id: Optional[str] = None) -> List[Dict[str, Any]]:
+			seen_ids: Optional[set] = None, document_id: Optional[str] = None,
+			document_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
 		"""
 		Layer 2b: Regex lexical fallback.
 
@@ -385,8 +453,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			return []
 		
 		match_filter={"business_id": business_id, "$or": or_clauses}
-		if document_id:
-			match_filter["document_id"]=document_id
+		_apply_document_scope(match_filter, document_id=document_id, document_ids=document_ids)
 		
 		try:
 			cursor=collection.find(
@@ -409,7 +476,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			return []
 	
 	async def _overview_search(self, collection, business_id: str, limit: int,
-			document_id: Optional[str] = None) -> List[Dict[str, Any]]:
+			document_id: Optional[str] = None, document_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
 		"""
 		Layer 3: Overview fallback — returns first chunk from each document.
 
@@ -420,8 +487,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 		"""
 		try:
 			match_filter={"business_id": business_id, "chunk_index": 0}
-			if document_id:
-				match_filter["document_id"]=document_id
+			_apply_document_scope(match_filter, document_id=document_id, document_ids=document_ids)
 			
 			pipeline=[{"$match": match_filter}, {"$sort": {"document_filename": 1}},
 				{"$limit": limit}, {
