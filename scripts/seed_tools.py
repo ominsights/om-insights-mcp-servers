@@ -131,7 +131,7 @@ TOOLS = [
             "with source filename, page number, and relevance score."
         ),
         "short_description": "Search your documents",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "vertical": "all",
         "category": "search",
         "tier": "free",
@@ -191,6 +191,10 @@ TOOLS = [
                 "document_id": {
                     "type": "string",
                     "description": "Optional document ID to restrict the search to a specific document.",
+                },
+                "project_id": {
+                    "type": "string",
+                    "description": "Optional project ID to restrict search to documents in a specific project.",
                 },
             },
             "required": ["query"],
