@@ -21,7 +21,27 @@ async def test_local_deterministic_llm_client_returns_response() -> None:
     assert tokens > 0
 
 
-def test_create_llm_client_supports_local_provider() -> None:
+def test_create_llm_client_supports_local_provider(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    monkeypatch.delenv("ALLOW_LOCAL_LLM_PROVIDER_FOR_TESTS", raising=False)
+
+    client = create_llm_client({"llm": {"provider": "local"}})
+
+    assert isinstance(client, LocalDeterministicLLMClient)
+
+
+def test_create_llm_client_rejects_local_provider_in_deployed_env(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("ALLOW_LOCAL_LLM_PROVIDER_FOR_TESTS", raising=False)
+
+    with pytest.raises(ValueError):
+        create_llm_client({"llm": {"provider": "local"}})
+
+
+def test_create_llm_client_allows_local_provider_with_explicit_test_override(monkeypatch) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("ALLOW_LOCAL_LLM_PROVIDER_FOR_TESTS", "true")
+
     client = create_llm_client({"llm": {"provider": "local"}})
 
     assert isinstance(client, LocalDeterministicLLMClient)

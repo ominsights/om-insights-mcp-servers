@@ -25,6 +25,17 @@ from shared_layer.logging import StructuredLogger, LogContext
 
 logger=StructuredLogger.get_logger("mcp-server.llm-client")
 
+_LOCAL_ENVIRONMENTS={"", "local", "dev", "development", "test", "testing"}
+
+
+def _is_local_environment(environment: str) -> bool:
+	return str(environment or "local").strip().lower() in _LOCAL_ENVIRONMENTS
+
+
+def _allow_local_provider_override() -> bool:
+	value=os.getenv("ALLOW_LOCAL_LLM_PROVIDER_FOR_TESTS", "")
+	return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
 # Performance thresholds for LLM calls.
 # gpt-4.1 on complex legal/financial analysis regularly takes 8-15s.
 # These thresholds are tuned to avoid false alarms while catching real hangs.
@@ -397,6 +408,11 @@ def create_llm_client(config: dict) -> LLMClientProtocol:
 	default_provider=llm_config.get("default_provider", "openai")
 
 	if provider=="local":
+		environment=os.getenv("ENVIRONMENT", "local")
+		if not _is_local_environment(environment) and not _allow_local_provider_override():
+			raise ValueError(
+				f"llm.provider=local is only allowed in local/dev/test environments (ENVIRONMENT={environment})"
+			)
 		logger.info("Using local deterministic LLM client")
 		return LocalDeterministicLLMClient()
 
