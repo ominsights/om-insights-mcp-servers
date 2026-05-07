@@ -129,6 +129,26 @@ def _optional_text(value: Any) -> Optional[str]:
 	return text or None
 
 
+def _optional_text_list(value: Any) -> List[str]:
+	if value is None:
+		return []
+	if isinstance(value, str):
+		values=[value]
+	else:
+		try:
+			values=list(value)
+		except TypeError:
+			values=[value]
+	normalized=[]
+	seen=set()
+	for item in values:
+		text=_optional_text(item)
+		if text and text not in seen:
+			seen.add(text)
+			normalized.append(text)
+	return normalized
+
+
 def _apply_document_scope(match_filter: Dict[str, Any], *, document_id: Optional[str] = None,
 						  document_ids: Optional[List[str]] = None) -> None:
 	if document_ids:
@@ -159,7 +179,13 @@ class DocumentSearchHandler(BaseNativeHandler):
 
 		Args:
 			context: {"business_id": str, "user_id": str}
-			input_data: {"query": str, "limit": int (optional), "document_id": str (optional), "project_id": str (optional)}
+			input_data: {
+				"query": str,
+				"limit": int (optional),
+				"document_id": str (optional),
+				"document_ids": list[str] (optional),
+				"project_id": str (optional),
+			}
 
 		Returns:
 			{"results": [...], "total": int, "query_hash": str, "query_length": int, "search_strategy": str}
@@ -168,6 +194,8 @@ class DocumentSearchHandler(BaseNativeHandler):
 		limit=input_data.get("limit", 10)
 		business_id=context.get("business_id")
 		document_id=_optional_text(input_data.get("document_id"))
+		document_ids_supplied="document_ids" in input_data
+		explicit_document_ids=_optional_text_list(input_data.get("document_ids"))
 		project_id=_optional_text(input_data.get("project_id"))
 		
 		if not query:
@@ -184,19 +212,42 @@ class DocumentSearchHandler(BaseNativeHandler):
 				business_id=business_id,
 				document_id=document_id,
 			)
+		if document_ids_supplied and not explicit_document_ids:
+			logger.info("Document-list-scoped search has no documents", business_id=business_id, **_query_log_meta(query))
+			return {"results": [], "total": 0, **_query_log_meta(query), "search_strategy": "none",
+					"document_list_scoped": True, "document_count": 0}
+		if explicit_document_ids:
+			explicit_document_ids=await self._resolve_document_scope_ids(
+				business_id=business_id,
+				document_ids=explicit_document_ids,
+			)
+			if document_id:
+				explicit_document_ids=[doc_id for doc_id in explicit_document_ids if doc_id == document_id]
+				if not explicit_document_ids:
+					logger.info("Document and document-list scope intersection is empty", business_id=business_id,
+								document_id=document_id, **_query_log_meta(query))
+					return {"results": [], "total": 0, **_query_log_meta(query), "search_strategy": "none",
+							"document_scoped": True, "document_id": document_id,
+							"document_list_scoped": True, "document_count": 0}
 		project_document_ids: Optional[List[str]]=None
+		scoped_document_ids: Optional[List[str]]=explicit_document_ids or None
 		if project_id:
 			project_document_ids=await self._resolve_project_document_ids(
 				business_id=business_id,
 				project_id=project_id,
 				document_id=document_id,
 			)
+			if explicit_document_ids:
+				allowed=set(explicit_document_ids)
+				project_document_ids=[doc_id for doc_id in project_document_ids if doc_id in allowed]
 			if not project_document_ids:
 				logger.info("Project-scoped search has no matching documents", business_id=business_id,
 							project_id=project_id, document_id=document_id, **_query_log_meta(query))
 				return {"results": [], "total": 0, **_query_log_meta(query), "search_strategy": "none",
 						"project_scoped": True, "project_id": project_id, "project_document_count": 0,
-						**({"document_id": document_id, "document_scoped": True} if document_id else {})}
+						**({"document_id": document_id, "document_scoped": True} if document_id else {}),
+						**({"document_list_scoped": True, "document_count": len(explicit_document_ids)} if explicit_document_ids else {})}
+			scoped_document_ids=project_document_ids
 		
 		# Decide strategy based on query type
 		is_overview=_is_overview_query(query)
@@ -216,6 +267,9 @@ class DocumentSearchHandler(BaseNativeHandler):
 		
 		if document_id:
 			logger.info("Document-scoped search", document_id=document_id, **_query_log_meta(query), business_id=business_id)
+		if explicit_document_ids:
+			logger.info("Document-list-scoped search", document_count=len(explicit_document_ids),
+						**_query_log_meta(query), business_id=business_id)
 		if project_id:
 			logger.info("Project-scoped search", project_id=project_id, project_document_count=len(project_document_ids or []),
 						**_query_log_meta(query), business_id=business_id)
@@ -226,7 +280,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 		# keyword matches scattered across chunks.
 		if is_overview:
 			overview_results=await self._overview_search(
-				chunks_col, business_id, limit, document_id=document_id, document_ids=project_document_ids
+				chunks_col, business_id, limit, document_id=document_id, document_ids=scoped_document_ids
 			)
 			search_metrics["overview_hit_count"]=len(overview_results)
 			if overview_results:
@@ -237,7 +291,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 		if not is_overview:
 			# ── Layer 1: Vector search (semantic) ──────────────────────────
 			vector_results=await self._vector_search(
-				chunks_col, query, business_id, limit, document_id=document_id, document_ids=project_document_ids
+				chunks_col, query, business_id, limit, document_id=document_id, document_ids=scoped_document_ids
 			)
 			search_metrics["vector_hit_count"]=len(vector_results)
 			search_metrics["vector_top_score"]=vector_results[0]["score"] if vector_results else None
@@ -255,7 +309,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 				seen_ids={r["document_id"] + str(r["chunk_index"]) for r in results}
 				text_results=await self._text_search(
 					chunks_col, query, business_id, remaining, seen_ids,
-					document_id=document_id, document_ids=project_document_ids
+					document_id=document_id, document_ids=scoped_document_ids
 				)
 				search_metrics["text_hit_count"]=len(text_results)
 				search_metrics["text_top_score"]=text_results[0]["score"] if text_results else None
@@ -275,7 +329,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 				seen_ids={r["document_id"] + str(r["chunk_index"]) for r in results}
 				lexical_results=await self._lexical_search(
 					chunks_col, query, business_id, remaining, seen_ids,
-					document_id=document_id, document_ids=project_document_ids
+					document_id=document_id, document_ids=scoped_document_ids
 				)
 				search_metrics["lexical_hit_count"]=len(lexical_results)
 				search_metrics["lexical_top_score"]=lexical_results[0]["score"] if lexical_results else None
@@ -290,7 +344,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			# ── Layer 3: Overview fallback (if targeted search found nothing)
 			if not results:
 				overview_results=await self._overview_search(
-					chunks_col, business_id, limit, document_id=document_id, document_ids=project_document_ids
+					chunks_col, business_id, limit, document_id=document_id, document_ids=scoped_document_ids
 				)
 				search_metrics["overview_hit_count"]=len(overview_results)
 				if overview_results:
@@ -304,11 +358,17 @@ class DocumentSearchHandler(BaseNativeHandler):
 		logger.info("Document search complete", strategy=strategy_used, total=len(results), **_query_log_meta(query),
 					business_id=business_id, document_id=document_id, project_id=project_id,
 					document_scoped=bool(document_id), project_scoped=bool(project_id),
-					project_document_count=len(project_document_ids or []), **search_metrics)
+					project_document_count=len(project_document_ids or []),
+					document_list_scoped=bool(explicit_document_ids),
+					document_count=len(explicit_document_ids),
+					**search_metrics)
 		
 		scope_metadata={}
 		if document_id:
 			scope_metadata.update({"document_scoped": True, "document_id": document_id})
+		if explicit_document_ids:
+			scope_metadata.update({"document_list_scoped": True, "document_count": len(explicit_document_ids),
+								   "document_ids": explicit_document_ids})
 		if project_id:
 			scope_metadata.update({"project_scoped": True, "project_id": project_id,
 								   "project_document_count": len(project_document_ids or [])})
@@ -338,6 +398,19 @@ class DocumentSearchHandler(BaseNativeHandler):
 			logger.warning("Document scope resolution failed; using provided value",
 						   business_id=business_id, error=str(error))
 		return document_id
+
+	async def _resolve_document_scope_ids(self, *, business_id: str, document_ids: List[str]) -> List[str]:
+		resolved=[]
+		seen=set()
+		for value in document_ids:
+			document_id=await self._resolve_document_scope_id(
+				business_id=business_id,
+				document_id=value,
+			)
+			if document_id and document_id not in seen:
+				seen.add(document_id)
+				resolved.append(document_id)
+		return resolved
 
 	async def _resolve_project_document_ids(self, *, business_id: str, project_id: str,
 											document_id: Optional[str] = None) -> List[str]:

@@ -192,6 +192,11 @@ TOOLS = [
                     "type": "string",
                     "description": "Optional document ID to restrict the search to a specific document.",
                 },
+                "document_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional exact document IDs to restrict search to a trusted scoped document set.",
+                },
                 "project_id": {
                     "type": "string",
                     "description": "Optional project ID to restrict search to documents in a specific project.",
