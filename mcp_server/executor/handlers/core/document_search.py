@@ -22,11 +22,12 @@ because they capture semantic meaning, not just keyword overlap.
 Prerequisites:
   - Atlas Vector Search index "vector_index" on document_chunks.embedding
   - Text index on content, document_filename, heading
-  - OPENAI_API_KEY env var (for query embedding, must match stored embeddings)
+  - Query embedding provider/model must match stored chunk embeddings
 
 Queries business-service.document_chunks (cross-database read).
 """
 
+import os
 import re
 from typing import Dict, Any, List, Optional, Tuple
 
@@ -37,7 +38,7 @@ from shared_layer.logging import StructuredLogger, log_operation
 logger=StructuredLogger.get_logger("mcp-server.handlers.document-search")
 
 # Embedding config — must match the model used by file processor in prod.
-_VECTOR_INDEX_NAME="vector_index"
+_VECTOR_INDEX_NAME=os.getenv("VECTOR_INDEX_NAME", "vector_index")
 
 
 def _query_log_meta(query: str) -> dict:
