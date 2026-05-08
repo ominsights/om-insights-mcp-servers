@@ -3,10 +3,20 @@ Create Atlas Vector Search Index on document_chunks.embedding
 =============================================================
 
 Creates a vector search index for semantic document search.
-Requires Atlas M10+ cluster for programmatic creation.
-For M0/free tier, create manually in Atlas UI (see instructions below).
+Requires Atlas Search/Vector Search support on the target Atlas cluster.
+For local/free-tier experiments, programmatic creation may fail and the script
+will print the exact JSON definition for manual creation.
 
 Run: python -m scripts.create_vector_index
+
+Provider alignment:
+  VECTOR_INDEX_NAME=vector_index
+  EMBEDDING_PROVIDER=openai|bedrock
+  EMBEDDING_DIMENSIONS=1536|1024
+
+Production Bedrock launch must create a fresh production index with Bedrock
+dimensions before the first real document is processed. Do not migrate local
+OpenAI-shaped demo vectors into that corpus.
 
 Atlas UI Manual Steps (if programmatic creation fails):
 1. Go to Atlas → Database → Browse Collections → business-service.document_chunks
@@ -19,7 +29,7 @@ Atlas UI Manual Steps (if programmatic creation fails):
     {
       "type": "vector",
       "path": "embedding",
-      "numDimensions": 1536,
+      "numDimensions": ${EMBEDDING_DIMENSIONS},
       "similarity": "cosine"
     },
     {
@@ -36,11 +46,70 @@ Atlas UI Manual Steps (if programmatic creation fails):
 """
 
 import asyncio
+import json
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def _embedding_provider() -> str:
+    return (os.getenv("EMBEDDING_PROVIDER") or os.getenv("MCP_EMBEDDING_PROVIDER") or "openai").lower()
+
+
+def _embedding_dimensions() -> int:
+    explicit = os.getenv("EMBEDDING_DIMENSIONS") or os.getenv("MCP_EMBEDDING_DIMENSIONS")
+    if explicit:
+        return int(explicit)
+    if _embedding_provider() == "bedrock":
+        return int(os.getenv("BEDROCK_DIMENSIONS", "1024"))
+    return 1536
+
+
+def _vector_index_name() -> str:
+    return os.getenv("VECTOR_INDEX_NAME", "vector_index")
+
+
+def _vector_index_definition(dimensions: int) -> dict:
+    return {
+        "fields": [
+            {
+                "type": "vector",
+                "path": "embedding",
+                "numDimensions": dimensions,
+                "similarity": "cosine",
+            },
+            {
+                "type": "filter",
+                "path": "business_id",
+            },
+            {
+                "type": "filter",
+                "path": "document_id",
+            },
+            {
+                "type": "filter",
+                "path": "embedding_provider",
+            },
+            {
+                "type": "filter",
+                "path": "embedding_model",
+            },
+        ]
+    }
+
+
+def _print_manual_steps(db_name: str, index_name: str, definition: dict) -> None:
+    print("\nManual steps:")
+    print("1. Go to Atlas -> Database -> Browse Collections")
+    print(f"2. Select {db_name}.document_chunks")
+    print("3. Click 'Search Indexes' tab -> 'Create Search Index'")
+    print("4. Choose 'JSON Editor', select 'Atlas Vector Search'")
+    print(f"5. Index name: {index_name}")
+    print("6. Paste this definition:")
+    print(json.dumps(definition, indent=2))
+    print("\n7. Click 'Create Search Index'")
 
 
 async def create_vector_index():
@@ -52,9 +121,15 @@ async def create_vector_index():
 
     mongodb_uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
     db_name = os.getenv("BUSINESS_DATABASE", "business-service")
+    index_name = _vector_index_name()
+    dimensions = _embedding_dimensions()
+    index_definition = _vector_index_definition(dimensions)
 
-    print(f"Connecting to MongoDB...")
+    print("Connecting to MongoDB...")
     print(f"Database: {db_name}")
+    print(f"Index: {index_name}")
+    print(f"Embedding provider: {_embedding_provider()}")
+    print(f"Embedding dimensions: {dimensions}")
 
     client = AsyncIOMotorClient(mongodb_uri, tlsCAFile=certifi.where())
     db = client[db_name]
@@ -68,8 +143,8 @@ async def create_vector_index():
             existing.append(idx)
             print(f"  Found: {idx.get('name')} (type: {idx.get('type', 'search')})")
 
-        if any(idx.get("name") == "vector_index" for idx in existing):
-            print("\n✅ vector_index already exists!")
+        if any(idx.get("name") == index_name for idx in existing):
+            print(f"\n✅ {index_name} already exists!")
             client.close()
             return
     except Exception as e:
@@ -81,25 +156,8 @@ async def create_vector_index():
         from pymongo.operations import SearchIndexModel
 
         vector_index = SearchIndexModel(
-            definition={
-                "fields": [
-                    {
-                        "type": "vector",
-                        "path": "embedding",
-                        "numDimensions": 1536,
-                        "similarity": "cosine",
-                    },
-                    {
-                        "type": "filter",
-                        "path": "business_id",
-                    },
-                    {
-                        "type": "filter",
-                        "path": "document_id",
-                    },
-                ]
-            },
-            name="vector_index",
+            definition=index_definition,
+            name=index_name,
             type="vectorSearch",
         )
 
@@ -113,36 +171,10 @@ async def create_vector_index():
 
         if "free" in error_msg.lower() or "M0" in error_msg or "not supported" in error_msg.lower():
             print("\n" + "=" * 60)
-            print("  M0 FREE TIER — Create index manually in Atlas UI")
+            print("  ATLAS TIER DOES NOT SUPPORT THIS PROGRAMMATIC PATH")
             print("=" * 60)
-        
-        print("\nManual steps:")
-        print("1. Go to Atlas → Database → Browse Collections")
-        print("2. Select business-service.document_chunks")
-        print("3. Click 'Search Indexes' tab → 'Create Search Index'")
-        print("4. Choose 'JSON Editor', select 'Atlas Vector Search'")
-        print("5. Index name: vector_index")
-        print("6. Paste this definition:")
-        print("""
-{
-  "fields": [
-    {
-      "type": "vector",
-      "path": "embedding",
-      "numDimensions": 1536,
-      "similarity": "cosine"
-    },
-    {
-      "type": "filter",
-      "path": "business_id"
-    },
-    {
-      "type": "filter",
-      "path": "document_id"
-    }
-  ]
-}""")
-        print("\n7. Click 'Create Search Index'")
+
+        _print_manual_steps(db_name, index_name, index_definition)
 
     client.close()
 

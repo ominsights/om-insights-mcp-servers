@@ -23,7 +23,6 @@ import argparse
 import os
 from contextlib import asynccontextmanager
 from typing import Literal
-from urllib.parse import urlsplit
 
 from dependency_injector import providers
 from mcp.server.fastmcp import FastMCP
@@ -32,6 +31,7 @@ from starlette.applications import Starlette
 
 from mcp_server.di import ExecutorContainer, load_config
 from shared_layer.logging import StructuredLogger
+from shared_layer.utils import safe_mongodb_target
 
 logger=StructuredLogger.get_logger("mcp-server.app")
 
@@ -44,23 +44,22 @@ _config=None
 
 TransportName=Literal["streamable-http"]
 _STREAMABLE_ALIASES={"http", "streamable-http", "streamable_http"}
+_STRICT_ENVIRONMENTS={"stage", "staging", "prod", "production"}
+
+
+def _is_strict_environment() -> bool:
+	"""Return whether deployed profiles must not use local connection defaults."""
+	return os.getenv("ENVIRONMENT", "local").strip().lower() in _STRICT_ENVIRONMENTS
 
 
 def get_mongodb_uri() -> str:
 	"""Get MongoDB URI from environment."""
-	return os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-
-
-def _safe_mongodb_target(uri: str) -> str:
-	"""Return a log-safe Mongo target without credentials or query params."""
-	try:
-		parsed=urlsplit(uri)
-		host=parsed.netloc.rsplit("@", 1)[-1]
-		if parsed.path and parsed.path != "/":
-			host=f"{host}{parsed.path}"
-		return f"{parsed.scheme or 'mongodb'}://{host or '<unknown-host>'}"
-	except Exception:
-		return "<redacted-mongodb-target>"
+	uri=os.getenv("MONGODB_URI", "").strip()
+	if uri:
+		return uri
+	if _is_strict_environment():
+		raise RuntimeError("MONGODB_URI is required when ENVIRONMENT is stage/staging/prod/production")
+	return "mongodb://localhost:27017"
 
 
 def get_database_name() -> str:
@@ -151,7 +150,7 @@ async def server_lifespan(server: FastMCP):
 		database_name=get_database_name()
 		business_db_name=get_business_database_name()
 		
-		logger.info("Connecting to MongoDB", uri=_safe_mongodb_target(mongodb_uri))
+		logger.info("Connecting to MongoDB", uri=safe_mongodb_target(mongodb_uri))
 		_db_client=AsyncIOMotorClient(mongodb_uri, maxPoolSize=50, minPoolSize=5, maxIdleTimeMS=30000)
 		_db=_db_client[database_name]
 		_business_db=_db_client[business_db_name]
@@ -184,7 +183,7 @@ async def server_lifespan(server: FastMCP):
 		# 4. Initialize Tool Registry
 		# ═══════════════════════════════════════════════════════════════════════════
 		from mcp_server.registry.tool_registry import init_tool_registry
-		registry=init_tool_registry(_db)
+		init_tool_registry(_db)
 		logger.info("Tool registry initialized")
 		
 		# ═══════════════════════════════════════════════════════════════════════════
@@ -196,7 +195,7 @@ async def server_lifespan(server: FastMCP):
 		template_executor=_container.template_executor()
 		native_executor=_container.native_executor()
 		
-		executor=init_tool_executor(db=_db, native_executor=native_executor, template_executor=template_executor)
+		init_tool_executor(db=_db, native_executor=native_executor, template_executor=template_executor)
 		
 		logger.info("Tool executor initialized", executors=["template", "native"])
 		
@@ -316,7 +315,7 @@ def main():
 	
 	# Print startup info
 	print(f"\n{'=' * 60}")
-	print(f"  OmInsights MCP Server v2.1.0")
+	print("  OmInsights MCP Server v2.1.0")
 	print(f"  Transport: {transport}")
 	print(f"  Port: {args.port}")
 	print(f"  Host: {args.host}")

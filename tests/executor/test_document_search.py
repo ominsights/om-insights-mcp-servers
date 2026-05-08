@@ -33,6 +33,7 @@ def test_seeded_document_search_schema_declares_project_id():
 	document_search=next(tool for tool in TOOLS if tool["slug"] == "document_search")
 
 	assert "project_id" in document_search["input_schema"]["properties"]
+	assert "document_ids" in document_search["input_schema"]["properties"]
 
 
 @pytest.mark.asyncio
@@ -122,6 +123,125 @@ async def test_document_search_project_scope_limits_search_to_project_documents(
 	assert result["project_id"] == "proj-1"
 	assert result["project_document_count"] == 2
 	assert result["results"][0]["document_id"] == "doc-a"
+
+
+@pytest.mark.asyncio
+async def test_document_search_document_ids_scope_limits_search_to_exact_documents(monkeypatch):
+	handler=document_search_module.DocumentSearchHandler(db={"document_chunks": object()})
+	seen={}
+
+	async def fake_resolve_document_scope_ids(*, business_id, document_ids):
+		seen["scope_lookup"]=(business_id, document_ids)
+		return document_ids
+
+	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+		seen["document_id"]=document_id
+		seen["document_ids"]=document_ids
+		return [{
+			"content": "Matter-scoped evidence",
+			"filename": "Order.pdf",
+			"document_id": "doc-a",
+			"heading": "",
+			"page_number": 1,
+			"chunk_index": 0,
+			"score": 0.91,
+			"source": "vector",
+		}]
+
+	monkeypatch.setattr(handler, "_resolve_document_scope_ids", fake_resolve_document_scope_ids)
+	monkeypatch.setattr(handler, "_vector_search", fake_vector_search)
+
+	result=await handler.execute(
+		context={"business_id": "biz-123"},
+		input_data={"query": "next hearing date", "document_ids": ["doc-a", "doc-b"]},
+	)
+
+	assert seen["scope_lookup"] == ("biz-123", ["doc-a", "doc-b"])
+	assert seen["document_id"] is None
+	assert seen["document_ids"] == ["doc-a", "doc-b"]
+	assert result["document_list_scoped"] is True
+	assert result["document_count"] == 2
+	assert result["document_ids"] == ["doc-a", "doc-b"]
+	assert result["results"][0]["document_id"] == "doc-a"
+
+
+@pytest.mark.asyncio
+async def test_document_search_uses_overview_for_scoped_multi_document_summary(monkeypatch):
+	handler=document_search_module.DocumentSearchHandler(db={"document_chunks": object()})
+	seen={}
+
+	async def fake_resolve_document_scope_ids(*, business_id, document_ids):
+		return document_ids
+
+	async def fail_targeted_search(*_args, **_kwargs):
+		raise AssertionError("Scoped multi-document summaries should use overview before targeted search")
+
+	async def fake_overview_search(collection, business_id, limit, document_id=None, document_ids=None):
+		seen["document_ids"]=document_ids
+		return [
+			{
+				"content": "General A intro",
+				"filename": "General A.pdf",
+				"document_id": "doc-a",
+				"heading": "",
+				"page_number": 1,
+				"chunk_index": 0,
+				"score": 1.0,
+				"source": "overview",
+			},
+			{
+				"content": "General B intro",
+				"filename": "General B.pdf",
+				"document_id": "doc-b",
+				"heading": "",
+				"page_number": 1,
+				"chunk_index": 0,
+				"score": 1.0,
+				"source": "overview",
+			},
+		]
+
+	monkeypatch.setattr(handler, "_resolve_document_scope_ids", fake_resolve_document_scope_ids)
+	monkeypatch.setattr(handler, "_vector_search", fail_targeted_search)
+	monkeypatch.setattr(handler, "_text_search", fail_targeted_search)
+	monkeypatch.setattr(handler, "_lexical_search", fail_targeted_search)
+	monkeypatch.setattr(handler, "_overview_search", fake_overview_search)
+
+	result=await handler.execute(
+		context={"business_id": "biz-123"},
+		input_data={
+			"query": "I also have other docs can you summarize them as well",
+			"document_ids": ["doc-a", "doc-b"],
+		},
+	)
+
+	assert seen["document_ids"] == ["doc-a", "doc-b"]
+	assert result["search_strategy"] == "overview"
+	assert result["document_list_scoped"] is True
+	assert [item["document_id"] for item in result["results"]] == ["doc-a", "doc-b"]
+
+
+@pytest.mark.asyncio
+async def test_document_search_empty_document_ids_scope_does_not_fall_back_to_all_documents(monkeypatch):
+	handler=document_search_module.DocumentSearchHandler(db={"document_chunks": object()})
+
+	async def fail_search(*_args, **_kwargs):
+		raise AssertionError("Search layers should not run when document_ids scope is explicitly empty")
+
+	monkeypatch.setattr(handler, "_vector_search", fail_search)
+	monkeypatch.setattr(handler, "_text_search", fail_search)
+	monkeypatch.setattr(handler, "_lexical_search", fail_search)
+	monkeypatch.setattr(handler, "_overview_search", fail_search)
+
+	result=await handler.execute(
+		context={"business_id": "biz-123"},
+		input_data={"query": "next hearing date", "document_ids": []},
+	)
+
+	assert result["total"] == 0
+	assert result["search_strategy"] == "none"
+	assert result["document_list_scoped"] is True
+	assert result["document_count"] == 0
 
 
 @pytest.mark.asyncio

@@ -604,7 +604,6 @@ Environment variables override YAML for deployment flexibility.
 | Gap | Priority | Effort |
 |-----|----------|--------|
 | Circuit breaker for LLM | High | 1 day |
-| Langfuse integration | Medium | 1 day |
 | Rate limiting | Medium | 0.5 day |
 | Composite executor | Medium | 2 days |
 | External executor | Low | 2 days |

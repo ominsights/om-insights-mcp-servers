@@ -4,9 +4,8 @@ MCP Server is the OmInsights tool execution engine. It owns tool definitions, to
 
 ## Prerequisites
 
-Baseline OmInsights tools: Python 3.11, Node.js 20+ for current UI/CDK tooling, AWS CLI, and Docker. Install only the tools needed by this repo.
-
 - Python 3.11
+- Node.js 20+ for current UI/CDK tooling
 - AWS CLI authenticated to account `119623945317`
 - Docker, for deployment image checks only
 - MongoDB access for local tool catalog and document-search work
