@@ -38,6 +38,7 @@ from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool, ToolImplementationType
 from mcp_server.registry.tool_registry import get_tool_registry
 from shared_layer.logging import StructuredLogger, log_operation, LogContext
+from shared_layer.utils import estimate_payload_tokens
 
 logger=StructuredLogger.get_logger("mcp-server.tool-executor")
 
@@ -288,7 +289,8 @@ class ToolExecutor:
 					"artifact_id": meta.get("artifact_id"),
 					"schema_version": meta.get("schema_version"),
 					"producer_tool": meta.get("producer_tool"),
-					"token_estimate": meta.get("token_estimate") or self._estimate_tokens(payload),
+					"token_estimate": meta.get("token_estimate")
+					or estimate_payload_tokens(payload, json_serialize=False),
 					"truncated": bool(meta.get("truncated", False)),
 					"item_count": self._item_count(payload),
 				}
@@ -300,10 +302,6 @@ class ToolExecutor:
 		sanitized["_input_key_count"] = len(raw)
 
 		return sanitized
-
-	@staticmethod
-	def _estimate_tokens(value: Any) -> int:
-		return max(1, len(str(value)) // 4)
 
 	@staticmethod
 	def _item_count(value: Any) -> Optional[int]:
