@@ -4,6 +4,8 @@
 > **Port:** 8001  
 > **Status:** Production Ready (8.5/10)
 
+For first-run setup, CodeArtifact access, local commands, and shared-layer override instructions, see `CONTRIBUTING.md`.
+
 ---
 
 ## What Is This?
@@ -26,8 +28,11 @@ MCP Server is the **tool execution engine** for OmInsights WorkBench. Every user
 pip install -r requirements.txt
 
 # 2. Configure
-export MONGODB_URI="mongodb://localhost:27017"
-export OPENAI_API_KEY="sk-..."  # For development
+cp .env.example .env
+# Edit .env with local/test values, then export it for this shell.
+set -a
+source .env
+set +a
 
 # 3. Seed tools
 python3 -m scripts.seed_tools
