@@ -46,6 +46,7 @@ Thumbs.db
 .env.development.local
 .env.test.local
 .env.production.local
+.kiro/
 
 # UUID file from Makefile
 .ecr_uuid
@@ -53,4 +54,4 @@ Thumbs.db
 # Temporary files
 *.swp
 *.swo
-*~.venv/
+*~

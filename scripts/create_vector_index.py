@@ -125,7 +125,7 @@ async def create_vector_index():
     dimensions = _embedding_dimensions()
     index_definition = _vector_index_definition(dimensions)
 
-    print(f"Connecting to MongoDB...")
+    print("Connecting to MongoDB...")
     print(f"Database: {db_name}")
     print(f"Index: {index_name}")
     print(f"Embedding provider: {_embedding_provider()}")

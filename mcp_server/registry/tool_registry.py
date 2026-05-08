@@ -36,6 +36,9 @@ from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.tool-registry")
 
+_TOOLS_REDIS_KEY="tools:all"
+_TOOLS_GENERATION_REDIS_KEY="tools:generation"
+
 
 class ToolCache:
 	"""In-memory cache for tool definitions."""
@@ -81,6 +84,10 @@ class ToolCache:
 		self._all_tools_cache=None
 		self._cache_time=None
 
+	def is_warmed(self) -> bool:
+		"""Return whether this process has a populated local cache."""
+		return self._cache_time is not None
+
 
 class ToolRegistry:
 	"""
@@ -99,6 +106,7 @@ class ToolRegistry:
 		self._redis=redis_client
 		self._cache=ToolCache(ttl_seconds=cache_ttl_seconds)
 		self._collection_name="tools"
+		self._seen_cache_generation: Optional[str]=None
 	
 	@property
 	def collection(self):
@@ -115,6 +123,8 @@ class ToolRegistry:
 		Returns:
 			List of Tool objects
 		"""
+		await self._sync_distributed_cache_generation()
+
 		# Check in-memory cache first
 		cached=self._cache.get_all()
 		if cached is not None:
@@ -125,7 +135,7 @@ class ToolRegistry:
 		# Check Redis cache (if available)
 		if self._redis:
 			try:
-				redis_data=await self._redis.get("tools:all")
+				redis_data=await self._redis.get(_TOOLS_REDIS_KEY)
 				if redis_data:
 					tools=[Tool.from_mongo_dict(t) for t in redis_data]
 					self._cache.set_all(tools)
@@ -152,7 +162,7 @@ class ToolRegistry:
 		
 		if self._redis:
 			try:
-				await self._redis.setex("tools:all", 900,  # 15 minutes
+				await self._redis.setex(_TOOLS_REDIS_KEY, 900,  # 15 minutes
 										[t.to_mongo_dict() for t in tools])
 			except Exception as e:
 				logger.warning(f"Failed to update Redis cache: {e}")
@@ -170,6 +180,8 @@ class ToolRegistry:
 		Returns:
 			Tool object or None
 		"""
+		await self._sync_distributed_cache_generation()
+
 		# Check in-memory cache
 		cached=self._cache.get(tool_id)
 		if cached is not None and self._tool_visible_to_business(cached, business_id):
@@ -362,9 +374,39 @@ class ToolRegistry:
 		
 		if self._redis:
 			try:
-				await self._redis.delete("tools:all")
+				generation=datetime.utcnow().isoformat(timespec="microseconds")
+				await self._redis.delete(_TOOLS_REDIS_KEY)
+				await self._redis.setex(_TOOLS_GENERATION_REDIS_KEY, 86400, generation)
+				self._seen_cache_generation=generation
 			except Exception as e:
 				logger.warning(f"Failed to invalidate Redis cache: {e}")
+
+	async def _sync_distributed_cache_generation(self) -> None:
+		"""Invalidate this process' memory cache when another replica bumps Redis generation."""
+		if not self._redis:
+			return
+		try:
+			generation=self._normalize_redis_value(await self._redis.get(_TOOLS_GENERATION_REDIS_KEY))
+			if not generation:
+				return
+			if self._seen_cache_generation != generation:
+				if self._cache.is_warmed():
+					self._cache.invalidate()
+					logger.info(
+						"Tool registry local cache invalidated by distributed generation",
+						cache_generation=generation,
+					)
+				self._seen_cache_generation=generation
+		except Exception as e:
+			logger.warning(f"Failed to check distributed tool cache generation: {e}")
+
+	@staticmethod
+	def _normalize_redis_value(value: Any) -> Optional[str]:
+		if value is None:
+			return None
+		if isinstance(value, bytes):
+			return value.decode("utf-8", errors="replace")
+		return str(value)
 
 
 # Singleton instance

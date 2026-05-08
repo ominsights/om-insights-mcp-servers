@@ -55,7 +55,9 @@ def _query_log_meta(query: str) -> dict:
 # Do NOT include generic words like "what", "my", "which" — they appear in
 # targeted queries constantly ("what does my contract say about X?").
 _OVERVIEW_SIGNALS={"all", "everything", "list", "overview", "every", "each",
-	"documents", "files", "matters", }
+	"documents", "docs", "files", "matters", }
+_SCOPED_OVERVIEW_ACTIONS={"summarize", "summary", "overview", "explain", "describe"}
+_SCOPED_OVERVIEW_REFERENTS={"all", "each", "every", "other", "them", "these", "those", "documents", "docs", "files"}
 _LEXICAL_STOP_WORDS={"about", "after", "again", "against", "among", "around", "because", "before", "being",
 	"between", "could", "every", "first", "found", "have", "into", "later", "need", "please", "regarding",
 	"said", "should", "show", "tell", "than", "that", "their", "them", "then", "there", "these", "they",
@@ -83,6 +85,19 @@ def _is_overview_query(query: str) -> bool:
 	if len(overlap) >= 3:
 		return True
 	return False
+
+
+def _is_scoped_multi_document_overview(query: str, document_ids: Optional[List[str]]) -> bool:
+	"""Detect broad summary intent when the caller already provided a trusted document list."""
+	if not document_ids or len(document_ids) <= 1:
+		return False
+	words=set(re.findall(r'\w+', query.lower()))
+	has_document_reference=bool(words & _SCOPED_OVERVIEW_REFERENTS) or any(
+		word.startswith("doc") for word in words
+	)
+	has_overview_action=bool(words & _SCOPED_OVERVIEW_ACTIONS)
+	has_plural_reference=bool(words & _SCOPED_OVERVIEW_REFERENTS)
+	return has_document_reference and (has_overview_action or has_plural_reference)
 
 
 def _format_chunk(doc: Dict[str, Any], score: float, source: str) -> Dict[str, Any]:
@@ -250,7 +265,7 @@ class DocumentSearchHandler(BaseNativeHandler):
 			scoped_document_ids=project_document_ids
 		
 		# Decide strategy based on query type
-		is_overview=_is_overview_query(query)
+		is_overview=_is_overview_query(query) or _is_scoped_multi_document_overview(query, scoped_document_ids)
 		
 		results: List[Dict[str, Any]]=[]
 		strategy_used="none"

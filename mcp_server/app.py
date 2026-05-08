@@ -44,11 +44,22 @@ _config=None
 
 TransportName=Literal["streamable-http"]
 _STREAMABLE_ALIASES={"http", "streamable-http", "streamable_http"}
+_STRICT_ENVIRONMENTS={"stage", "staging", "prod", "production"}
+
+
+def _is_strict_environment() -> bool:
+	"""Return whether deployed profiles must not use local connection defaults."""
+	return os.getenv("ENVIRONMENT", "local").strip().lower() in _STRICT_ENVIRONMENTS
 
 
 def get_mongodb_uri() -> str:
 	"""Get MongoDB URI from environment."""
-	return os.getenv("MONGODB_URI", "mongodb://localhost:27017")
+	uri=os.getenv("MONGODB_URI", "").strip()
+	if uri:
+		return uri
+	if _is_strict_environment():
+		raise RuntimeError("MONGODB_URI is required when ENVIRONMENT is stage/staging/prod/production")
+	return "mongodb://localhost:27017"
 
 
 def _safe_mongodb_target(uri: str) -> str:
@@ -184,7 +195,7 @@ async def server_lifespan(server: FastMCP):
 		# 4. Initialize Tool Registry
 		# ═══════════════════════════════════════════════════════════════════════════
 		from mcp_server.registry.tool_registry import init_tool_registry
-		registry=init_tool_registry(_db)
+		init_tool_registry(_db)
 		logger.info("Tool registry initialized")
 		
 		# ═══════════════════════════════════════════════════════════════════════════
@@ -196,7 +207,7 @@ async def server_lifespan(server: FastMCP):
 		template_executor=_container.template_executor()
 		native_executor=_container.native_executor()
 		
-		executor=init_tool_executor(db=_db, native_executor=native_executor, template_executor=template_executor)
+		init_tool_executor(db=_db, native_executor=native_executor, template_executor=template_executor)
 		
 		logger.info("Tool executor initialized", executors=["template", "native"])
 		
@@ -316,7 +327,7 @@ def main():
 	
 	# Print startup info
 	print(f"\n{'=' * 60}")
-	print(f"  OmInsights MCP Server v2.1.0")
+	print("  OmInsights MCP Server v2.1.0")
 	print(f"  Transport: {transport}")
 	print(f"  Port: {args.port}")
 	print(f"  Host: {args.host}")

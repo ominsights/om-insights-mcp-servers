@@ -166,7 +166,7 @@ class DocumentResolver(BaseResolver):
 			filename_query={"filename": document_id, "business_id": business_id}
 			document=await self._db["documents"].find_one(filename_query)
 			if document:
-				logger.info(f"Resolved document by filename fallback",
+				logger.info("Resolved document by filename fallback",
 							extra={**_safe_text_meta("filename", document_id), "resolved_id": document.get("_id"),
 								   "business_id": business_id})
 

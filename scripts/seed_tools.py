@@ -34,6 +34,8 @@ _DEFAULT_ANALYTICS = {
 
 _NOW = datetime.utcnow()
 _INTRINSIC_REQUEST_CONTEXT = "request_context"
+_DEFAULT_MCP_DATABASE = "mcp-server"
+_DEFAULT_BUSINESS_DATABASE = "business-service"
 _GENERIC_OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -43,6 +45,25 @@ _GENERIC_OUTPUT_SCHEMA = {
     },
     "additionalProperties": True,
 }
+
+
+def _truthy_env(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def resolve_seed_database_name(environ: dict[str, str] | None = None) -> str:
+    """Resolve the MCP tool-catalog seed database with ownership protection."""
+    env = environ or os.environ
+    db_name = env.get("MCP_MONGODB_DATABASE") or env.get("MONGODB_DATABASE") or _DEFAULT_MCP_DATABASE
+    business_db = env.get("BUSINESS_DATABASE") or _DEFAULT_BUSINESS_DATABASE
+
+    if db_name == business_db and not _truthy_env(env.get("ALLOW_MCP_SEED_BUSINESS_DATABASE_FOR_TESTS")):
+        raise RuntimeError(
+            "Refusing to seed MCP tools into the Business Service database. "
+            "Set MCP_MONGODB_DATABASE=mcp-server, or set "
+            "ALLOW_MCP_SEED_BUSINESS_DATABASE_FOR_TESTS=true only for an intentional test."
+        )
+    return db_name
 
 
 def _default_provides(tool: dict) -> list[str]:
@@ -1225,14 +1246,14 @@ async def seed_tools():
         "MONGODB_URI",
         "mongodb://localhost:27017",
     )
-    db_name = os.environ.get("MCP_MONGODB_DATABASE") or os.environ.get("MONGODB_DATABASE", "mcp-server")
+    db_name = resolve_seed_database_name()
 
     client = AsyncIOMotorClient(uri)
     db = client[db_name]
     collection = db["tools"]
 
     print(f"\n{'='*60}")
-    print(f"  OmInsights Tool Seeder — Consolidated Catalog")
+    print("  OmInsights Tool Seeder — Consolidated Catalog")
     print(f"{'='*60}")
     print(f"  Database : {db_name}")
     print(f"  Tools    : {len(TOOLS)}")
@@ -1258,14 +1279,14 @@ async def seed_tools():
         print(f"  ✓ [ cleaned] removed {stale.deleted_count} stale system tool(s)")
 
     # --- Create indexes ---
-    print(f"\n  Creating indexes...")
+    print("\n  Creating indexes...")
     await collection.create_index("slug", unique=True)
     await collection.create_index("vertical")
     await collection.create_index("tier")
     await collection.create_index("enabled")
     await collection.create_index("category")
     await collection.create_index([("vertical", 1), ("tier", 1), ("enabled", 1)])
-    print(f"  ✓ Indexes created")
+    print("  ✓ Indexes created")
 
     # --- Verify ---
     total = await collection.count_documents({})

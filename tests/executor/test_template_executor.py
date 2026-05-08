@@ -33,7 +33,7 @@ class MockLLMClient:
         elif "analyze" in prompt_lower:
             response = "Analysis complete with key findings."
         else:
-            response = f"Mock response for prompt."
+            response = "Mock response for prompt."
         
         # Mock token count
         mock_tokens = (len(prompt) + len(response)) // 4

@@ -23,7 +23,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Import tools module to trigger registration
 import mcp_server.tools  # noqa: F401
 
-from mcp_server.tools import get_all_tools, get_tool_names
 from mcp_server.tools.registry import (get_all_tool_metadata, get_tools_by_layer, get_layer_summary, print_tool_tree, )
 
 

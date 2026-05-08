@@ -24,8 +24,8 @@ async def invalidate_tool_cache(request: Request) -> JSONResponse:
     from mcp_server.registry.tool_registry import get_tool_registry
 
     registry = get_tool_registry()
-    registry.invalidate_cache()
-    logger.info("Tool cache invalidated", business_id=business_id)
+    await registry.invalidate_cache_async()
+    logger.info("Tool cache invalidated", business_id=business_id, cache_layers=["memory", "redis"])
     return JSONResponse({"success": True, "message": f"Cache invalidated for business {business_id}"})
 
 
