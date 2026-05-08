@@ -4,6 +4,8 @@
 > **Port:** 8001  
 > **Status:** Production Ready (8.5/10)
 
+For first-run setup, CodeArtifact access, local commands, and shared-layer override instructions, see `CONTRIBUTING.md`.
+
 ---
 
 ## What Is This?
