@@ -10,6 +10,7 @@ AWS_REGION ?= ap-south-1
 CODEARTIFACT_DOMAIN ?= ominsights
 CODEARTIFACT_REPOSITORY ?= ominsights-python
 CODEARTIFACT_DOMAIN_OWNER ?= 119623945317
+LOAD_ENV := if [ -f .env ]; then set -a; source .env; set +a; fi
 
 BLUE := \033[96m
 GREEN := \033[92m
@@ -30,16 +31,16 @@ install-local-shared: ## Override packaged shared layer with sibling editable ch
 	@$(PIP) install -e ../ominsights-shared
 
 run: ## Run MCP server locally on port $(PORT)
-	@bash -lc 'if [ -f .env ]; then set -a; source .env; set +a; fi; $(PYTHON) -m mcp_server.app --transport "$${MCP_TRANSPORT:-$(TRANSPORT)}" --port "$${MCP_PORT:-$(PORT)}"'
+	@bash -lc '$(LOAD_ENV); $(PYTHON) -m mcp_server.app --transport "$${MCP_TRANSPORT:-$(TRANSPORT)}" --port "$${MCP_PORT:-$(PORT)}"'
 
 test: ## Run the MCP test suite
 	@$(PYTEST) -q
 
 verify: ## Verify core app helpers import without starting the server
-	@$(PYTHON) -c "from mcp_server.app import normalize_transport; assert normalize_transport('http') == 'streamable-http'; print('mcp-server import smoke passed')"
+	@bash -lc '$(LOAD_ENV); $(PYTHON) -c "from mcp_server.app import normalize_transport; assert normalize_transport('\''http'\'') == '\''streamable-http'\''; print('\''mcp-server import smoke passed'\'')"'
 
 seed-tools: ## Seed local MCP tool definitions into MongoDB
-	@bash -lc 'if [ -f .env ]; then set -a; source .env; set +a; fi; $(PYTHON) -m scripts.seed_tools'
+	@bash -lc '$(LOAD_ENV); $(PYTHON) -m scripts.seed_tools'
 
 clean: ## Remove local caches and build artifacts
 	@rm -rf build dist .pytest_cache .ruff_cache
