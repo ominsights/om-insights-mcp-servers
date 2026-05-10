@@ -130,7 +130,9 @@ def _create_resolver_registry(
 	return registry
 
 
-def _create_handler_registry(document_search_handler: DocumentSearchHandler, ) -> HandlerRegistry:
+def _create_handler_registry(
+	document_search_handler: DocumentSearchHandler,
+) -> HandlerRegistry:
 	"""Factory function to create and populate handler registry."""
 	registry=HandlerRegistry()
 	registry.register(document_search_handler)
@@ -203,8 +205,11 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# ═══════════════════════════════════════════════════════════════════════════
 	
 	document_search_handler=providers.Singleton(DocumentSearchHandler, db=business_db, vector_store=vector_store, )
-	
-	handler_registry=providers.Singleton(_create_handler_registry, document_search_handler=document_search_handler, )
+
+	handler_registry=providers.Singleton(
+		_create_handler_registry,
+		document_search_handler=document_search_handler,
+	)
 	
 	native_executor=providers.Singleton(NativeExecutor, handler_registry=handler_registry,
 										resolver_registry=resolver_registry, )
