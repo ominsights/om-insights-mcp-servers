@@ -8,13 +8,14 @@ tools for other verticals unless pruning is explicitly requested.
 
 Run: python -m scripts.seed_tools
 
-Current seed set (5 tools):
+Current seed set (6 tools):
   GENERIC (all verticals):
     document_search     — Native hybrid search across uploaded documents
     document_analyzer   — Summarize, Q&A, key points for any document
 
   LEGAL (vertical-owned):
     legal_order_obligation_extraction — Extract court directions from order PDFs
+    legal_readiness_augmentation      — Add sourced readiness augmentation sections
     precedent_research               — Indian legal authority search and analysis
     legal_risk_analyzer              — Identify legal risks and exposure from matter documents
 
@@ -22,6 +23,7 @@ Model assignment:
   document_analyzer:                  gpt-4.1-mini (fast, cheap, good enough for summaries)
   precedent_research:                 gpt-4.1-mini (research synthesis)
   legal_order_obligation_extraction:  gpt-4.1 (precision extraction, conservative)
+  legal_readiness_augmentation:       gpt-4.1 (source-cited readiness augmentation)
   legal_risk_analyzer:                gpt-4.1 (deep analysis, nuanced reasoning)
 """
 
@@ -102,6 +104,98 @@ _LEGAL_ORDER_OBLIGATION_OUTPUT_SCHEMA = {
         },
     },
     "required": ["status", "degradation_level", "candidates"],
+    "additionalProperties": True,
+}
+
+_LEGAL_READINESS_AUGMENTATION_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+        "degradation_level": {"type": "string", "enum": ["none", "partial", "full"]},
+        "degraded_reason": {"type": ["string", "null"]},
+        "degraded_sections": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "enum": ["last_order_summary", "next_hearing_preparation", "missing_untrusted_inputs"],
+            },
+        },
+        "coverage_estimate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "sections": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "section_key": {
+                        "type": "string",
+                        "enum": ["last_order_summary", "next_hearing_preparation", "missing_untrusted_inputs"],
+                    },
+                    "title": {"type": "string", "minLength": 1, "maxLength": 80},
+                    "content": {"type": "string", "minLength": 1, "maxLength": 1200},
+                    "items": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": {"type": "string", "minLength": 1, "maxLength": 80},
+                                "value": {"type": "string", "minLength": 1, "maxLength": 300},
+                                "source_refs": {
+                                    "type": "array",
+                                    "items": {"type": "string", "minLength": 1},
+                                },
+                                "trust_state": {
+                                    "type": "string",
+                                    "enum": ["ai_extracted_needs_review", "cannot_determine"],
+                                },
+                            },
+                            "required": ["label", "value", "source_refs", "trust_state"],
+                            "additionalProperties": True,
+                        },
+                    },
+                    "source_document_ids": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1},
+                    },
+                    "source_refs": {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1},
+                    },
+                    "trust_state": {
+                        "type": "string",
+                        "enum": ["ai_extracted_needs_review", "cannot_determine"],
+                    },
+                    "confidence": {
+                        "type": "string",
+                        "enum": ["high", "medium", "low", "cannot_determine"],
+                    },
+                    "assumptions": {
+                        "type": "array",
+                        "items": {"type": "string", "maxLength": 300},
+                    },
+                    "cannot_determine": {
+                        "type": "array",
+                        "items": {"type": "string", "maxLength": 300},
+                    },
+                    "warnings": {
+                        "type": "array",
+                        "items": {"type": "string", "maxLength": 300},
+                    },
+                },
+                "required": [
+                    "section_key",
+                    "title",
+                    "content",
+                    "source_refs",
+                    "trust_state",
+                    "confidence",
+                ],
+                "additionalProperties": True,
+            },
+        },
+    },
+    "required": ["status", "degradation_level", "sections"],
     "additionalProperties": True,
 }
 
@@ -508,7 +602,125 @@ TOOLS: list[dict] = [
         "created_by": "system",
     },
     # -----------------------------------------------------------------------
-    # 4. precedent_research — Template (legal vertical)
+    # 4. legal_readiness_augmentation — Template (legal vertical)
+    # -----------------------------------------------------------------------
+    {
+        "_id": "tool_legal_readiness_augmentation",
+        "name": "Legal Readiness Augmentation",
+        "slug": "legal_readiness_augmentation",
+        "description": (
+            "Add bounded, source-cited AI augmentation sections to a deterministic Legal matter "
+            "readiness packet. Produces last order summary, next hearing preparation, and "
+            "missing/untrusted input sections only. Never generates the full packet or readiness scores."
+        ),
+        "short_description": "Add sourced AI sections to a deterministic hearing-readiness packet.",
+        "version": "1.0.0",
+        "vertical": "legal",
+        "category": "extraction",
+        "tier": "free",
+        "tags": ["legal", "readiness", "hearing", "augmentation", "source_cited", "indian_law"],
+        "usage_examples": [
+            "Augment this readiness packet with sourced missing inputs",
+            "Summarize the last order using only linked order PDFs",
+            "Prepare a source-cited checklist for the next hearing",
+            "Identify missing or untrusted matter inputs before court",
+        ],
+        "selection_hint": (
+            "Use only for Business Service readiness augmentation workflows where BS has already "
+            "assembled a bounded MatterReadinessContext and exact matter-linked document_ids."
+        ),
+        "similar_tools_note": (
+            "legal_order_obligation_extraction extracts obligation candidates from orders; "
+            "legal_readiness_augmentation adds reviewable packet sections from already-scoped matter context."
+        ),
+        "output_format_hint": "Returns three or fewer structured readiness sections with source refs and cannot-determine notes.",
+        "success_criteria": (
+            "Every factual statement is backed by source_refs or marked cannot_determine. "
+            "No readiness percentage, legal strategy, client draft, or speculative next-step advice."
+        ),
+        "timeout_class": "slow",
+        "side_effect": "read",
+        "icon": "list-checks",
+        "display_order": 4,
+        "is_featured": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Business Service assembled readiness augmentation instruction and bounded context.",
+                },
+                "document_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "description": "Exact matter-linked document IDs CE/MCP may search.",
+                },
+                "project_id": {
+                    "type": "string",
+                    "description": "Optional project ID for tenant-scoped document metadata.",
+                },
+                "token_budget": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "description": "Maximum output tokens available for this augmentation run.",
+                },
+                "matter_context": {
+                    "type": "object",
+                    "description": "Optional bounded matter context. BS also embeds this in query for compatibility.",
+                },
+            },
+            "required": ["query", "document_ids"],
+        },
+        "output_schema": _LEGAL_READINESS_AUGMENTATION_OUTPUT_SCHEMA,
+        "implementation": {
+            "type": "template",
+            "enforce_output_schema": True,
+            "system_prompt": (
+                "You are a senior Indian litigation readiness assistant. The deterministic packet is "
+                "the product truth; your role is only to add bounded, source-cited augmentation. "
+                "Generate at most three sections: last_order_summary, next_hearing_preparation, and "
+                "missing_untrusted_inputs. Do not generate a readiness score or percentage. Do not draft "
+                "client messages, legal strategy, risk scoring, or a speculative likely next procedural step. "
+                "Use only the scoped document excerpts and bounded matter context supplied by Business Service. "
+                "Every factual statement must cite source_refs from the context or document excerpts. If a fact "
+                "cannot be sourced, put it in cannot_determine instead of guessing. Missing PDFs, unproven "
+                "obligations, stale court sync, cannot_determine items, and unreviewed AI suggestions belong in "
+                "missing_untrusted_inputs. Return JSON only that conforms to the declared output schema."
+            ),
+            "prompt_template": (
+                "{query}\n\n"
+                "Scoped document excerpts:\n{evidence_chunks:}\n\n"
+                "Resolved scoped document text:\n{document_texts:}\n\n"
+                "{document_text:}\n\n"
+                "Optional structured matter context:\n{matter_context:}\n\n"
+                "If scoped document text is unavailable, still use the bounded matter context for "
+                "missing_untrusted_inputs and mark document-based conclusions as cannot_determine."
+            ),
+            "model": "gpt-4.1",
+            "max_tokens": 3000,
+            "temperature": 0.1,
+        },
+        "requires": ["evidence_chunks"],
+        "provides": ["readiness_augmentation_sections"],
+        "input_contract": {
+            "accepted_context": {
+                "evidence_chunks": {
+                    "max_tokens": 6000,
+                    "max_items": 12,
+                    "prefer": "top_ranked",
+                }
+            }
+        },
+        "enabled": True,
+        "deprecated": False,
+        "analytics": _DEFAULT_ANALYTICS.copy(),
+        "created_at": _NOW,
+        "updated_at": _NOW,
+        "created_by": "system",
+    },
+    # -----------------------------------------------------------------------
+    # 5. precedent_research — Template (legal vertical)
     # -----------------------------------------------------------------------
     {
         "_id": "tool_precedent_research",
@@ -549,7 +761,7 @@ TOOLS: list[dict] = [
         "timeout_class": "standard",
         "side_effect": "read",
         "icon": "book-open",
-        "display_order": 4,
+        "display_order": 5,
         "is_featured": True,
         "input_schema": {
             "type": "object",
@@ -624,7 +836,7 @@ TOOLS: list[dict] = [
         "created_by": "system",
     },
     # -----------------------------------------------------------------------
-    # 5. legal_risk_analyzer — Template (legal vertical)
+    # 6. legal_risk_analyzer — Template (legal vertical)
     # -----------------------------------------------------------------------
     {
         "_id": "tool_legal_risk_analyzer",
@@ -665,7 +877,7 @@ TOOLS: list[dict] = [
         "timeout_class": "slow",
         "side_effect": "read",
         "icon": "alert-triangle",
-        "display_order": 5,
+        "display_order": 6,
         "is_featured": True,
         "input_schema": {
             "type": "object",
