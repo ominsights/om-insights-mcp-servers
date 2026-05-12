@@ -15,6 +15,10 @@ from mcp_server.models.tool import Tool
 
 class MockLLMClient:
     """Mock LLM client for testing - returns predictable responses."""
+
+    def __init__(self, response: str | None = None):
+        self.response = response
+        self.calls: list[dict[str, Any]] = []
     
     async def invoke(
         self,
@@ -26,6 +30,9 @@ class MockLLMClient:
         temperature: float
     ) -> tuple[str, int]:
         """Return mock response based on prompt content."""
+        self.calls.append({"prompt": prompt, "model": model, "max_tokens": max_tokens, "temperature": temperature})
+        if self.response is not None:
+            return self.response, max_tokens
         prompt_lower = prompt.lower()
         
         if "summarize" in prompt_lower:
@@ -62,6 +69,26 @@ class MockDocumentResolver(BaseResolver):
         return self._mock_content
 
 
+class MockMultiDocumentResolver(BaseResolver):
+    """Mock multi-document resolver for extraction contract tests."""
+
+    @property
+    def resolver_type(self) -> str:
+        return "multi_document"
+
+    @property
+    def input_field(self) -> str:
+        return "document_ids"
+
+    @property
+    def output_field(self) -> str:
+        return "document_texts"
+
+    async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> list[dict[str, str]]:
+        assert context["token_budget"] == 800
+        return [{"document_id": doc_id, "content": "ORDER: respondent shall file reply in two weeks."} for doc_id in input_value]
+
+
 def create_test_tool(
     prompt_template: str = "Summarize: {document_text}",
     system_prompt: str = "You are a helpful assistant."
@@ -90,6 +117,40 @@ def create_test_tool(
             "temperature": 0.3
         }
     )
+
+
+def create_structured_tool() -> Tool:
+    tool = create_test_tool(prompt_template="{query}", system_prompt="Return JSON")
+    tool.slug = "legal_order_obligation_extraction"
+    tool.name = "legal_order_obligation_extraction"
+    tool.input_schema = {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string"},
+            "document_ids": {"type": "array", "items": {"type": "string"}},
+            "token_budget": {"type": "integer"},
+        },
+        "required": ["query"],
+    }
+    tool.output_schema = {
+        "type": "object",
+        "properties": {
+            "status": {"type": "string"},
+            "degradation_level": {"type": "string"},
+            "candidates": {"type": "array"},
+        },
+        "required": ["status", "degradation_level", "candidates"],
+    }
+    tool.implementation = {
+        "type": "template",
+        "prompt_template": "{query}\n\n{document_texts:}",
+        "system_prompt": "Return JSON",
+        "model": "gpt-4.1",
+        "max_tokens": 4000,
+        "temperature": 0.1,
+        "enforce_output_schema": True,
+    }
+    return tool
 
 
 @pytest.fixture
@@ -145,6 +206,27 @@ class TestTemplateExecutor:
         assert "response" in result.data
         # No resolver should be applied since document_text is provided
         assert "document" not in result.resolvers_applied
+
+    @pytest.mark.asyncio
+    async def test_execute_with_scoped_document_ids_resolves_document_texts(self):
+        registry = ResolverRegistry()
+        registry.register(MockMultiDocumentResolver())
+        llm = MockLLMClient(
+            response='{"status":"completed","degradation_level":"none","candidates":[]}'
+        )
+        executor = TemplateExecutor(llm_client=llm, resolver_registry=registry)
+        tool = create_structured_tool()
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "biz-1"},
+            {"query": "Extract obligations", "document_ids": ["doc-a"], "token_budget": 800},
+        )
+
+        assert result.success is True
+        assert "multi_document" in result.resolvers_applied
+        assert "ORDER: respondent shall file reply" in llm.calls[0]["prompt"]
+        assert llm.calls[0]["max_tokens"] == 800
     
     @pytest.mark.asyncio
     async def test_execute_missing_template(self, executor):
@@ -200,6 +282,49 @@ class TestTemplateExecutor:
         assert "- apple" in result
         assert "- banana" in result
         assert "- cherry" in result
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_returns_structured_data_and_caps_tokens(self, resolver_registry):
+        llm = MockLLMClient('{"status":"completed","degradation_level":"none","candidates":[]}')
+        executor = TemplateExecutor(llm_client=llm, resolver_registry=resolver_registry)
+
+        result = await executor.execute(
+            create_structured_tool(),
+            {"business_id": "test_business"},
+            {"query": "Extract", "token_budget": 1200},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["status"] == "completed"
+        assert llm.calls[-1]["max_tokens"] == 1200
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_rejects_invalid_json(self, resolver_registry):
+        llm = MockLLMClient('Here is JSON: {"status":"completed","candidates":[]}')
+        executor = TemplateExecutor(llm_client=llm, resolver_registry=resolver_registry)
+
+        with pytest.raises(TemplateExecutionError) as exc_info:
+            await executor.execute(
+                create_structured_tool(),
+                {"business_id": "test_business"},
+                {"query": "Extract"},
+            )
+
+        assert exc_info.value.error_code == "INVALID_JSON_OUTPUT"
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_rejects_schema_mismatch(self, resolver_registry):
+        llm = MockLLMClient('{"status":"completed","candidates":[]}')
+        executor = TemplateExecutor(llm_client=llm, resolver_registry=resolver_registry)
+
+        with pytest.raises(TemplateExecutionError) as exc_info:
+            await executor.execute(
+                create_structured_tool(),
+                {"business_id": "test_business"},
+                {"query": "Extract"},
+            )
+
+        assert exc_info.value.error_code == "OUTPUT_SCHEMA_VALIDATION_FAILED"
 
 
 class TestResolverRegistry:

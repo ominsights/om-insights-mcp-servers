@@ -55,9 +55,67 @@ _GENERIC_OUTPUT_SCHEMA = {
     "additionalProperties": True,
 }
 
+_LEGAL_ORDER_OBLIGATION_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+        "degradation_level": {"type": "string", "enum": ["none", "partial", "full"]},
+        "degraded_reason": {"type": ["string", "null"]},
+        "pages_analyzed": {"type": "integer", "minimum": 0},
+        "pages_total": {"type": ["integer", "null"], "minimum": 0},
+        "pages_unreadable": {"type": "array", "items": {"type": ["integer", "string"]}},
+        "language_confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "coverage_estimate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "candidates": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string", "minLength": 1},
+                    "responsible_party": {"type": ["string", "null"]},
+                    "due_date": {"type": ["string", "null"]},
+                    "priority": {"type": "string", "enum": ["normal", "high"]},
+                    "source_document_ids": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"type": "string", "minLength": 1},
+                    },
+                    "source_refs": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {"type": "string", "minLength": 1},
+                    },
+                    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                    "reasoning_summary": {"type": "string", "minLength": 1},
+                    "condition": {"type": ["string", "null"]},
+                    "proof_required": {"type": ["string", "null"]},
+                },
+                "required": [
+                    "description",
+                    "source_document_ids",
+                    "source_refs",
+                    "confidence",
+                    "reasoning_summary",
+                ],
+                "additionalProperties": True,
+            },
+        },
+    },
+    "required": ["status", "degradation_level", "candidates"],
+    "additionalProperties": True,
+}
+
 
 def _truthy_env(value: str | None) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _redacted_mongo_uri(uri: str) -> str:
+    if "@" not in uri:
+        return uri
+    scheme, _, rest = uri.partition("://")
+    _, _, host = rest.rpartition("@")
+    return f"{scheme}://***:***@{host}" if scheme and host else "mongodb://***"
 
 
 def resolve_seed_database_name(environ: dict[str, str] | None = None) -> str:
@@ -383,31 +441,49 @@ TOOLS: list[dict] = [
                 "document_ids": {
                     "type": "array",
                     "items": {"type": "string"},
+                    "minItems": 1,
                     "description": "IDs of the court order documents to analyze.",
                 },
                 "project_id": {
                     "type": "string",
                     "description": "Project/matter ID to scope the extraction.",
                 },
+                "token_budget": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "description": "Maximum output tokens available for this extraction run.",
+                },
             },
-            "required": ["query"],
+            "required": ["query", "document_ids"],
         },
+        "output_schema": _LEGAL_ORDER_OBLIGATION_OUTPUT_SCHEMA,
         "implementation": {
             "type": "template",
+            "enforce_output_schema": True,
             "system_prompt": (
                 "You are a senior Indian litigation associate with deep experience in extracting "
                 "court directions from orders across all Indian courts and tribunals. You are "
                 "conservative and source-linked in your extraction. Focus on the operative portion "
                 "of the order. Never invent directions that are not explicitly stated. Use "
                 "cannot_determine when the order is ambiguous or the relevant portion is not available. "
-                "Identify: (1) specific directions to each party, (2) timelines and deadlines, "
-                "(3) conditions and consequences of non-compliance, (4) costs or monetary directions, "
-                "(5) liberty granted, and (6) next date or listing directions."
+                "Weight the final operative paragraphs above narrative facts. Extract only actionable "
+                "directions to a party or counsel: file, serve, pay, produce, comply, appear, take steps, "
+                "remove objections, deposit, or do/not do a specific act. Exclude pure registry/court-staff "
+                "directions, routine listing dates, 'heard counsel', case history, liberty to apply without "
+                "a concrete action, and generic observations. Preserve conditional directions as one candidate "
+                "with the condition field. Mark peremptory, last opportunity, positively, costs, dismissed on "
+                "non-compliance, or no further adjournment as high priority. Normalize dates only when the "
+                "order gives enough information; otherwise use null and explain uncertainty. Return JSON only "
+                "that conforms to the declared output schema."
             ),
             "prompt_template": (
                 "{query}\n\n"
                 "Document excerpts from the scoped order PDFs:\n{evidence_chunks:}\n\n"
-                "{document_text:}"
+                "Resolved order document text:\n{document_texts:}\n\n"
+                "{document_text:}\n\n"
+                "If the resolved document text contains only errors or no order content, return valid JSON with "
+                "status \"failed\", degradation_level \"full\", degraded_reason explaining that no document content "
+                "was available, and candidates []."
             ),
             "model": "gpt-4.1",
             "max_tokens": 4000,
@@ -687,7 +763,7 @@ async def seed_tools() -> None:
     mongo_uri = os.environ.get("MONGODB_URI", "mongodb://localhost:27017")
     db_name = resolve_seed_database_name()
 
-    print(f"Connecting to MongoDB: {mongo_uri}")
+    print(f"Connecting to MongoDB: {_redacted_mongo_uri(mongo_uri)}")
     print(f"Target database: {db_name}")
 
     client: AsyncIOMotorClient = AsyncIOMotorClient(mongo_uri)

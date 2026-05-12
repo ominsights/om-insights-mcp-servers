@@ -30,6 +30,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from starlette.applications import Starlette
 
 from mcp_server.di import ExecutorContainer, load_config
+from mcp_server.executor.embeddings import validate_embedding_runtime_contract
 from shared_layer.logging import StructuredLogger
 from shared_layer.utils import safe_mongodb_target
 
@@ -142,6 +143,7 @@ async def server_lifespan(server: FastMCP):
 		_config=load_config()
 		logger.info("Configuration loaded", server_version=_config.get("server", {}).get("version", "unknown"),
 					aws_region=_config.get("aws", {}).get("region", "unknown"))
+		validate_embedding_runtime_contract()
 		
 		# ═══════════════════════════════════════════════════════════════════════════
 		# 2. Connect to MongoDB

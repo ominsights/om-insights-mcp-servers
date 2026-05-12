@@ -35,7 +35,13 @@ from mcp_server.executor.handlers import HandlerRegistry
 from mcp_server.executor.handlers.core import DocumentSearchHandler
 from mcp_server.executor.llm_client import create_llm_client
 from mcp_server.executor.native_executor import NativeExecutor
-from mcp_server.executor.resolvers import ResolverRegistry, AutoDocumentResolver, DocumentResolver, ClientResolver
+from mcp_server.executor.resolvers import (
+	ResolverRegistry,
+	AutoDocumentResolver,
+	DocumentResolver,
+	MultiDocumentResolver,
+	ClientResolver,
+)
 from mcp_server.executor.template_executor import TemplateExecutor
 from shared_layer.logging import StructuredLogger
 
@@ -117,6 +123,7 @@ def _create_llm_client():
 def _create_resolver_registry(
 	auto_document_resolver: AutoDocumentResolver,
 	document_resolver: DocumentResolver,
+	multi_document_resolver: MultiDocumentResolver,
 	client_resolver: ClientResolver,
 ) -> ResolverRegistry:
 	"""Factory function to create and populate resolver registry."""
@@ -125,8 +132,10 @@ def _create_resolver_registry(
 	registry.register(auto_document_resolver)
 	# Document resolver runs AFTER: resolves document_id → document_text
 	registry.register(document_resolver)
+	# Multi-document resolver handles explicit scoped document lists.
+	registry.register(multi_document_resolver)
 	registry.register(client_resolver)
-	logger.info("Resolver registry initialized", resolvers=["auto_document", "document", "client"])
+	logger.info("Resolver registry initialized", resolvers=["auto_document", "document", "multi_document", "client"])
 	return registry
 
 
@@ -175,6 +184,9 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	document_resolver=providers.Singleton(DocumentResolver, db=business_db, max_chunks=config.resolver.max_chunks,
 										  max_content_length=config.resolver.max_content_length, )
 	
+	multi_document_resolver=providers.Singleton(MultiDocumentResolver, db=business_db,
+												max_chunks=config.resolver.max_chunks, )
+
 	client_resolver=providers.Singleton(ClientResolver, db=db, )
 	
 	auto_document_resolver=providers.Singleton(AutoDocumentResolver, db=business_db, )
@@ -182,6 +194,7 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	resolver_registry=providers.Singleton(_create_resolver_registry,
 										  auto_document_resolver=auto_document_resolver,
 										  document_resolver=document_resolver,
+										  multi_document_resolver=multi_document_resolver,
 										  client_resolver=client_resolver, )
 	
 	# ═══════════════════════════════════════════════════════════════════════════
