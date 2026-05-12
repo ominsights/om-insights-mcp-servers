@@ -12,8 +12,26 @@ def test_legal_order_obligation_tool_declares_structured_output_contract():
 	assert "document_texts" in tool["implementation"]["prompt_template"]
 	assert "candidates" in tool["output_schema"]["properties"]
 	candidate_schema = tool["output_schema"]["properties"]["candidates"]["items"]
+	candidate_properties = candidate_schema["properties"]
 	assert "source_document_ids" in candidate_schema["required"]
 	assert "source_refs" in candidate_schema["required"]
+	for field in [
+		"lawyer_action",
+		"obligation_kind",
+		"relevance",
+		"urgency_reason",
+		"non_compliance_risk",
+		"appears_repeated",
+		"likely_already_addressed",
+		"is_obligation",
+	]:
+		assert field in candidate_properties
+	assert candidate_properties["lawyer_action"]["maxLength"] == 80
+	prompt = tool["implementation"]["system_prompt"].lower()
+	assert "lawyer_action" in prompt
+	assert "costs_payment" in prompt
+	assert "appears_repeated" in prompt
+	assert "is_obligation false" in prompt
 
 
 def test_legal_readiness_augmentation_tool_declares_v1_contract():

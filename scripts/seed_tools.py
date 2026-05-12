@@ -74,9 +74,37 @@ _LEGAL_ORDER_OBLIGATION_OUTPUT_SCHEMA = {
                 "type": "object",
                 "properties": {
                     "description": {"type": "string", "minLength": 1},
+                    "lawyer_action": {
+                        "type": ["string", "null"],
+                        "maxLength": 80,
+                        "description": "Short task phrasing for the lawyer, 80 characters or fewer.",
+                    },
+                    "obligation_kind": {
+                        "type": ["string", "null"],
+                        "enum": [
+                            "filing",
+                            "payment",
+                            "appearance",
+                            "production",
+                            "compliance",
+                            "deposit",
+                            "costs_payment",
+                            "other",
+                            None,
+                        ],
+                    },
                     "responsible_party": {"type": ["string", "null"]},
+                    "relevance": {
+                        "type": ["string", "null"],
+                        "enum": ["our_side", "opponent_side", "both", "unclear", None],
+                    },
                     "due_date": {"type": ["string", "null"]},
                     "priority": {"type": "string", "enum": ["normal", "high"]},
+                    "urgency_reason": {"type": ["string", "null"], "maxLength": 300},
+                    "non_compliance_risk": {"type": ["string", "null"], "maxLength": 300},
+                    "appears_repeated": {"type": ["boolean", "null"]},
+                    "likely_already_addressed": {"type": ["boolean", "null"]},
+                    "is_obligation": {"type": ["boolean", "null"]},
                     "source_document_ids": {
                         "type": "array",
                         "minItems": 1,
@@ -566,9 +594,22 @@ TOOLS: list[dict] = [
                 "directions, routine listing dates, 'heard counsel', case history, liberty to apply without "
                 "a concrete action, and generic observations. Preserve conditional directions as one candidate "
                 "with the condition field. Mark peremptory, last opportunity, positively, costs, dismissed on "
-                "non-compliance, or no further adjournment as high priority. Normalize dates only when the "
-                "order gives enough information; otherwise use null and explain uncertainty. Return JSON only "
-                "that conforms to the declared output schema."
+                "non-compliance, or no further adjournment as high priority. For each candidate, also produce "
+                "lawyer_action: a short task-oriented phrasing, 80 characters or fewer, such as "
+                "'File written statement by 15 June 2026' instead of full court wording. Use the matter context "
+                "client_role to mark relevance: our_side when the direction is to the represented party, "
+                "opponent_side when it is to the opposing party, both for all parties, and unclear when not "
+                "determinable. If the timeline shows the same direction at a prior hearing, mark "
+                "appears_repeated true. If existing_obligations_summary shows a verified or edited obligation "
+                "matching this direction, mark likely_already_addressed true. Mark is_obligation false for pure "
+                "disposition facts, case history, or informational statements that are not actionable party "
+                "directions. Detect costs imposed on a party as a separate candidate with obligation_kind "
+                "costs_payment. For urgency_reason, compare due_date or timing against the matter's next_date "
+                "where available. For non_compliance_risk, state only source-supported practical consequences "
+                "such as proceeding ex-parte, costs, dismissal, or loss of opportunity; use null if the order "
+                "does not support a consequence. Normalize dates only when the order gives enough information; "
+                "otherwise use null and explain uncertainty. Return JSON only that conforms to the declared "
+                "output schema."
             ),
             "prompt_template": (
                 "{query}\n\n"
