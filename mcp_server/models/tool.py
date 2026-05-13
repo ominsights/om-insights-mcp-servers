@@ -16,7 +16,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional, Dict, Any, List, Union, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from shared_layer.model import MongoModel
 
@@ -80,9 +80,37 @@ class ToolAnalytics(BaseModel):
 	
 	total_executions: int=Field(default=0, description="All-time executions")
 	executions_this_month: int=Field(default=0, description="This month's executions")
-	success_rate: float=Field(default=1.0, description="Success rate 0-1")
-	avg_latency_ms: float=Field(default=0.0, description="Average latency")
+	total_successes: int=Field(default=0, description="All-time successful executions")
+	total_latency_ms: int=Field(default=0, description="All-time cumulative execution latency")
+	success_rate: float=Field(default=1.0, description="Derived success rate 0-1")
+	avg_latency_ms: float=Field(default=0.0, description="Derived average latency")
 	last_executed_at: Optional[datetime]=Field(None, description="Last execution time")
+
+	@model_validator(mode="before")
+	@classmethod
+	def _backfill_raw_counters(cls, data: Any) -> Any:
+		"""Infer raw counters from legacy pre-computed fields when needed."""
+		if not isinstance(data, dict):
+			return data
+		values=dict(data)
+		total=int(values.get("total_executions") or 0)
+		if total > 0 and "total_successes" not in values:
+			values["total_successes"]=int(round(float(values.get("success_rate", 1.0) or 0.0) * total))
+		if total > 0 and "total_latency_ms" not in values:
+			values["total_latency_ms"]=int(round(float(values.get("avg_latency_ms", 0.0) or 0.0) * total))
+		return values
+
+	@model_validator(mode="after")
+	def _derive_rates(self) -> "ToolAnalytics":
+		"""Expose rates from atomic counters instead of stored read-modify-write values."""
+		if self.total_executions <= 0:
+			self.success_rate=1.0
+			self.avg_latency_ms=0.0
+			return self
+		successes=max(0, min(self.total_successes, self.total_executions))
+		self.success_rate=successes / self.total_executions
+		self.avg_latency_ms=max(0, self.total_latency_ms) / self.total_executions
+		return self
 
 
 class Tool(MongoModel):
@@ -221,3 +249,12 @@ class Tool(MongoModel):
 				"output_format_hint": self.output_format_hint, "success_criteria": self.success_criteria,
 				"contract_role": self.contract_role, "selection_visibility": self.selection_visibility,
 				"side_effect": self.side_effect, "implementation_type": self.implementation_type.value}
+
+	def to_mongo_dict(self) -> Dict[str, Any]:
+		"""Serialize tool while keeping derived analytics fields out of storage."""
+		data=super().to_mongo_dict()
+		analytics=data.get("analytics")
+		if isinstance(analytics, dict):
+			analytics.pop("success_rate", None)
+			analytics.pop("avg_latency_ms", None)
+		return data

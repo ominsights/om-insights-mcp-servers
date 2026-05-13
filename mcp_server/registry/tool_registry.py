@@ -26,7 +26,7 @@ Usage:
     tool = await registry.get_tool("document_search")
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -332,29 +332,19 @@ class ToolRegistry:
 			business_id: Business that executed (for future per-business analytics)
 		"""
 		try:
-			# Atomic update
-			await self.collection.update_one({"_id": tool_id}, {
-				"$inc": {"analytics.total_executions": 1, "analytics.executions_this_month": 1},
-				"$set": {"analytics.last_executed_at": datetime.utcnow()}})
-			
-			# Update success rate (simplified - in production use aggregation)
-			if not success:
-				tool=await self.get_tool(tool_id, business_id=business_id)
-				if tool:
-					total=tool.analytics.total_executions + 1
-					current_successes=int(tool.analytics.success_rate * tool.analytics.total_executions)
-					new_rate=current_successes / total if total > 0 else 1.0
-					
-					await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.success_rate": new_rate}})
-			
-			# Update average latency (exponential moving average)
-			tool=await self.get_tool(tool_id, business_id=business_id)
-			if tool and tool.analytics.avg_latency_ms > 0:
-				alpha=0.1  # Smoothing factor
-				new_avg=alpha * latency_ms + (1 - alpha) * tool.analytics.avg_latency_ms
-				await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.avg_latency_ms": new_avg}})
-			else:
-				await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.avg_latency_ms": latency_ms}})
+			await self.collection.update_one(
+				{"_id": tool_id},
+				{
+					"$inc": {
+						"analytics.total_executions": 1,
+						"analytics.executions_this_month": 1,
+						"analytics.total_successes": 1 if success else 0,
+						"analytics.total_latency_ms": int(latency_ms or 0),
+					},
+					"$set": {"analytics.last_executed_at": datetime.now(timezone.utc)},
+					"$unset": {"analytics.success_rate": "", "analytics.avg_latency_ms": ""},
+				},
+			)
 			
 			# NOTE: Do NOT invalidate cache here. Analytics updates change counters,
 			# not tool definitions. Cache holds definitions (name, schema, prompt).

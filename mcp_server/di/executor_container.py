@@ -33,7 +33,7 @@ from dependency_injector import containers, providers
 
 from mcp_server.executor.handlers import HandlerRegistry
 from mcp_server.executor.handlers.core import DocumentSearchHandler
-from mcp_server.executor.llm_client import create_llm_client
+from mcp_server.executor.llm import create_llm_client
 from mcp_server.executor.native_executor import NativeExecutor
 from mcp_server.executor.resolvers import (
 	ResolverRegistry,

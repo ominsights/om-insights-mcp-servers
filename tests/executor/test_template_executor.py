@@ -284,6 +284,18 @@ class TestTemplateExecutor:
         assert "- cherry" in result
 
     @pytest.mark.asyncio
+    async def test_fill_template_does_not_expand_braces_inside_user_input(self, executor):
+        """User-provided braces remain literal and are not treated as placeholders."""
+        template = "Question: {query}\nContext: {context:missing}"
+        input_data = {"query": "Compare {other_variable} with {context}", "other_variable": "SHOULD_NOT_APPEAR"}
+
+        result = executor._fill_template(template, input_data)
+
+        assert "Question: Compare {other_variable} with {context}" in result
+        assert "Context: missing" in result
+        assert "SHOULD_NOT_APPEAR" not in result
+
+    @pytest.mark.asyncio
     async def test_enforced_output_schema_returns_structured_data_and_caps_tokens(self, resolver_registry):
         llm = MockLLMClient('{"status":"completed","degradation_level":"none","candidates":[]}')
         executor = TemplateExecutor(llm_client=llm, resolver_registry=resolver_registry)
