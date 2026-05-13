@@ -1,0 +1,84 @@
+{
+  "_id": "tool_document_analyzer",
+  "name": "Document Analyzer",
+  "slug": "document_analyzer",
+  "description": "Summarize, answer questions, generate briefs, or extract key points from any uploaded document. Works across all professional domains — legal agreements, financial statements, consulting reports, or any structured document. Adapts analysis depth based on the requested format.",
+  "short_description": "Summarize, Q&A, brief, or extract key points from any document.",
+  "version": "1.0.0",
+  "vertical": "all",
+  "category": "analysis",
+  "tier": "free",
+  "tags": [
+    "summary",
+    "analysis",
+    "qa",
+    "key_points",
+    "brief",
+    "documents"
+  ],
+  "usage_examples": [
+    "Summarize this agreement",
+    "What are the key obligations in this contract?",
+    "Give me a brief of the order",
+    "Extract the key points from the notice",
+    "Answer: what is the effective date of this agreement?"
+  ],
+  "selection_hint": "Use when the user wants a synthesized understanding of their documents — summaries, answers to specific questions, key point extraction, or briefs. Requires document content to already be retrieved via document_search.",
+  "similar_tools_note": "document_search retrieves raw passages; document_analyzer synthesizes them. For legal-specific extraction (obligations, risks), use the specialized legal tools.",
+  "output_format_hint": "Returns structured analysis in the requested format (summary, Q&A answer, brief, or key points list).",
+  "success_criteria": "Clear, accurate analysis that addresses the user's request with proper source attribution.",
+  "timeout_class": "standard",
+  "side_effect": "read",
+  "icon": "file-text",
+  "display_order": 2,
+  "is_featured": true,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "analysis_type": {
+        "type": "string",
+        "enum": [
+          "summary",
+          "qa",
+          "brief",
+          "key_points"
+        ],
+        "description": "Type of analysis to perform on the document."
+      },
+      "query": {
+        "type": "string",
+        "description": "The question or focus area for the analysis."
+      },
+      "max_length": {
+        "type": "string",
+        "enum": [
+          "brief",
+          "standard",
+          "detailed"
+        ],
+        "description": "Desired length/depth of the analysis output.",
+        "default": "standard"
+      }
+    },
+    "required": [
+      "analysis_type",
+      "query"
+    ]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You are a senior professional analyst with expertise across legal, financial, and consulting domains. You produce clear, accurate, and well-structured analysis of professional documents. Always cite specific sections or clauses when referencing document content. Be precise and avoid speculation beyond what the document states.",
+    "prompt_template": "Analysis type: {analysis_type}\nQuery: {query}\nDesired length: {max_length}\n\nDocument excerpts:\n{evidence_chunks:}\n\n{document_text:}\n\nProvide your analysis based on the above document content.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 3000,
+    "temperature": 0.2
+  },
+  "requires": [
+    "evidence_chunks"
+  ],
+  "provides": [
+    "document_analysis"
+  ],
+  "enabled": true,
+  "deprecated": false
+}

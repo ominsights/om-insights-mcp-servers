@@ -26,7 +26,7 @@ Usage:
     tool = await registry.get_tool("document_search")
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -53,7 +53,7 @@ class ToolCache:
 		"""Check if cache is still valid."""
 		if self._cache_time is None:
 			return False
-		return datetime.utcnow() - self._cache_time < self._ttl
+		return datetime.now(timezone.utc) - self._cache_time < self._ttl
 	
 	def get(self, tool_id: str) -> Optional[Tool]:
 		"""Get a tool from cache."""
@@ -70,13 +70,13 @@ class ToolCache:
 	def set(self, tool_id: str, tool: Tool):
 		"""Set a tool in cache."""
 		self._cache[tool_id]=tool
-		self._cache_time=datetime.utcnow()
+		self._cache_time=datetime.now(timezone.utc)
 	
 	def set_all(self, tools: List[Tool]):
 		"""Set all tools in cache."""
 		self._cache={t.tool_id: t for t in tools}
 		self._all_tools_cache=tools
-		self._cache_time=datetime.utcnow()
+		self._cache_time=datetime.now(timezone.utc)
 	
 	def invalidate(self):
 		"""Invalidate the cache."""
@@ -332,29 +332,19 @@ class ToolRegistry:
 			business_id: Business that executed (for future per-business analytics)
 		"""
 		try:
-			# Atomic update
-			await self.collection.update_one({"_id": tool_id}, {
-				"$inc": {"analytics.total_executions": 1, "analytics.executions_this_month": 1},
-				"$set": {"analytics.last_executed_at": datetime.utcnow()}})
-			
-			# Update success rate (simplified - in production use aggregation)
-			if not success:
-				tool=await self.get_tool(tool_id, business_id=business_id)
-				if tool:
-					total=tool.analytics.total_executions + 1
-					current_successes=int(tool.analytics.success_rate * tool.analytics.total_executions)
-					new_rate=current_successes / total if total > 0 else 1.0
-					
-					await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.success_rate": new_rate}})
-			
-			# Update average latency (exponential moving average)
-			tool=await self.get_tool(tool_id, business_id=business_id)
-			if tool and tool.analytics.avg_latency_ms > 0:
-				alpha=0.1  # Smoothing factor
-				new_avg=alpha * latency_ms + (1 - alpha) * tool.analytics.avg_latency_ms
-				await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.avg_latency_ms": new_avg}})
-			else:
-				await self.collection.update_one({"_id": tool_id}, {"$set": {"analytics.avg_latency_ms": latency_ms}})
+			await self.collection.update_one(
+				{"_id": tool_id},
+				{
+					"$inc": {
+						"analytics.total_executions": 1,
+						"analytics.executions_this_month": 1,
+						"analytics.total_successes": 1 if success else 0,
+						"analytics.total_latency_ms": int(latency_ms or 0),
+					},
+					"$set": {"analytics.last_executed_at": datetime.now(timezone.utc)},
+					"$unset": {"analytics.success_rate": "", "analytics.avg_latency_ms": ""},
+				},
+			)
 			
 			# NOTE: Do NOT invalidate cache here. Analytics updates change counters,
 			# not tool definitions. Cache holds definitions (name, schema, prompt).
@@ -374,7 +364,7 @@ class ToolRegistry:
 		
 		if self._redis:
 			try:
-				generation=datetime.utcnow().isoformat(timespec="microseconds")
+				generation=datetime.now(timezone.utc).isoformat(timespec="microseconds")
 				await self._redis.delete(_TOOLS_REDIS_KEY)
 				await self._redis.setex(_TOOLS_GENERATION_REDIS_KEY, 86400, generation)
 				self._seen_cache_generation=generation

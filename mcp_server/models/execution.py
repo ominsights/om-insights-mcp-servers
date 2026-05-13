@@ -6,7 +6,7 @@ Execution logs for analytics, debugging, and billing.
 Every tool execution is logged.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 
 from pydantic import Field
@@ -59,4 +59,4 @@ class ToolExecution(MongoModel):
 	model_used: Optional[str]=Field(None, description="LLM model used (for TEMPLATE tools)")
 	
 	# Timestamp
-	executed_at: datetime=Field(default_factory=datetime.utcnow, description="Execution timestamp")
+	executed_at: datetime=Field(default_factory=lambda: datetime.now(timezone.utc), description="Execution timestamp")

@@ -8,4 +8,4 @@ Handlers available to all verticals.
 
 from mcp_server.executor.handlers.core.document_search import DocumentSearchHandler
 
-__all__=["DocumentSearchHandler", ]
+__all__ = ["DocumentSearchHandler"]

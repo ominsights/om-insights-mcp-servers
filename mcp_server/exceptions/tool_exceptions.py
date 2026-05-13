@@ -83,7 +83,11 @@ class ResolverError(ToolExecutionError):
 		full_details["resolver_type"]=resolver_type
 		full_details["input_field"]=input_field
 		
-		super().__init__(message=message, tool_slug=tool_slug, error_code=f"RESOLVER_{resolver_type.upper()}_ERROR",
+		final_error_code = (
+			error_code if error_code != "RESOLVER_ERROR"
+			else f"RESOLVER_{resolver_type.upper()}_ERROR"
+		)
+		super().__init__(message=message, tool_slug=tool_slug, error_code=final_error_code,
 						 details=full_details, cause=cause)
 		self.component=f"{resolver_type.title()}Resolver"
 

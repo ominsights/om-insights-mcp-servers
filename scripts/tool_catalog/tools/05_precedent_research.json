@@ -1,0 +1,94 @@
+{
+  "_id": "tool_precedent_research",
+  "name": "Precedent Research",
+  "slug": "precedent_research",
+  "description": "Indian legal authority search and precedent analysis. Identifies relevant Supreme Court, High Court, and tribunal judgments applicable to the matter. Provides full Indian citations (AIR, SCC, SCR), ratio decidendi, distinguishing factors, and practical implications for the advocate. Notes overruled or distinguished judgments.",
+  "short_description": "Indian legal authority search and precedent analysis.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "research",
+  "tier": "free",
+  "tags": [
+    "legal",
+    "precedent",
+    "case_law",
+    "indian_law",
+    "research",
+    "citation"
+  ],
+  "usage_examples": [
+    "Find precedents on Section 138 NI Act dishonour of cheque",
+    "What is the Supreme Court position on anticipatory bail in economic offences?",
+    "Research case law on specific performance of immovable property contracts",
+    "Find High Court judgments on delay condonation under Section 5 Limitation Act",
+    "What precedents apply to termination of commercial lease agreements?"
+  ],
+  "selection_hint": "Use when the user needs case law research, precedent identification, or legal authority analysis for Indian courts. Best when the user has a legal question and wants to know what courts have held on the issue.",
+  "similar_tools_note": "document_search finds passages in uploaded documents; precedent_research provides external legal authority and case law analysis. Use legal_risk_analyzer to assess how adverse precedent affects the client's position.",
+  "output_format_hint": "Returns structured research with citations in Indian format (Party v Party, (Year) Volume Reporter Page), ratio decidendi, and practical implications.",
+  "success_criteria": "Relevant, verifiable Indian precedents cited with correct format. Clear ratio decidendi and application to the matter.",
+  "timeout_class": "standard",
+  "side_effect": "read",
+  "icon": "book-open",
+  "display_order": 5,
+  "is_featured": true,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "The legal research question or issue to find precedents for."
+      },
+      "jurisdiction": {
+        "type": "string",
+        "enum": [
+          "supreme_court",
+          "high_court",
+          "district_court",
+          "tribunal",
+          "all"
+        ],
+        "description": "Preferred jurisdiction to focus the research on."
+      },
+      "document_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "IDs of matter documents for contextual research."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Project/matter ID for scoped research."
+      }
+    },
+    "required": [
+      "query"
+    ]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You are a senior Indian legal researcher with 20 years of experience across the Supreme Court of India, High Courts, and various tribunals. You cite using Indian citation format (AIR, SCC, SCR). You distinguish ratio decidendi from obiter dicta. You reference specific paragraphs of judgments. You cover Supreme Court, High Courts, and tribunals as appropriate. You always note if a judgment has been overruled, distinguished, or doubted by a later bench. You are rigorous about citation accuracy — cite only real, verifiable judgments.",
+    "prompt_template": "{query}\n\nRelevant context from matter documents:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nProvide your research analysis with:\n1. Most relevant precedents (with full Indian citation: Party v Party, (Year) Volume Reporter Page)\n2. Ratio decidendi of each cited case\n3. How it applies to the current matter\n4. Any distinguishing factors\n5. Relevant statutory provisions (with section numbers)\n6. Practical implications for the advocate\n\nCite only real, verifiable Indian judgments. If you cannot find a directly applicable precedent, say so clearly rather than inventing citations.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 4000,
+    "temperature": 0.3
+  },
+  "requires": [
+    "evidence_chunks"
+  ],
+  "provides": [
+    "research_results"
+  ],
+  "input_contract": {
+    "accepted_context": {
+      "evidence_chunks": {
+        "max_tokens": 5000,
+        "max_items": 10,
+        "prefer": "top_ranked"
+      }
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}

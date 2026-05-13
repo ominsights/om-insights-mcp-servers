@@ -1,0 +1,84 @@
+{
+  "_id": "tool_document_search",
+  "name": "Document Search",
+  "slug": "document_search",
+  "description": "Core retrieval primitive. Searches uploaded documents using hybrid vector + text + lexical search. Retrieves the most relevant passages from your uploaded documents — agreements, orders, notices, filings, contracts, or any professional document. Supports scoping by specific document, multiple documents, or project.",
+  "short_description": "Search uploaded documents using hybrid vector + text search.",
+  "version": "1.0.0",
+  "vertical": "all",
+  "category": "retrieval",
+  "tier": "free",
+  "tags": [
+    "search",
+    "retrieval",
+    "documents",
+    "vector",
+    "hybrid"
+  ],
+  "usage_examples": [
+    "Find the termination clause in the agreement",
+    "Search for payment terms",
+    "What do my documents say about the dispute",
+    "Show me the indemnity provisions",
+    "Find all references to the defendant in the order"
+  ],
+  "selection_hint": "Use when the user wants to find, locate, or retrieve specific information from their uploaded documents. This is the foundational search tool — other tools depend on its output for analysis.",
+  "similar_tools_note": "document_analyzer builds on search results to provide summaries and analysis. Use document_search when the user wants raw passages; use document_analyzer when they want synthesized answers.",
+  "output_format_hint": "Returns ranked text chunks with source document references and relevance scores.",
+  "success_criteria": "Relevant passages returned that address the user's query.",
+  "timeout_class": "standard",
+  "side_effect": "read",
+  "icon": "search",
+  "display_order": 1,
+  "is_featured": true,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "The search query to find relevant passages in uploaded documents."
+      },
+      "limit": {
+        "type": "integer",
+        "description": "Maximum number of results to return.",
+        "default": 10
+      },
+      "document_id": {
+        "type": "string",
+        "description": "Scope search to a single document by ID."
+      },
+      "document_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Scope search to specific documents by their IDs."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Scope search to all documents within a project."
+      }
+    },
+    "required": [
+      "query"
+    ]
+  },
+  "implementation": {
+    "type": "native",
+    "handler": "document_search"
+  },
+  "provides": [
+    "evidence_chunks"
+  ],
+  "requires": [],
+  "output_artifacts": {
+    "evidence_chunks": {
+      "source_path": "data",
+      "schema_version": "evidence_chunks.v1",
+      "promptable": true,
+      "cacheable": false
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}

@@ -111,8 +111,8 @@ class DocumentResolver(BaseResolver):
 		resolved_id = str(document.get("_id", document_id))
 		resolved_filename = document.get("filename") or document_id
 		
-		# 2. Fetch document chunks
-		chunks=await self._get_chunks(resolved_id)
+		# 2. Fetch document chunks under the same tenant scope used for metadata access.
+		chunks=await self._get_chunks(resolved_id, business_id=business_id, system_mode=system_mode)
 		if not chunks:
 			raise ResolverError(message="No content found for document",
 								resolver_type=self.resolver_type, input_field=self.input_field, error_code="NO_CONTENT",
@@ -220,12 +220,20 @@ class DocumentResolver(BaseResolver):
 			return None
 		return rf"^0*{number}[_ -]"
 	
-	async def _get_chunks(self, document_id: str) -> List[Dict[str, Any]]:
+	async def _get_chunks(
+		self,
+		document_id: str,
+		*,
+		business_id: Optional[str],
+		system_mode: bool,
+	) -> List[Dict[str, Any]]:
 		"""
 		Fetch document chunks ordered by chunk_index.
 		"""
-		cursor=self._db["document_chunks"].find({"document_id": document_id}).sort("chunk_index", 1).limit(
-			self._max_chunks)
+		query={"document_id": document_id}
+		if business_id and not system_mode:
+			query["business_id"]=business_id
+		cursor=self._db["document_chunks"].find(query).sort("chunk_index", 1).limit(self._max_chunks)
 		
 		chunks=await cursor.to_list(length=self._max_chunks)
 		return chunks
@@ -264,11 +272,22 @@ class MultiDocumentResolver(BaseResolver):
 	For tools that need to compare or analyze multiple documents.
 	"""
 	
-	def __init__(self, db: AsyncIOMotorDatabase, max_documents: int = 5, max_content_per_doc: int = 20_000):
+	def __init__(
+		self,
+		db: AsyncIOMotorDatabase,
+		max_documents: int = 5,
+		max_chunks: int = 100,
+		max_content_per_doc: int = 20_000,
+	):
 		self._db=db
 		self._max_documents=max_documents
+		self._max_chunks=max_chunks
 		self._max_content_per_doc=max_content_per_doc
-		self._single_resolver=DocumentResolver(db=db, max_content_length=max_content_per_doc)
+
+	def can_resolve(self, input_data: Dict[str, Any]) -> bool:
+		has_input="document_ids" in input_data
+		has_output=self.output_field in input_data and input_data[self.output_field]
+		return has_input and not has_output
 	
 	@property
 	def resolver_type(self) -> str:
@@ -288,12 +307,21 @@ class MultiDocumentResolver(BaseResolver):
 		
 		Returns list of {document_id, content} dicts.
 		"""
-		document_ids=input_value[:self._max_documents]
+		document_ids=list(input_value or [])[:self._max_documents]
 		results=[]
+		if not document_ids:
+			return results
+
+		per_doc_limit=self._content_limit_per_doc(context=context, document_count=len(document_ids))
+		single_resolver=DocumentResolver(
+			db=self._db,
+			max_chunks=self._max_chunks,
+			max_content_length=per_doc_limit,
+		)
 		
 		for doc_id in document_ids:
 			try:
-				content=await self._single_resolver._resolve_impl(input_value=doc_id, context=context)
+				content=await single_resolver._resolve_impl(input_value=doc_id, context=context)
 				results.append({"document_id": doc_id, "content": content})
 			except Exception as e:
 				logger.warning("Failed to resolve document",
@@ -301,3 +329,14 @@ class MultiDocumentResolver(BaseResolver):
 				results.append({"document_id": doc_id, "content": f"[Error: {e}]"})
 		
 		return results
+
+	def _content_limit_per_doc(self, *, context: Dict[str, Any], document_count: int) -> int:
+		"""Keep resolved evidence proportional to the caller's token budget."""
+		try:
+			token_budget=int(context.get("token_budget") or 0)
+		except (TypeError, ValueError):
+			token_budget=0
+		if token_budget <= 0:
+			return self._max_content_per_doc
+		total_char_budget=max(4_000, min(self._max_content_per_doc * max(document_count, 1), token_budget * 4))
+		return max(1_200, total_char_budget // max(document_count, 1))

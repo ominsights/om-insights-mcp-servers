@@ -124,7 +124,7 @@ _BROAD_PATTERNS = [
 
 # Signals that indicate a TARGETED (single-document) query
 _TARGETED_SIGNALS = {
-	"this", "the", "that", "specific", "particular",
+	"this", "that", "specific", "particular",
 }
 
 # Named entity patterns that suggest a specific document

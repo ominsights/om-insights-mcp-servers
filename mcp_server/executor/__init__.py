@@ -26,7 +26,7 @@ Usage:
 
 from mcp_server.exceptions import ResolverError
 from mcp_server.executor.handlers import (HandlerRegistry, BaseNativeHandler, )
-from mcp_server.executor.llm_client import BedrockLLMClient
+from mcp_server.executor.llm import BedrockLLMClient
 from mcp_server.executor.native_executor import NativeExecutor
 from mcp_server.executor.resolvers import (ResolverRegistry, DocumentResolver, BaseResolver, )
 from mcp_server.executor.template_executor import TemplateExecutor

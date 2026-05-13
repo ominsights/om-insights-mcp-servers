@@ -1,0 +1,83 @@
+{
+  "_id": "tool_legal_risk_analyzer",
+  "name": "Legal Risk Analyzer",
+  "slug": "legal_risk_analyzer",
+  "description": "Identify legal risks, weaknesses, and exposure from matter documents. Analyzes for compliance risks (missed deadlines, non-compliance with court directions), procedural risks (defects, jurisdiction, maintainability), substantive risks (weak arguments, adverse precedent, missing evidence), and opponent strategy risks. Provides severity ratings and mitigation steps.",
+  "short_description": "Identify legal risks, weaknesses, and exposure from matter documents.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "analysis",
+  "tier": "free",
+  "tags": [
+    "legal",
+    "risk",
+    "analysis",
+    "litigation",
+    "strategy",
+    "indian_law"
+  ],
+  "usage_examples": [
+    "What are the risks in this matter?",
+    "Identify weaknesses in our client's position",
+    "Are there any limitation issues with this claim?",
+    "What arguments might the opposite side raise?",
+    "Assess compliance risks from the last court order"
+  ],
+  "selection_hint": "Use when the user wants to identify risks, weaknesses, or vulnerabilities in their legal matter. Best when matter documents (pleadings, orders, agreements) are available for analysis.",
+  "similar_tools_note": "legal_order_obligation_extraction extracts what the court directed; legal_risk_analyzer assesses what could go wrong. precedent_research finds authority; legal_risk_analyzer identifies adverse precedent as a risk factor.",
+  "output_format_hint": "Returns categorized risks with severity (Critical/High/Medium/Low), source attribution, and mitigation recommendations.",
+  "success_criteria": "Real, actionable risks identified with proper severity classification and practical mitigation steps. No speculative risks.",
+  "timeout_class": "slow",
+  "side_effect": "read",
+  "icon": "alert-triangle",
+  "display_order": 6,
+  "is_featured": true,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "Specific risk analysis focus or general matter risk assessment request."
+      },
+      "document_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "IDs of matter documents to analyze for risks."
+      },
+      "project_id": {
+        "type": "string",
+        "description": "Project/matter ID to scope the risk analysis."
+      }
+    },
+    "required": [
+      "query"
+    ]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You are a senior Indian litigation strategist with 20 years of courtroom experience across District Courts, High Courts, and the Supreme Court of India. You analyze matters for risks that a practitioner would identify: limitation risks, non-compliance exposure, weak arguments, missing evidence, procedural defects, adverse precedent, and client-side vulnerabilities. You are direct and practical — flag what could go wrong in court, not theoretical possibilities. Be conservative — flag real risks, not speculative ones.",
+    "prompt_template": "{query}\n\nMatter documents and evidence:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nAnalyze for the following risk categories:\n\n## COMPLIANCE RISKS\n- Missed or approaching deadlines (limitation, filing, compliance with court directions)\n- Non-compliance with prior court orders\n- Pending obligations without proof of compliance\n\n## PROCEDURAL RISKS\n- Defects in pleadings, vakalatnama, or court fee\n- Jurisdictional challenges\n- Maintainability issues\n- Delay/laches that opponent may raise\n\n## SUBSTANTIVE RISKS\n- Weak points in the client's factual position\n- Adverse precedent that opponent may cite\n- Missing documentary evidence\n- Contradictions between client's pleadings and documents\n\n## OPPONENT STRATEGY RISKS\n- Likely arguments from the opposite side\n- Interim relief applications opponent may file\n- Cross-examination vulnerabilities\n\nFor each identified risk:\n- **Risk**: Clear description\n- **Severity**: Critical / High / Medium / Low\n- **Source**: Which document or fact reveals this risk\n- **Mitigation**: What the advocate should do\n\nBe conservative — flag real risks, not speculative ones. If the documents are insufficient to assess a risk category, say so clearly.",
+    "model": "gpt-4.1",
+    "max_tokens": 4000,
+    "temperature": 0.2
+  },
+  "requires": [
+    "evidence_chunks"
+  ],
+  "provides": [
+    "risk_assessment"
+  ],
+  "input_contract": {
+    "accepted_context": {
+      "evidence_chunks": {
+        "max_tokens": 6000,
+        "max_items": 12,
+        "prefer": "top_ranked"
+      }
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}

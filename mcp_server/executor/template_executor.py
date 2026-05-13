@@ -89,8 +89,9 @@ class TemplateExecutor:
 			logger.debug("Starting template execution", tool_slug=tool.slug, business_id=business_id,
 						 input_keys=list(input_data.keys()))
 			
-			# 1. Resolve inputs FIRST (auto_document → document_id, document_id → document_text)
+			# 1. Resolve inputs FIRST (auto_document → document_id, document_id/document_ids → text)
 			# Resolvers run before validation so auto-resolver can inject missing fields
+			context["token_budget"] = input_data.get("token_budget")
 			enriched_input, resolvers_applied=await self._resolve_inputs(input_data=input_data, context=context,
 																		 tool_slug=tool.slug)
 			
@@ -109,7 +110,10 @@ class TemplateExecutor:
 			
 			# 4. Get template configuration
 			model=impl.get("model", self._default_model)
-			max_tokens=impl.get("max_tokens", self._default_max_tokens)
+			max_tokens=self._effective_max_tokens(
+				configured=impl.get("max_tokens", self._default_max_tokens),
+				input_data=enriched_input,
+			)
 			temperature=impl.get("temperature", self._default_temperature)
 			system_prompt=impl.get("system_prompt")
 			
@@ -136,6 +140,11 @@ class TemplateExecutor:
 			response_text, tokens_used=await self._invoke_llm(prompt=filled_prompt, system_prompt=system_prompt,
 															  model=model, max_tokens=max_tokens,
 															  temperature=temperature, tool_slug=tool.slug)
+			structured_data = (
+				self._parse_and_validate_output(tool, response_text)
+				if self._enforces_output_schema(tool)
+				else None
+			)
 			
 			# 7. Calculate latency
 			latency_ms=int((time.time() - start_time) * 1000)
@@ -144,13 +153,16 @@ class TemplateExecutor:
 						latency_ms=latency_ms, tokens_used=tokens_used, model=model)
 			
 			# 8. Return success result with provenance from document resolvers.
+			data={
+				"response": response_text,
+				"model": model,
+				"tokens_used": tokens_used,
+				"sources": self._source_refs_from_context(context, tool.slug),
+			}
+			if structured_data is not None:
+				data["structured_data"] = structured_data
 			return ExecutionResult.success_result(
-				data={
-					"response": response_text,
-					"model": model,
-					"tokens_used": tokens_used,
-					"sources": self._source_refs_from_context(context, tool.slug),
-				}, latency_ms=latency_ms,
+				data=data, latency_ms=latency_ms,
 				tokens_used=tokens_used, model_used=model, resolvers_applied=resolvers_applied)
 		
 		except (TemplateExecutionError, ResolverError, LLMInvocationError, InputValidationError):
@@ -212,6 +224,58 @@ class TemplateExecutor:
 												 max_tokens=max_tokens, temperature=temperature)
 		except Exception as e:
 			raise LLMInvocationError(message=f"LLM invocation failed: {e}", model=model, tool_slug=tool_slug, cause=e)
+
+	def _parse_and_validate_output(self, tool: Tool, response_text: str) -> Dict[str, Any]:
+		try:
+			parsed = json.loads(str(response_text or "").strip())
+		except (TypeError, json.JSONDecodeError) as e:
+			raise TemplateExecutionError(
+				message="Template output was not valid JSON",
+				tool_slug=tool.slug,
+				error_code="INVALID_JSON_OUTPUT",
+				cause=e,
+			)
+		if not isinstance(parsed, dict):
+			raise TemplateExecutionError(
+				message="Template output JSON must be an object",
+				tool_slug=tool.slug,
+				error_code="INVALID_OUTPUT_SHAPE",
+			)
+		try:
+			jsonschema.validate(instance=parsed, schema=tool.output_schema or {})
+		except JsonSchemaValidationError as e:
+			field = ".".join(str(p) for p in e.absolute_path) if e.absolute_path else "root"
+			raise TemplateExecutionError(
+				message=f"Template output validation failed at {field}: {e.message}",
+				tool_slug=tool.slug,
+				error_code="OUTPUT_SCHEMA_VALIDATION_FAILED",
+				details={
+					"field": field,
+					"validator": e.validator,
+					"schema_path": list(e.schema_path),
+				},
+				cause=e,
+			)
+		return parsed
+
+	@staticmethod
+	def _enforces_output_schema(tool: Tool) -> bool:
+		impl = tool.implementation or {}
+		return bool(impl.get("enforce_output_schema") and tool.output_schema)
+
+	@staticmethod
+	def _effective_max_tokens(*, configured: Any, input_data: Dict[str, Any]) -> int:
+		try:
+			max_tokens = int(configured)
+		except (TypeError, ValueError):
+			max_tokens = 1000
+		try:
+			budget = int(input_data.get("token_budget") or 0)
+		except (TypeError, ValueError):
+			budget = 0
+		if budget > 0:
+			max_tokens = min(max_tokens, max(100, budget))
+		return max(100, max_tokens)
 
 	@staticmethod
 	def _source_refs_from_context(context: Dict[str, Any], tool_slug: str) -> List[Dict[str, Any]]:
@@ -283,6 +347,8 @@ class TemplateExecutor:
 	def _format_value(self, value: Any) -> str:
 		"""Format value for template insertion."""
 		if isinstance(value, list):
+			if all(isinstance(item, dict) for item in value):
+				return "\n".join(json.dumps(item, ensure_ascii=False, indent=2) for item in value)
 			return "\n".join(f"- {item}" for item in value)
 		if isinstance(value, dict):
 			return json.dumps(value, indent=2)

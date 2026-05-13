@@ -7,8 +7,7 @@ Production-ready NATIVE tool executor with input resolution.
 
 NATIVE TOOLS = DOMAIN EXPERTISE AT SCALE
 - Vector search (document_search)
-- Legal clause analysis
-- CA compliance checks
+- Domain-specific analysis handlers
 - Custom algorithms
 
 Pipeline (mirrors TemplateExecutor):

@@ -2,7 +2,7 @@
 
 import pytest
 
-from mcp_server.executor.llm_client import LocalDeterministicLLMClient, create_llm_client
+from mcp_server.executor.llm import LocalDeterministicLLMClient, create_llm_client
 
 
 @pytest.mark.asyncio
