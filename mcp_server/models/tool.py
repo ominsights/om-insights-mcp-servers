@@ -12,7 +12,7 @@ Four implementation types:
 - EXTERNAL: Third-party API calls
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional, Dict, Any, List, Union, Literal
 
@@ -197,8 +197,8 @@ class Tool(MongoModel):
 	analytics: ToolAnalytics=Field(default_factory=ToolAnalytics, description="Usage analytics")
 	
 	# Timestamps
-	created_at: datetime=Field(default_factory=datetime.utcnow, description="Creation timestamp")
-	updated_at: datetime=Field(default_factory=datetime.utcnow, description="Last update timestamp")
+	created_at: datetime=Field(default_factory=lambda: datetime.now(timezone.utc), description="Creation timestamp")
+	updated_at: datetime=Field(default_factory=lambda: datetime.now(timezone.utc), description="Last update timestamp")
 	created_by: str=Field(default="system", description="Creator: system or admin user_id")
 	business_id: Optional[str]=Field(None, description="Owning business for custom tools; empty for system tools")
 	

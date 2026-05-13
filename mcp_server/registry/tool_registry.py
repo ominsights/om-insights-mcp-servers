@@ -53,7 +53,7 @@ class ToolCache:
 		"""Check if cache is still valid."""
 		if self._cache_time is None:
 			return False
-		return datetime.utcnow() - self._cache_time < self._ttl
+		return datetime.now(timezone.utc) - self._cache_time < self._ttl
 	
 	def get(self, tool_id: str) -> Optional[Tool]:
 		"""Get a tool from cache."""
@@ -70,13 +70,13 @@ class ToolCache:
 	def set(self, tool_id: str, tool: Tool):
 		"""Set a tool in cache."""
 		self._cache[tool_id]=tool
-		self._cache_time=datetime.utcnow()
+		self._cache_time=datetime.now(timezone.utc)
 	
 	def set_all(self, tools: List[Tool]):
 		"""Set all tools in cache."""
 		self._cache={t.tool_id: t for t in tools}
 		self._all_tools_cache=tools
-		self._cache_time=datetime.utcnow()
+		self._cache_time=datetime.now(timezone.utc)
 	
 	def invalidate(self):
 		"""Invalidate the cache."""
@@ -364,7 +364,7 @@ class ToolRegistry:
 		
 		if self._redis:
 			try:
-				generation=datetime.utcnow().isoformat(timespec="microseconds")
+				generation=datetime.now(timezone.utc).isoformat(timespec="microseconds")
 				await self._redis.delete(_TOOLS_REDIS_KEY)
 				await self._redis.setex(_TOOLS_GENERATION_REDIS_KEY, 86400, generation)
 				self._seen_cache_generation=generation
