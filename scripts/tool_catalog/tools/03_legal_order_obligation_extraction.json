@@ -295,6 +295,9 @@
   "input_contract": {
     "accepted_context": {
       "evidence_chunks": {
+        "mode": "required",
+        "scope_required": true,
+        "accepted_scopes": ["document", "project"],
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"
