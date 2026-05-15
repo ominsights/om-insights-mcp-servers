@@ -154,12 +154,17 @@ async def seed_tools() -> None:
 		slug = normalized["slug"]
 		current_slugs.append(slug)
 
-		result = await collection.replace_one(
+		set_on_insert = {}
+		for insert_only_key in ("_id", "analytics", "created_at", "created_by"):
+			if insert_only_key in normalized:
+				set_on_insert[insert_only_key] = normalized.pop(insert_only_key)
+
+		result = await collection.update_one(
 			{"slug": slug},
-			normalized,
+			{"$set": normalized, "$setOnInsert": set_on_insert},
 			upsert=True,
 		)
-		action = "updated" if result.matched_count > 0 else "inserted"
+		action = "inserted" if result.upserted_id else "updated"
 		print(f"  [{action}] {normalized['name']} ({slug})")
 
 	# Additive by default. A seed file for one release/vertical must not erase

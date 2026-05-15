@@ -1,10 +1,41 @@
 """Internal API routes for service-to-service communication."""
+import os
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.internal")
+
+
+def _environment() -> str:
+    return str(os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "local").strip().lower()
+
+
+def _internal_service_api_key() -> str:
+    return str(os.getenv("INTERNAL_SERVICE_API_KEY") or os.getenv("MCP_INTERNAL_SERVICE_API_KEY") or "").strip()
+
+
+def _is_local_environment() -> bool:
+    return _environment() in {"", "local", "dev", "development", "test", "testing"}
+
+
+def _authorize_internal_request(request: Request) -> JSONResponse | None:
+    expected = _internal_service_api_key()
+    if not expected:
+        if _is_local_environment():
+            return None
+        logger.error("MCP internal route missing INTERNAL_SERVICE_API_KEY in non-local environment")
+        return JSONResponse({"success": False, "error": "internal service key is not configured"}, status_code=503)
+    supplied = str(
+        request.headers.get("x-internal-service-key")
+        or request.headers.get("x-api-key")
+        or ""
+    ).strip()
+    if supplied != expected:
+        return JSONResponse({"success": False, "error": "unauthorized"}, status_code=401)
+    return None
 
 
 async def ping(request: Request) -> JSONResponse:
@@ -14,6 +45,10 @@ async def ping(request: Request) -> JSONResponse:
 
 async def invalidate_tool_cache(request: Request) -> JSONResponse:
     """Invalidate tool registry cache. Called by Business Service after tool mutations."""
+    unauthorized = _authorize_internal_request(request)
+    if unauthorized:
+        return unauthorized
+
     business_id = request.query_params.get("business_id")
     if not business_id:
         return JSONResponse(

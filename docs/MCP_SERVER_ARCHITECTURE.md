@@ -110,7 +110,7 @@ MCP Server is the **tool execution engine** for OmInsights WorkBench. It:
 User: "Find all clauses about termination in my rental agreement"
 ```
 
-#### Step 1: Admin Portal → Context Engine
+#### Step 1: OmInsights UI → Business Service → Context Engine
 
 ```http
 POST /api/v1/query

@@ -54,3 +54,23 @@ def test_legal_readiness_augmentation_tool_declares_v1_contract():
 		"missing_untrusted_inputs",
 	]
 	assert "source_refs" in section_schema["required"]
+
+
+def test_general_tools_accept_scoped_evidence_without_requiring_it():
+	for slug in ["precedent_research", "legal_risk_analyzer"]:
+		tool = next(item for item in TOOLS if item["slug"] == slug)
+		assert tool["requires"] == []
+		evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
+		assert evidence_contract["mode"] == "optional_when_scoped"
+		assert evidence_contract["accepted_scopes"] == ["document", "project"]
+		assert "document_ids" not in tool["input_schema"]["properties"]
+		assert "project_id" not in tool["input_schema"]["properties"]
+
+
+def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():
+	for slug in ["legal_order_obligation_extraction", "legal_readiness_augmentation"]:
+		tool = next(item for item in TOOLS if item["slug"] == slug)
+		evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
+		assert evidence_contract["mode"] == "required"
+		assert evidence_contract["scope_required"] is True
+		assert evidence_contract["accepted_scopes"] == ["document", "project"]

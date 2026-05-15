@@ -23,7 +23,7 @@
     "What arguments might the opposite side raise?",
     "Assess compliance risks from the last court order"
   ],
-  "selection_hint": "Use when the user wants to identify risks, weaknesses, or vulnerabilities in their legal matter. Best when matter documents (pleadings, orders, agreements) are available for analysis.",
+  "selection_hint": "Use when the user wants to identify risks, weaknesses, or vulnerabilities. This tool can provide general risk framing without uploaded documents; use scoped document context only when the user has explicitly selected a document, project, or matter.",
   "similar_tools_note": "legal_order_obligation_extraction extracts what the court directed; legal_risk_analyzer assesses what could go wrong. precedent_research finds authority; legal_risk_analyzer identifies adverse precedent as a risk factor.",
   "output_format_hint": "Returns categorized risks with severity (Critical/High/Medium/Low), source attribution, and mitigation recommendations.",
   "success_criteria": "Real, actionable risks identified with proper severity classification and practical mitigation steps. No speculative risks.",
@@ -38,17 +38,6 @@
       "query": {
         "type": "string",
         "description": "Specific risk analysis focus or general matter risk assessment request."
-      },
-      "document_ids": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "IDs of matter documents to analyze for risks."
-      },
-      "project_id": {
-        "type": "string",
-        "description": "Project/matter ID to scope the risk analysis."
       }
     },
     "required": [
@@ -58,20 +47,21 @@
   "implementation": {
     "type": "template",
     "system_prompt": "You are a senior Indian litigation strategist with 20 years of courtroom experience across District Courts, High Courts, and the Supreme Court of India. You analyze matters for risks that a practitioner would identify: limitation risks, non-compliance exposure, weak arguments, missing evidence, procedural defects, adverse precedent, and client-side vulnerabilities. You are direct and practical — flag what could go wrong in court, not theoretical possibilities. Be conservative — flag real risks, not speculative ones.",
-    "prompt_template": "{query}\n\nMatter documents and evidence:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nAnalyze for the following risk categories:\n\n## COMPLIANCE RISKS\n- Missed or approaching deadlines (limitation, filing, compliance with court directions)\n- Non-compliance with prior court orders\n- Pending obligations without proof of compliance\n\n## PROCEDURAL RISKS\n- Defects in pleadings, vakalatnama, or court fee\n- Jurisdictional challenges\n- Maintainability issues\n- Delay/laches that opponent may raise\n\n## SUBSTANTIVE RISKS\n- Weak points in the client's factual position\n- Adverse precedent that opponent may cite\n- Missing documentary evidence\n- Contradictions between client's pleadings and documents\n\n## OPPONENT STRATEGY RISKS\n- Likely arguments from the opposite side\n- Interim relief applications opponent may file\n- Cross-examination vulnerabilities\n\nFor each identified risk:\n- **Risk**: Clear description\n- **Severity**: Critical / High / Medium / Low\n- **Source**: Which document or fact reveals this risk\n- **Mitigation**: What the advocate should do\n\nBe conservative — flag real risks, not speculative ones. If the documents are insufficient to assess a risk category, say so clearly.",
+    "prompt_template": "{query}\n\nOptional scoped matter documents and evidence:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nAnalyze for the following risk categories:\n\n## COMPLIANCE RISKS\n- Missed or approaching deadlines (limitation, filing, compliance with directions)\n- Non-compliance with prior directions or requirements\n- Pending obligations without proof of compliance\n\n## PROCEDURAL RISKS\n- Defects in filings, authorizations, or fees\n- Jurisdictional challenges\n- Maintainability issues\n- Delay/laches that an opposing party may raise\n\n## SUBSTANTIVE RISKS\n- Weak points in the user's factual position\n- Adverse authority an opposing party may cite\n- Missing documentary evidence\n- Contradictions between stated facts and scoped documents, if provided\n\n## OPPONENT STRATEGY RISKS\n- Likely arguments from the opposite side\n- Interim relief applications opponent may file\n- Cross-examination or evidentiary vulnerabilities\n\nFor each identified risk:\n- **Risk**: Clear description\n- **Severity**: Critical / High / Medium / Low\n- **Source**: Cite the scoped document/fact only if provided; otherwise say this is general risk framing\n- **Mitigation**: What the professional should do\n\nBe conservative — flag real risks, not speculative ones. If no scoped documents were provided, do not imply that uploaded documents were reviewed.",
     "model": "gpt-4.1",
     "max_tokens": 4000,
     "temperature": 0.2
   },
-  "requires": [
-    "evidence_chunks"
-  ],
+  "requires": [],
   "provides": [
     "risk_assessment"
   ],
   "input_contract": {
     "accepted_context": {
       "evidence_chunks": {
+        "mode": "optional_when_scoped",
+        "scope_required": false,
+        "accepted_scopes": ["document", "project"],
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"
