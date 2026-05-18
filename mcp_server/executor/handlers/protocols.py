@@ -1,6 +1,6 @@
 """Native handler contracts.
 
-Used by: HandlerRegistry and NativeExecutor.
+Used by: NativeHandlerRegistry and NativeExecutor.
 Implemented by: document_search and future native handlers.
 """
 
@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
 
 
 @runtime_checkable
-class NativeToolProtocol(Protocol):
+class NativeToolHandlerProtocol(Protocol):
 	"""Contract for a native Python tool handler."""
 
 	@property
@@ -22,14 +22,14 @@ class NativeToolProtocol(Protocol):
 
 
 @runtime_checkable
-class HandlerRegistryProtocol(Protocol):
+class NativeHandlerRegistryProtocol(Protocol):
 	"""Registry contract for native handlers."""
 
-	def register(self, handler: NativeToolProtocol) -> None:
+	def register(self, handler: NativeToolHandlerProtocol) -> None:
 		"""Register a handler."""
 		...
 
-	def get(self, slug: str) -> Optional[NativeToolProtocol]:
+	def get(self, slug: str) -> Optional[NativeToolHandlerProtocol]:
 		"""Return a handler by slug."""
 		...
 

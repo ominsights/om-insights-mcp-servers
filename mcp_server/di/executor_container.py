@@ -48,8 +48,8 @@ class ExecutorContainer(containers.DeclarativeContainer):
 		config=config,
 		llm_client=llm.llm_client,
 		default_model=llm.default_model,
-		resolver_registry=resolvers.resolver_registry,
-		handler_registry=handlers.handler_registry,
+		input_resolver_registry=resolvers.input_resolver_registry,
+		native_handler_registry=handlers.native_handler_registry,
 	)
 
 	# Public provider aliases used by app/tests.
@@ -57,9 +57,9 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	auto_document_resolver = resolvers.auto_document_resolver
 	document_resolver = resolvers.document_resolver
 	multi_document_resolver = resolvers.multi_document_resolver
-	resolver_registry = resolvers.resolver_registry
+	input_resolver_registry = resolvers.input_resolver_registry
 	llm_client = llm.llm_client
 	document_search_handler = handlers.document_search_handler
-	handler_registry = handlers.handler_registry
+	native_handler_registry = handlers.native_handler_registry
 	template_executor = execution.template_executor
 	native_executor = execution.native_executor

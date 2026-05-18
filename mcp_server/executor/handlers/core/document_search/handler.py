@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
 from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
-from mcp_server.executor.handlers.base import BaseNativeHandler
+from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
 from shared_layer.logging import log_operation
 
 from .observability import current_logger, logger, query_log_meta
@@ -14,7 +14,7 @@ from .search_strategies import SearchStrategiesMixin
 from .signals import is_overview_query, is_scoped_multi_document_overview
 
 
-class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, BaseNativeHandler):
+class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToolHandlerBase):
 	"""
 	Hybrid document search: vector -> text -> lexical -> overview fallback.
 

@@ -5,9 +5,9 @@ from mcp_server.adapters.business_service.document_corpus import BusinessService
 from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
 from mcp_server.catalog.protocols import ToolCatalogProtocol
 from mcp_server.catalog.tool_catalog import ToolCatalog
-from mcp_server.executor.handlers.base import BaseNativeHandler
-from mcp_server.executor.handlers.protocols import HandlerRegistryProtocol, NativeToolProtocol
-from mcp_server.executor.handlers.registry import HandlerRegistry
+from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
+from mcp_server.executor.handlers.protocols import NativeHandlerRegistryProtocol, NativeToolHandlerProtocol
+from mcp_server.executor.handlers.native_handler_registry import NativeHandlerRegistry
 from mcp_server.executor.llm.bedrock_client import BedrockLLMClient
 from mcp_server.executor.llm.local_client import LocalDeterministicLLMClient
 from mcp_server.executor.llm.openai_client import OpenAILLMClient
@@ -20,8 +20,9 @@ from mcp_server.executor.protocols import (
 	ToolExecutorProtocol,
 	ToolImplementationExecutorProtocol,
 )
-from mcp_server.executor.resolvers.base import BaseResolver, ResolverRegistry
-from mcp_server.executor.resolvers.protocols import InputResolverProtocol, ResolverRegistryProtocol
+from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
+from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
+from mcp_server.executor.resolvers.protocols import InputResolverProtocol, InputResolverRegistryProtocol
 from mcp_server.executor.template_executor import TemplateExecutor
 from mcp_server.executor.tool_executor import ToolExecutor
 from mcp_server.models.execution_result import ExecutionResult
@@ -49,10 +50,10 @@ def test_tool_executor_execute_signature_matches_executor_protocol_for_ide_navig
 	assert implementation_hints["return"] is ExecutionResult
 
 def test_handler_and_resolver_protocols_have_explicit_implementers_for_ide_navigation():
-	assert NativeToolProtocol in inspect.getmro(BaseNativeHandler)
-	assert HandlerRegistryProtocol in inspect.getmro(HandlerRegistry)
-	assert InputResolverProtocol in inspect.getmro(BaseResolver)
-	assert ResolverRegistryProtocol in inspect.getmro(ResolverRegistry)
+	assert NativeToolHandlerProtocol in inspect.getmro(NativeToolHandlerBase)
+	assert NativeHandlerRegistryProtocol in inspect.getmro(NativeHandlerRegistry)
+	assert InputResolverProtocol in inspect.getmro(InputResolverBase)
+	assert InputResolverRegistryProtocol in inspect.getmro(InputResolverRegistry)
 
 
 def test_provider_and_adapter_protocols_have_explicit_implementers_for_ide_navigation():

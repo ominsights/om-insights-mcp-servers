@@ -8,7 +8,8 @@ from typing import Dict, Any
 import pytest
 
 from mcp_server.exceptions import TemplateExecutionError
-from mcp_server.executor.resolvers.base import BaseResolver, ResolverRegistry
+from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
+from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.executor.template_executor import TemplateExecutor
 from mcp_server.models.tool import Tool
 
@@ -47,7 +48,7 @@ class MockLLMClient:
         return response, mock_tokens
 
 
-class MockDocumentResolver(BaseResolver):
+class MockDocumentResolver(InputResolverBase):
     """Mock document resolver for testing."""
     
     def __init__(self, mock_content: str = "This is mock document content."):
@@ -69,7 +70,7 @@ class MockDocumentResolver(BaseResolver):
         return self._mock_content
 
 
-class MockMultiDocumentResolver(BaseResolver):
+class MockMultiDocumentResolver(InputResolverBase):
     """Mock multi-document resolver for extraction contract tests."""
 
     @property
@@ -160,19 +161,19 @@ def mock_llm_client():
 
 
 @pytest.fixture
-def resolver_registry():
-    """Create resolver registry with mock document resolver."""
-    registry = ResolverRegistry()
+def input_resolver_registry():
+    """Create input resolver registry with mock document resolver."""
+    registry = InputResolverRegistry()
     registry.register(MockDocumentResolver())
     return registry
 
 
 @pytest.fixture
-def executor(mock_llm_client, resolver_registry):
+def executor(mock_llm_client, input_resolver_registry):
     """Create TemplateExecutor with mocks."""
     return TemplateExecutor(
         llm_client=mock_llm_client,
-        resolver_registry=resolver_registry
+        input_resolver_registry=input_resolver_registry
     )
 
 
@@ -209,12 +210,12 @@ class TestTemplateExecutor:
 
     @pytest.mark.asyncio
     async def test_execute_with_scoped_document_ids_resolves_document_texts(self):
-        registry = ResolverRegistry()
+        registry = InputResolverRegistry()
         registry.register(MockMultiDocumentResolver())
         llm = MockLLMClient(
             response='{"status":"completed","degradation_level":"none","candidates":[]}'
         )
-        executor = TemplateExecutor(llm_client=llm, resolver_registry=registry)
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=registry)
         tool = create_structured_tool()
 
         result = await executor.execute(
@@ -296,9 +297,9 @@ class TestTemplateExecutor:
         assert "SHOULD_NOT_APPEAR" not in result
 
     @pytest.mark.asyncio
-    async def test_enforced_output_schema_returns_structured_data_and_caps_tokens(self, resolver_registry):
+    async def test_enforced_output_schema_returns_structured_data_and_caps_tokens(self, input_resolver_registry):
         llm = MockLLMClient('{"status":"completed","degradation_level":"none","candidates":[]}')
-        executor = TemplateExecutor(llm_client=llm, resolver_registry=resolver_registry)
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
 
         result = await executor.execute(
             create_structured_tool(),
@@ -311,9 +312,9 @@ class TestTemplateExecutor:
         assert llm.calls[-1]["max_tokens"] == 1200
 
     @pytest.mark.asyncio
-    async def test_enforced_output_schema_rejects_invalid_json(self, resolver_registry):
+    async def test_enforced_output_schema_rejects_invalid_json(self, input_resolver_registry):
         llm = MockLLMClient('Here is JSON: {"status":"completed","candidates":[]}')
-        executor = TemplateExecutor(llm_client=llm, resolver_registry=resolver_registry)
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
 
         with pytest.raises(TemplateExecutionError) as exc_info:
             await executor.execute(
@@ -325,9 +326,9 @@ class TestTemplateExecutor:
         assert exc_info.value.error_code == "INVALID_JSON_OUTPUT"
 
     @pytest.mark.asyncio
-    async def test_enforced_output_schema_rejects_schema_mismatch(self, resolver_registry):
+    async def test_enforced_output_schema_rejects_schema_mismatch(self, input_resolver_registry):
         llm = MockLLMClient('{"status":"completed","candidates":[]}')
-        executor = TemplateExecutor(llm_client=llm, resolver_registry=resolver_registry)
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
 
         with pytest.raises(TemplateExecutionError) as exc_info:
             await executor.execute(
@@ -339,38 +340,38 @@ class TestTemplateExecutor:
         assert exc_info.value.error_code == "OUTPUT_SCHEMA_VALIDATION_FAILED"
 
 
-class TestResolverRegistry:
-    """Tests for ResolverRegistry."""
+class TestInputResolverRegistry:
+    """Tests for InputResolverRegistry."""
     
     @pytest.mark.asyncio
-    async def test_resolve_all_applies_resolver(self, resolver_registry):
+    async def test_resolve_all_applies_resolver(self, input_resolver_registry):
         """Test that resolve_all applies applicable resolvers."""
         input_data = {"document_id": "doc_123"}
         context = {"business_id": "test_business"}
         
-        result, applied = await resolver_registry.resolve_all(input_data, context)
+        result, applied = await input_resolver_registry.resolve_all(input_data, context)
         
         assert "document_text" in result
         assert "document" in applied
     
     @pytest.mark.asyncio
-    async def test_resolve_all_skips_when_output_exists(self, resolver_registry):
+    async def test_resolve_all_skips_when_output_exists(self, input_resolver_registry):
         """Test that resolver is skipped when output field exists."""
         input_data = {"document_id": "doc_123", "document_text": "Already provided"}
         context = {"business_id": "test_business"}
         
-        result, applied = await resolver_registry.resolve_all(input_data, context)
+        result, applied = await input_resolver_registry.resolve_all(input_data, context)
         
         assert result["document_text"] == "Already provided"
         assert "document" not in applied
     
     @pytest.mark.asyncio
-    async def test_resolve_all_no_applicable_resolvers(self, resolver_registry):
+    async def test_resolve_all_no_applicable_resolvers(self, input_resolver_registry):
         """Test when no resolvers are applicable."""
         input_data = {"query": "some query"}
         context = {"business_id": "test_business"}
         
-        result, applied = await resolver_registry.resolve_all(input_data, context)
+        result, applied = await input_resolver_registry.resolve_all(input_data, context)
         
         assert result == input_data
         assert len(applied) == 0

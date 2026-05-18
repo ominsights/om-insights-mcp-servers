@@ -29,7 +29,7 @@ from jsonschema import ValidationError as JsonSchemaValidationError
 from mcp_server.executor.llm.protocols import LLMClientProtocol
 from mcp_server.executor.protocols import TemplateExecutorProtocol
 from mcp_server.exceptions import (TemplateExecutionError, ResolverError, LLMInvocationError, InputValidationError, )
-from mcp_server.executor.resolvers.base import ResolverRegistry
+from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool
 from shared_layer.logging import StructuredLogger, log_operation
@@ -48,21 +48,26 @@ class TemplateExecutor(TemplateExecutorProtocol):
 	- Configurable LLM client (DI-ready)
 	"""
 	
-	def __init__(self, llm_client: LLMClientProtocol, resolver_registry: Optional[ResolverRegistry] = None,
-				 default_model: str = "anthropic.claude-3-haiku-20240307-v1:0", default_max_tokens: int = 1000,
-				 default_temperature: float = 0.3):
+	def __init__(
+		self,
+		llm_client: LLMClientProtocol,
+		input_resolver_registry: Optional[InputResolverRegistry] = None,
+		default_model: str = "anthropic.claude-3-haiku-20240307-v1:0",
+		default_max_tokens: int = 1000,
+		default_temperature: float = 0.3,
+	):
 		"""
 		Initialize template executor.
 		
 		Args:
 			llm_client: LLM client for invoking models
-			resolver_registry: Registry of input resolvers
+			input_resolver_registry: Registry of input resolvers
 			default_model: Default LLM model
 			default_max_tokens: Default max output tokens
 			default_temperature: Default sampling temperature
 		"""
 		self._llm_client=llm_client
-		self._resolver_registry=resolver_registry or ResolverRegistry()
+		self._input_resolver_registry=input_resolver_registry or InputResolverRegistry()
 		self._default_model=default_model
 		self._default_max_tokens=default_max_tokens
 		self._default_temperature=default_temperature
@@ -182,7 +187,7 @@ class TemplateExecutor(TemplateExecutorProtocol):
 		Dict[str, Any], List[str]]:
 		"""Resolve inputs using registered resolvers."""
 		try:
-			return await self._resolver_registry.resolve_all(input_data, context)
+			return await self._input_resolver_registry.resolve_all(input_data, context)
 		except Exception as e:
 			# Convert to typed exception if not already
 			if isinstance(e, ResolverError):

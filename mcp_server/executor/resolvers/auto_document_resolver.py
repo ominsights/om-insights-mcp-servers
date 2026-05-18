@@ -42,7 +42,7 @@ from mcp_server.adapters.business_service.document_corpus import BusinessService
 from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
 from mcp_server.executor.embeddings import embed_text
-from mcp_server.executor.resolvers.base import BaseResolver
+from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
 from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.auto-document-resolver")
@@ -243,7 +243,7 @@ def _is_multi_document_query(query_lower: str) -> bool:
 	return False
 
 
-class AutoDocumentResolver(BaseResolver):
+class AutoDocumentResolver(InputResolverBase):
 	"""
 	Auto-resolves document_id when not provided.
 
@@ -407,7 +407,7 @@ class AutoDocumentResolver(BaseResolver):
 			logger.info("Ambiguous query did not meet confidence threshold — skipping document resolution",
 				**_query_log_meta(query), business_id=business_id, threshold=semantic_threshold)
 			# Don't raise — return None to signal "no document resolved"
-			# The resolve() method in BaseResolver will still set output_field,
+			# The resolve() method in InputResolverBase will still set output_field,
 			# but we need to prevent that. Raise a special skip signal.
 			return None
 

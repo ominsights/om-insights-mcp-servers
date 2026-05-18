@@ -36,7 +36,7 @@ Use native handlers for retrieval, ranking, deterministic transformations, and l
 Steps:
 
 1. Add handler package under `mcp_server/executor/handlers/core/{capability}/`.
-2. Implement `NativeToolProtocol`.
+2. Subclass `NativeToolHandlerBase` or implement `NativeToolHandlerProtocol`.
 3. Register the handler in `HandlerContainer`.
 4. Add or update a seeded tool JSON record with `implementation.type=native` and `implementation.handler`.
 5. Add tests for scope, no-result behavior, errors, and result shape.

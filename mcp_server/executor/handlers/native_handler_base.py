@@ -1,13 +1,11 @@
-# mcp_server/executor/handlers/base.py
 """
-Base Native Handler
+Native Handler Base
 ===================
 
-Base class for all native tool handlers.
-Mirrors BaseResolver pattern for consistency.
+Shared base class for Python native tool handlers.
 
 Usage:
-    class DocumentSearchHandler(BaseNativeHandler):
+    class DocumentSearchHandler(NativeToolHandlerBase):
         @property
         def slug(self) -> str:
             return "document_search"
@@ -20,13 +18,13 @@ Usage:
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional
 
-from mcp_server.executor.handlers.protocols import NativeToolProtocol
+from mcp_server.executor.handlers.protocols import NativeToolHandlerProtocol
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.handlers")
 
 
-class BaseNativeHandler(NativeToolProtocol, ABC):
+class NativeToolHandlerBase(NativeToolHandlerProtocol, ABC):
 	"""
 	Base class for native tool handlers.
 	

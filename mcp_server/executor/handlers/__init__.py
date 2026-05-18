@@ -2,7 +2,7 @@
 """Native handler domain.
 
 Import concrete classes and protocols from their defining modules:
-- `mcp_server.executor.handlers.base`
-- `mcp_server.executor.handlers.registry`
+- `mcp_server.executor.handlers.native_handler_base`
+- `mcp_server.executor.handlers.native_handler_registry`
 - `mcp_server.executor.handlers.protocols`
 """

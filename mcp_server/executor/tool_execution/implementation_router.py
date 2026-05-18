@@ -1,4 +1,4 @@
-"""Implementation-type routing for MCP tool execution."""
+"""Route tools to the executor for their implementation type."""
 
 from __future__ import annotations
 

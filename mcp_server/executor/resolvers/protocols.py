@@ -1,6 +1,6 @@
 """Input resolver contracts.
 
-Used by: TemplateExecutor, NativeExecutor, and ResolverRegistry.
+Used by: TemplateExecutor, NativeExecutor, and InputResolverRegistry.
 Implemented by: document and auto-document resolver modules.
 """
 
@@ -36,7 +36,7 @@ class InputResolverProtocol(Protocol):
 
 
 @runtime_checkable
-class ResolverRegistryProtocol(Protocol):
+class InputResolverRegistryProtocol(Protocol):
 	"""Resolver chain contract."""
 
 	def register(self, resolver: InputResolverProtocol) -> None:
