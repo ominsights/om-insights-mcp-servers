@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from mcp_server.executor.tool_execution.input_logging import ToolExecutionLogSanitizer
+from mcp_server.executor.tool_execution.execution_log_sanitizer import ToolExecutionLogSanitizer
 from mcp_server.models.execution import ToolExecution
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool

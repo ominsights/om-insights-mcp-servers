@@ -25,9 +25,9 @@ import jsonschema
 from jsonschema import ValidationError as JsonSchemaValidationError
 
 from mcp_server.exceptions import NativeExecutionError, ResolverError, InputValidationError
-from mcp_server.executor.handlers.registry import HandlerRegistry
+from mcp_server.executor.handlers.native_handler_registry import NativeHandlerRegistry
 from mcp_server.executor.protocols import NativeExecutorProtocol
-from mcp_server.executor.resolvers.base import ResolverRegistry
+from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool
 from shared_layer.logging import StructuredLogger, log_operation
@@ -47,16 +47,20 @@ class NativeExecutor(NativeExecutorProtocol):
 	- DI-ready (all dependencies injectable)
 	"""
 	
-	def __init__(self, handler_registry: HandlerRegistry, resolver_registry: Optional[ResolverRegistry] = None, ):
+	def __init__(
+		self,
+		native_handler_registry: NativeHandlerRegistry,
+		input_resolver_registry: Optional[InputResolverRegistry] = None,
+	):
 		"""
 		Initialize native executor.
 		
 		Args:
-			handler_registry: Registry of native tool handlers
-			resolver_registry: Registry of input resolvers (shared)
+			native_handler_registry: Registry of native tool handlers
+			input_resolver_registry: Registry of input resolvers (shared)
 		"""
-		self._handler_registry=handler_registry
-		self._resolver_registry=resolver_registry or ResolverRegistry()
+		self._native_handler_registry=native_handler_registry
+		self._input_resolver_registry=input_resolver_registry or InputResolverRegistry()
 	
 	@log_operation(component="NativeExecutor")
 	async def execute(self, tool: Tool, context: Dict[str, Any], input_data: Dict[str, Any]) -> ExecutionResult:
@@ -92,7 +96,7 @@ class NativeExecutor(NativeExecutorProtocol):
 										   error_code="MISSING_HANDLER")
 			
 			# 3. Get handler from registry
-			handler=self._handler_registry.get(handler_slug)
+			handler=self._native_handler_registry.get(handler_slug)
 			if not handler:
 				raise NativeExecutionError(message=f"Handler not found: {handler_slug}", tool_slug=tool.slug,
 										   handler=handler_slug, error_code="HANDLER_NOT_FOUND")
@@ -134,7 +138,7 @@ class NativeExecutor(NativeExecutorProtocol):
 		Dict[str, Any], List[str]]:
 		"""Resolve inputs using registered resolvers (shared logic)."""
 		try:
-			return await self._resolver_registry.resolve_all(input_data, context)
+			return await self._input_resolver_registry.resolve_all(input_data, context)
 		except Exception as e:
 			if isinstance(e, ResolverError):
 				raise

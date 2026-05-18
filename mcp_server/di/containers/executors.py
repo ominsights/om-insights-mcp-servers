@@ -12,13 +12,13 @@ class ExecutionContainer(containers.DeclarativeContainer):
 	config = providers.Configuration()
 	llm_client = providers.Dependency()
 	default_model = providers.Dependency()
-	resolver_registry = providers.Dependency()
-	handler_registry = providers.Dependency()
+	input_resolver_registry = providers.Dependency()
+	native_handler_registry = providers.Dependency()
 
 	template_executor = providers.Singleton(
 		TemplateExecutor,
 		llm_client=llm_client,
-		resolver_registry=resolver_registry,
+		input_resolver_registry=input_resolver_registry,
 		default_model=default_model,
 		default_max_tokens=config.llm.default_max_tokens,
 		default_temperature=config.llm.default_temperature,
@@ -26,6 +26,6 @@ class ExecutionContainer(containers.DeclarativeContainer):
 
 	native_executor = providers.Singleton(
 		NativeExecutor,
-		handler_registry=handler_registry,
-		resolver_registry=resolver_registry,
+		native_handler_registry=native_handler_registry,
+		input_resolver_registry=input_resolver_registry,
 	)

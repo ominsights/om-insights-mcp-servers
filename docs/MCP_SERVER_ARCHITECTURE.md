@@ -17,9 +17,9 @@ flowchart TD
   ACL --> ROUTER["ToolExecutor"]
   ROUTER --> TEMPLATE["TemplateExecutor"]
   ROUTER --> NATIVE["NativeExecutor"]
-  TEMPLATE --> RES["ResolverRegistry"]
+  TEMPLATE --> RES["InputResolverRegistry"]
   NATIVE --> RES
-  NATIVE --> HANDLERS["HandlerRegistry"]
+  NATIVE --> HANDLERS["NativeHandlerRegistry"]
   HANDLERS --> DOCSEARCH["document_search"]
   RES --> CORPUS["DocumentCorpusProtocol"]
   DOCSEARCH --> CORPUS
@@ -45,17 +45,17 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | FastMCP app creation | `mcp_server/bootstrap/app_factory.py` |
 | Lifespan startup | `mcp_server/bootstrap/lifespan.py` |
 | Mongo target selection | `mcp_server/bootstrap/database.py` |
-| Registry Redis setup | `mcp_server/bootstrap/redis.py` |
+| Tool catalog Redis setup | `mcp_server/bootstrap/redis.py` |
 | CLI/import entrypoint | `mcp_server/app.py` |
 | Tool catalog | `mcp-server.tools` via `ToolCatalog` |
 | Tool catalog process/Redis cache coordination | `catalog/cache.py` |
 | Tool analytics counters | `catalog/analytics.py` through `ToolAnalyticsRecorder` |
-| Tool execution logs | `mcp-server.tool_executions` via `executor/tool_execution/log_writer.py` |
+| Tool execution logs | `mcp-server.tool_executions` via `executor/tool_execution/execution_log_writer.py` |
 | Current document corpus | `BusinessServiceDocumentCorpus` over Business Service Mongo collections |
 | Tool execution gateway | `executor/tool_executor.py` |
 | Tool execution mechanics | `executor/tool_execution/` for routing, timeout policy, idempotency, log shaping, and completion alerts |
 | Template LLM tools | `TemplateExecutor` |
-| Native Python tools | `NativeExecutor` + `HandlerRegistry` |
+| Native Python tools | `NativeExecutor` + `NativeHandlerRegistry` |
 | Document retrieval | `executor/handlers/core/document_search/` |
 
 ## DI Shape
@@ -100,7 +100,7 @@ Native tool:
 
 1. Validate input against `input_schema`.
 2. Resolve inputs.
-3. Load handler from `HandlerRegistry`.
+3. Load handler from `NativeHandlerRegistry`.
 4. Execute handler.
 5. Return `ExecutionResult`.
 

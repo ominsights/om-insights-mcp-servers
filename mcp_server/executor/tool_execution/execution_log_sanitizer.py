@@ -9,13 +9,6 @@ from mcp_server.models.tool import Tool
 from shared_layer.utils import estimate_payload_tokens
 
 
-def strip_null_inputs(input_data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-	"""Drop None-valued arguments so optional JSON-schema fields stay truly optional."""
-	if not isinstance(input_data, dict):
-		return {}
-	return {key: value for key, value in input_data.items() if value is not None}
-
-
 class ToolExecutionLogSanitizer:
 	"""Build safe execution-log fields without persisting raw user text."""
 

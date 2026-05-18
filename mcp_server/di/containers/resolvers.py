@@ -3,24 +3,24 @@
 from dependency_injector import containers, providers
 
 from mcp_server.executor.resolvers.auto_document_resolver import AutoDocumentResolver
-from mcp_server.executor.resolvers.base import ResolverRegistry
+from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.executor.resolvers.document_resolver import DocumentResolver, MultiDocumentResolver
 from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.di.resolvers")
 
 
-def create_resolver_registry(
+def create_input_resolver_registry(
 	auto_document_resolver: AutoDocumentResolver,
 	document_resolver: DocumentResolver,
 	multi_document_resolver: MultiDocumentResolver,
-) -> ResolverRegistry:
+) -> InputResolverRegistry:
 	"""Create the ordered resolver chain used by template/native executors."""
-	registry = ResolverRegistry()
+	registry = InputResolverRegistry()
 	registry.register(auto_document_resolver)
 	registry.register(document_resolver)
 	registry.register(multi_document_resolver)
-	logger.info("Resolver registry initialized", resolvers=["auto_document", "document", "multi_document"])
+	logger.info("Input resolver registry initialized", resolvers=["auto_document", "document", "multi_document"])
 	return registry
 
 
@@ -45,8 +45,8 @@ class ResolverContainer(containers.DeclarativeContainer):
 
 	auto_document_resolver = providers.Singleton(AutoDocumentResolver, corpus=document_corpus)
 
-	resolver_registry = providers.Singleton(
-		create_resolver_registry,
+	input_resolver_registry = providers.Singleton(
+		create_input_resolver_registry,
 		auto_document_resolver=auto_document_resolver,
 		document_resolver=document_resolver,
 		multi_document_resolver=multi_document_resolver,

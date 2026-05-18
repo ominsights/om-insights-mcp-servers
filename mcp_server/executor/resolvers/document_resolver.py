@@ -19,7 +19,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
 from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
-from mcp_server.executor.resolvers.base import BaseResolver
+from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.document-resolver")
@@ -34,7 +34,7 @@ def _safe_text_meta(prefix: str, value: Optional[str]) -> Dict[str, Any]:
 	}
 
 
-class DocumentResolver(BaseResolver):
+class DocumentResolver(InputResolverBase):
 	"""
 	Resolves document_id to document content.
 	
@@ -274,7 +274,7 @@ class DocumentResolver(BaseResolver):
 		return "\n\n".join(parts)
 
 
-class MultiDocumentResolver(BaseResolver):
+class MultiDocumentResolver(InputResolverBase):
 	"""
 	Resolves document_ids (list) to document_texts (list).
 	

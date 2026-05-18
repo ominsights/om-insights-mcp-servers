@@ -8,14 +8,15 @@ from typing import Dict, Any
 import pytest
 
 from mcp_server.exceptions import NativeExecutionError
-from mcp_server.executor.handlers.base import BaseNativeHandler
-from mcp_server.executor.handlers.registry import HandlerRegistry
+from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
+from mcp_server.executor.handlers.native_handler_registry import NativeHandlerRegistry
 from mcp_server.executor.native_executor import NativeExecutor
-from mcp_server.executor.resolvers.base import BaseResolver, ResolverRegistry
+from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
+from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.models.tool import Tool
 
 
-class MockDocumentResolver(BaseResolver):
+class MockDocumentResolver(InputResolverBase):
 	"""Mock document resolver for testing."""
 	
 	@property
@@ -34,7 +35,7 @@ class MockDocumentResolver(BaseResolver):
 		return f"Resolved content for {input_value}"
 
 
-class MockSearchHandler(BaseNativeHandler):
+class MockSearchHandler(NativeToolHandlerBase):
 	"""Mock search handler for testing."""
 	
 	@property
@@ -47,7 +48,7 @@ class MockSearchHandler(BaseNativeHandler):
 				"document_text_received": "document_text" in input_data}
 
 
-class FailingHandler(BaseNativeHandler):
+class FailingHandler(NativeToolHandlerBase):
 	"""Handler that always fails for testing."""
 	
 	@property
@@ -69,26 +70,26 @@ def create_test_tool(handler: str = "mock_search") -> Tool:
 
 
 @pytest.fixture
-def resolver_registry():
-	"""Create resolver registry with mock resolver."""
-	registry=ResolverRegistry()
+def input_resolver_registry():
+	"""Create input resolver registry with mock resolver."""
+	registry=InputResolverRegistry()
 	registry.register(MockDocumentResolver())
 	return registry
 
 
 @pytest.fixture
-def handler_registry():
-	"""Create handler registry with mock handlers."""
-	registry=HandlerRegistry()
+def native_handler_registry():
+	"""Create native handler registry with mock handlers."""
+	registry=NativeHandlerRegistry()
 	registry.register(MockSearchHandler())
 	registry.register(FailingHandler())
 	return registry
 
 
 @pytest.fixture
-def executor(handler_registry, resolver_registry):
+def executor(native_handler_registry, input_resolver_registry):
 	"""Create NativeExecutor with mocks."""
-	return NativeExecutor(handler_registry=handler_registry, resolver_registry=resolver_registry)
+	return NativeExecutor(native_handler_registry=native_handler_registry, input_resolver_registry=input_resolver_registry)
 
 
 class TestNativeExecutor:
@@ -170,30 +171,30 @@ class TestNativeExecutor:
 		assert result.latency_ms >= 0
 
 
-class TestHandlerRegistry:
-	"""Tests for HandlerRegistry."""
+class TestNativeHandlerRegistry:
+	"""Tests for NativeHandlerRegistry."""
 	
-	def test_register_and_get(self, handler_registry):
+	def test_register_and_get(self, native_handler_registry):
 		"""Test registering and retrieving handlers."""
-		handler=handler_registry.get("mock_search")
+		handler=native_handler_registry.get("mock_search")
 		assert handler is not None
 		assert handler.slug=="mock_search"
 	
-	def test_get_nonexistent(self, handler_registry):
+	def test_get_nonexistent(self, native_handler_registry):
 		"""Test getting nonexistent handler."""
-		handler=handler_registry.get("nonexistent")
+		handler=native_handler_registry.get("nonexistent")
 		assert handler is None
 	
-	def test_list_handlers(self, handler_registry):
+	def test_list_handlers(self, native_handler_registry):
 		"""Test listing handlers."""
-		handlers=handler_registry.list_handlers()
+		handlers=native_handler_registry.list_handlers()
 		assert "mock_search" in handlers
 		assert "failing_handler" in handlers
 	
-	def test_contains(self, handler_registry):
+	def test_contains(self, native_handler_registry):
 		"""Test contains check."""
-		assert "mock_search" in handler_registry
-		assert "nonexistent" not in handler_registry
+		assert "mock_search" in native_handler_registry
+		assert "nonexistent" not in native_handler_registry
 
 
 if __name__=="__main__":

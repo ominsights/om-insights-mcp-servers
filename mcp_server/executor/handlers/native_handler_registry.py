@@ -1,13 +1,13 @@
-# mcp_server/executor/handlers/registry.py
 """
-Handler Registry
-================
+Native Handler Registry
+=======================
 
 Registry for native tool handlers.
-Mirrors ResolverRegistry pattern for consistency.
+Native handlers are Python implementations for tools whose logic cannot live
+as a data-defined template.
 
 Usage:
-    registry = HandlerRegistry()
+    registry = NativeHandlerRegistry()
     registry.register(DocumentSearchHandler(db=db))
     
     handler = registry.get("document_search")
@@ -16,13 +16,13 @@ Usage:
 
 from typing import Dict, List, Optional
 
-from mcp_server.executor.handlers.protocols import HandlerRegistryProtocol, NativeToolProtocol
+from mcp_server.executor.handlers.protocols import NativeHandlerRegistryProtocol, NativeToolHandlerProtocol
 from shared_layer.logging import StructuredLogger
 
-logger=StructuredLogger.get_logger("mcp-server.handler-registry")
+logger=StructuredLogger.get_logger("mcp-server.native-handler-registry")
 
 
-class HandlerRegistry(HandlerRegistryProtocol):
+class NativeHandlerRegistry(NativeHandlerRegistryProtocol):
 	"""
 	Registry for native tool handlers.
 	
@@ -34,14 +34,14 @@ class HandlerRegistry(HandlerRegistryProtocol):
 	"""
 	
 	def __init__(self):
-		self._handlers: Dict[str, NativeToolProtocol]={}
+		self._handlers: Dict[str, NativeToolHandlerProtocol]={}
 	
-	def register(self, handler: NativeToolProtocol) -> None:
+	def register(self, handler: NativeToolHandlerProtocol) -> None:
 		"""
 		Register a handler.
 		
 		Args:
-			handler: Handler instance implementing NativeToolProtocol
+			handler: Handler instance implementing NativeToolHandlerProtocol
 		"""
 		slug=handler.slug
 		if slug in self._handlers:
@@ -50,7 +50,7 @@ class HandlerRegistry(HandlerRegistryProtocol):
 		self._handlers[slug]=handler
 		logger.info("Handler registered", slug=slug)
 	
-	def get(self, slug: str) -> Optional[NativeToolProtocol]:
+	def get(self, slug: str) -> Optional[NativeToolHandlerProtocol]:
 		"""
 		Get handler by slug.
 		
