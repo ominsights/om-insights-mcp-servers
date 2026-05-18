@@ -7,7 +7,7 @@ using a recording subclass with deterministic search hooks.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import pytest
 
@@ -28,7 +28,7 @@ class RecordingAutoDocumentResolver(AutoDocumentResolver):
 		regex_result: Optional[dict[str, Any]] = None,
 		alias_result: Optional[dict[str, Any]] = None,
 	) -> None:
-		super().__init__(db={})
+		super().__init__(db=cast(Any, {}))
 		self.semantic_result = semantic_result
 		self.text_result = text_result
 		self.regex_result = regex_result
@@ -43,7 +43,7 @@ class RecordingAutoDocumentResolver(AutoDocumentResolver):
 		self,
 		query: str,
 		business_id: str,
-		threshold: float = None,
+		threshold: Optional[float] = None,
 	) -> Optional[dict[str, Any]]:
 		self.calls.append(("semantic", threshold))
 		if self.semantic_result and self.semantic_result.get("score", 0) >= (threshold or 0):
@@ -220,10 +220,20 @@ async def test_ambiguous_query_resolves_only_when_semantic_confidence_is_high() 
 
 
 @pytest.mark.asyncio
-async def test_missing_business_id_is_required_for_non_system_resolution() -> None:
+async def test_missing_business_id_is_required_for_auto_document_resolution() -> None:
 	resolver = RecordingAutoDocumentResolver()
 
 	with pytest.raises(ResolverError) as exc_info:
 		await resolver.resolve({"query": "Summarize this document"}, _context(business_id=None))
+
+	assert exc_info.value.error_code == "MISSING_BUSINESS_ID"
+
+
+@pytest.mark.asyncio
+async def test_system_mode_does_not_bypass_business_scope_for_auto_resolution() -> None:
+	resolver = RecordingAutoDocumentResolver()
+
+	with pytest.raises(ResolverError) as exc_info:
+		await resolver.resolve({"query": "Summarize this document"}, _context(business_id=None, system_mode=True))
 
 	assert exc_info.value.error_code == "MISSING_BUSINESS_ID"

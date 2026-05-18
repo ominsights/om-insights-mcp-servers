@@ -41,7 +41,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
 from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
-from mcp_server.executor.embeddings import embed_text
+from mcp_server.executor.retrieval.embedding_runtime import embed_text
 from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
 from shared_layer.logging import StructuredLogger
 
@@ -342,13 +342,12 @@ class AutoDocumentResolver(InputResolverBase):
 				return input_data
 			raise
 
-	async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> str:
+	async def _resolve_impl(self, input_value: Any, context: Dict[str, Any]) -> Optional[str]:
 		query = str(input_value)
-		business_id = context.get("business_id")
-		system_mode = context.get("system_mode", False)
+		business_id = str(context.get("business_id") or "").strip()
 		intent = context.get("query_intent", QueryIntent.TARGETED.value)
 
-		if not business_id and not system_mode:
+		if not business_id:
 			raise ResolverError(
 				message="business_id required for auto document resolution",
 				resolver_type=self.resolver_type,
@@ -495,7 +494,7 @@ class AutoDocumentResolver(InputResolverBase):
 	# ─── SEMANTIC SEARCH (Vector) ────────────────────────────────────────
 
 	async def _semantic_search(self, query: str, business_id: str,
-							   threshold: float = None) -> Optional[Dict[str, Any]]:
+							   threshold: Optional[float] = None) -> Optional[Dict[str, Any]]:
 		"""Search using MongoDB Atlas $vectorSearch on embeddings."""
 		threshold = threshold or _SEMANTIC_SCORE_THRESHOLD
 		try:

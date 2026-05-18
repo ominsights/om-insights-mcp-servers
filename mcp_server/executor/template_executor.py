@@ -19,7 +19,6 @@ Pipeline:
 """
 
 import json
-import re
 import time
 from typing import Dict, Any, Optional, List
 
@@ -27,9 +26,10 @@ import jsonschema
 from jsonschema import ValidationError as JsonSchemaValidationError
 
 from mcp_server.executor.llm.protocols import LLMClientProtocol
-from mcp_server.executor.protocols import TemplateExecutorProtocol
+from mcp_server.executor.protocols import ToolImplementationExecutorProtocol
 from mcp_server.exceptions import (TemplateExecutionError, ResolverError, LLMInvocationError, InputValidationError, )
 from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
+from mcp_server.executor.template_tools.prompt_renderer import TemplatePromptRenderer
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool
 from shared_layer.logging import StructuredLogger, log_operation
@@ -37,7 +37,7 @@ from shared_layer.logging import StructuredLogger, log_operation
 logger=StructuredLogger.get_logger("mcp-server.template-executor")
 
 
-class TemplateExecutor(TemplateExecutorProtocol):
+class TemplateExecutor(ToolImplementationExecutorProtocol):
 	"""
 	Production-ready template executor with input resolution.
 	
@@ -52,6 +52,7 @@ class TemplateExecutor(TemplateExecutorProtocol):
 		self,
 		llm_client: LLMClientProtocol,
 		input_resolver_registry: Optional[InputResolverRegistry] = None,
+		prompt_renderer: Optional[TemplatePromptRenderer] = None,
 		default_model: str = "anthropic.claude-3-haiku-20240307-v1:0",
 		default_max_tokens: int = 1000,
 		default_temperature: float = 0.3,
@@ -62,12 +63,14 @@ class TemplateExecutor(TemplateExecutorProtocol):
 		Args:
 			llm_client: LLM client for invoking models
 			input_resolver_registry: Registry of input resolvers
+			prompt_renderer: Safe renderer for prompt templates
 			default_model: Default LLM model
 			default_max_tokens: Default max output tokens
 			default_temperature: Default sampling temperature
 		"""
 		self._llm_client=llm_client
 		self._input_resolver_registry=input_resolver_registry or InputResolverRegistry()
+		self._prompt_renderer=prompt_renderer or TemplatePromptRenderer()
 		self._default_model=default_model
 		self._default_max_tokens=default_max_tokens
 		self._default_temperature=default_temperature
@@ -128,7 +131,7 @@ class TemplateExecutor(TemplateExecutorProtocol):
 			template_data = {**enriched_input}
 			template_data.setdefault("domain", context.get("domain", "all"))
 			template_data.setdefault("business_id", business_id or "")
-			filled_prompt=self.fill_template(prompt_template, template_data)
+			filled_prompt=self._prompt_renderer.render(prompt_template, template_data)
 			
 			# 5b. Inject output_format_hint if not "auto"
 			output_format=getattr(tool, 'output_format_hint', None) or impl.get("output_format_hint")
@@ -309,58 +312,3 @@ class TemplateExecutor(TemplateExecutorProtocol):
 				"tool": tool_slug,
 			})
 		return refs
-	
-	def _fill_template(self, template: str, input_data: Dict[str, Any]) -> str:
-		"""
-		Fill template placeholders with input data.
-		
-		Supports:
-		- Simple placeholders: {query}
-		- Nested placeholders: {user.name}
-		- Default values: {limit:5}
-		"""
-		result=template
-		placeholders=re.findall(r'\{([^}]+)\}', template)
-		
-		for placeholder in placeholders:
-			if ':' in placeholder:
-				key, default=placeholder.split(':', 1)
-				value=self._get_nested_value(input_data, key, default)
-			else:
-				key=placeholder
-				value=self._get_nested_value(input_data, key, f"[{key}]")
-			
-			formatted_value=self._format_value(value)
-			result=result.replace(f"{{{placeholder}}}", formatted_value)
-		
-		return result
-
-	def fill_template(self, template: str, input_data: Dict[str, Any]) -> str:
-		"""Fill template placeholders with input data."""
-		return self._fill_template(template, input_data)
-	
-	def _get_nested_value(self, data: Dict[str, Any], key: str, default: Any) -> Any:
-		"""Get value from nested dict using dot notation."""
-		if '.' not in key:
-			return data.get(key, default)
-		
-		parts=key.split('.')
-		value=data
-		for part in parts:
-			if isinstance(value, dict):
-				value=value.get(part)
-				if value is None:
-					return default
-			else:
-				return default
-		return value
-	
-	def _format_value(self, value: Any) -> str:
-		"""Format value for template insertion."""
-		if isinstance(value, list):
-			if all(isinstance(item, dict) for item in value):
-				return "\n".join(json.dumps(item, ensure_ascii=False, indent=2) for item in value)
-			return "\n".join(f"- {item}" for item in value)
-		if isinstance(value, dict):
-			return json.dumps(value, indent=2)
-		return str(value)
