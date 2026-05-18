@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from mcp_server.core.interfaces import LLMClientProtocol
+from mcp_server.executor.llm.protocols import LLMClientProtocol
 from mcp_server.exceptions import LLMInvocationError
 
 from .constants import logger

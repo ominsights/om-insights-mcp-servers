@@ -45,9 +45,18 @@ redis:
   host: "localhost"
   port: 6379
   use_tls: false
+  socket_connect_timeout: 1.0
+  socket_timeout: 1.0
   cache_ttl_seconds: 300
 
-# Tool Registry Settings
-registry:
+# Tool Catalog Settings
+catalog:
   cache_ttl_seconds: 300
   enable_redis_cache: true
+
+# Execution safety limits by tool timeout class.
+execution:
+  timeouts_seconds:
+    fast: 10
+    standard: 30
+    slow: 60

@@ -187,6 +187,25 @@ class Tool(MongoModel):
 	
 	# Implementation
 	implementation: Dict[str, Any]=Field(..., description="Implementation details (type-specific)")
+
+	@field_validator("implementation")
+	@classmethod
+	def _validate_implementation(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+		"""Validate implementation payload while preserving its original dict shape."""
+		if not isinstance(value, dict):
+			raise ValueError("implementation must be an object")
+		impl_type=str(value.get("type", "native")).lower()
+		if impl_type=="native":
+			NativeImplementation(**value)
+		elif impl_type=="template":
+			TemplateImplementation(**value)
+		elif impl_type=="composite":
+			CompositeImplementation(**value)
+		elif impl_type=="external":
+			ExternalImplementation(**value)
+		else:
+			raise ValueError(f"unknown implementation type: {impl_type}")
+		return value
 	
 	# State
 	enabled: bool=Field(default=True, description="Is tool active")

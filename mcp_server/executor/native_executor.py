@@ -26,6 +26,7 @@ from jsonschema import ValidationError as JsonSchemaValidationError
 
 from mcp_server.exceptions import NativeExecutionError, ResolverError, InputValidationError
 from mcp_server.executor.handlers.registry import HandlerRegistry
+from mcp_server.executor.protocols import NativeExecutorProtocol
 from mcp_server.executor.resolvers.base import ResolverRegistry
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool
@@ -34,7 +35,7 @@ from shared_layer.logging import StructuredLogger, log_operation
 logger=StructuredLogger.get_logger("mcp-server.native-executor")
 
 
-class NativeExecutor:
+class NativeExecutor(NativeExecutorProtocol):
 	"""
 	Production-ready native executor with input resolution.
 	
@@ -160,8 +161,9 @@ class NativeExecutor:
 		except JsonSchemaValidationError as e:
 			# Extract field name from validation path
 			field=".".join(str(p) for p in e.absolute_path) if e.absolute_path else "root"
+			expected_type=e.schema.get("type") if isinstance(e.schema, dict) else None
 			
 			raise InputValidationError(message=f"Input validation failed: {e.message}", tool_slug=tool.slug,
-									   field=field, expected_type=str(e.schema.get("type")) if e.schema else None,
+									   field=field, expected_type=str(expected_type) if expected_type else None,
 									   details={"schema_path": list(e.schema_path), "validator": e.validator,
 												"validator_value": str(e.validator_value)[:100]})

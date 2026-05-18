@@ -26,7 +26,8 @@ from typing import Dict, Any, Optional, List
 import jsonschema
 from jsonschema import ValidationError as JsonSchemaValidationError
 
-from mcp_server.core.interfaces import LLMClientProtocol
+from mcp_server.executor.llm.protocols import LLMClientProtocol
+from mcp_server.executor.protocols import TemplateExecutorProtocol
 from mcp_server.exceptions import (TemplateExecutionError, ResolverError, LLMInvocationError, InputValidationError, )
 from mcp_server.executor.resolvers.base import ResolverRegistry
 from mcp_server.models.execution_result import ExecutionResult
@@ -36,7 +37,7 @@ from shared_layer.logging import StructuredLogger, log_operation
 logger=StructuredLogger.get_logger("mcp-server.template-executor")
 
 
-class TemplateExecutor:
+class TemplateExecutor(TemplateExecutorProtocol):
 	"""
 	Production-ready template executor with input resolution.
 	
@@ -122,7 +123,7 @@ class TemplateExecutor:
 			template_data = {**enriched_input}
 			template_data.setdefault("domain", context.get("domain", "all"))
 			template_data.setdefault("business_id", business_id or "")
-			filled_prompt=self._fill_template(prompt_template, template_data)
+			filled_prompt=self.fill_template(prompt_template, template_data)
 			
 			# 5b. Inject output_format_hint if not "auto"
 			output_format=getattr(tool, 'output_format_hint', None) or impl.get("output_format_hint")
@@ -209,9 +210,10 @@ class TemplateExecutor:
 		except JsonSchemaValidationError as e:
 			# Extract field name from validation path
 			field=".".join(str(p) for p in e.absolute_path) if e.absolute_path else "root"
+			expected_type=e.schema.get("type") if isinstance(e.schema, dict) else None
 			
 			raise InputValidationError(message=f"Input validation failed: {e.message}", tool_slug=tool.slug,
-									   field=field, expected_type=str(e.schema.get("type")) if e.schema else None,
+									   field=field, expected_type=str(expected_type) if expected_type else None,
 									   details={"schema_path": list(e.schema_path), "validator": e.validator,
 												"validator_value": str(e.validator_value)[:100]  # Truncate for safety
 												})
@@ -327,6 +329,10 @@ class TemplateExecutor:
 			result=result.replace(f"{{{placeholder}}}", formatted_value)
 		
 		return result
+
+	def fill_template(self, template: str, input_data: Dict[str, Any]) -> str:
+		"""Fill template placeholders with input data."""
+		return self._fill_template(template, input_data)
 	
 	def _get_nested_value(self, data: Dict[str, Any], key: str, default: Any) -> Any:
 		"""Get value from nested dict using dot notation."""

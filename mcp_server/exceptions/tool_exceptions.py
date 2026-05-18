@@ -128,12 +128,12 @@ class InputValidationError(ToolExecutionError):
 
 
 class ToolNotFoundError(ToolExecutionError):
-	"""Tool not found in registry."""
+	"""Tool not found in catalog."""
 	
 	def __init__(self, tool_slug: str, details: Optional[Dict[str, Any]] = None):
 		super().__init__(message=f"Tool not found: {tool_slug}", tool_slug=tool_slug, error_code="TOOL_NOT_FOUND",
 						 details=details)
-		self.component="ToolRegistry"
+		self.component="ToolCatalog"
 
 
 class ToolAccessDeniedError(ToolExecutionError):
@@ -162,4 +162,4 @@ class ToolDisabledError(ToolExecutionError):
 	def __init__(self, tool_slug: str, details: Optional[Dict[str, Any]] = None):
 		super().__init__(message=f"Tool is disabled: {tool_slug}", tool_slug=tool_slug, error_code="TOOL_DISABLED",
 						 details=details)
-		self.component="ToolRegistry"
+		self.component="ToolCatalog"
