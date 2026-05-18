@@ -2,15 +2,13 @@
 
 from typing import Any
 
-from motor.motor_asyncio import AsyncIOMotorDatabase
-
-from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
+from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 
 
 class BusinessServiceDocumentCorpus(DocumentCorpusProtocol):
 	"""Read-only adapter over Business Service documents and document_chunks."""
 
-	def __init__(self, db: AsyncIOMotorDatabase):
+	def __init__(self, db: Any):
 		self._db = db
 
 	@property

@@ -3,7 +3,7 @@
 from dependency_injector import containers, providers
 
 from mcp_server.executor.handlers.native_handler_registry import NativeHandlerRegistry
-from mcp_server.executor.handlers.core import DocumentSearchHandler
+from mcp_server.retrieval.document_search import DocumentSearchHandler
 from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.di.handlers")

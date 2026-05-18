@@ -32,7 +32,7 @@ class ToolImplementationType(str, Enum):
 class NativeImplementation(BaseModel):
 	"""Native tool implementation details."""
 	type: Literal["native"]="native"
-	handler: str=Field(..., description="Python handler path: tools.core.document_search.DocumentSearchTool")
+	handler: str=Field(..., description="Registered native handler slug, e.g. document_search")
 
 
 class TemplateImplementation(BaseModel):

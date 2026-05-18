@@ -3,7 +3,7 @@
 from typing import Any, Dict, List, Optional
 
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
-from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
+from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
 from shared_layer.logging import log_operation
 

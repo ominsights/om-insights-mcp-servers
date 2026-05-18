@@ -57,8 +57,9 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Template LLM tools | `TemplateExecutor` |
 | Template prompt rendering | `executor/template_tools/prompt_renderer.py` |
 | Native Python tools | `NativeExecutor` + `NativeHandlerRegistry` |
-| Document retrieval | `executor/handlers/core/document_search/` |
-| Retrieval embedding runtime | `executor/retrieval/embedding_runtime.py` |
+| Document retrieval capability | `retrieval/document_search/` |
+| Retrieval embedding runtime | `retrieval/embedding_runtime.py` |
+| Retrieval corpus contract | `retrieval/protocols.py` |
 
 ## DI Shape
 
@@ -83,7 +84,8 @@ Protocols live beside their domain:
 | Input resolvers | `executor/resolvers/protocols.py` |
 | Native handlers | `executor/handlers/protocols.py` |
 | LLM clients | `executor/llm/protocols.py` |
-| External data adapters | `adapters/*/protocols.py` |
+| Retrieval corpus | `retrieval/protocols.py` |
+| External/provider adapters | `adapters/{provider}/` implement narrow domain protocols |
 
 Do not recreate `mcp_server/core/interfaces.py`.
 
@@ -140,8 +142,8 @@ Handlers and resolvers should not directly reach into Business Service collectio
 | Change | Location |
 |---|---|
 | New template tool | `scripts/tool_catalog/tools/*.json` |
-| New native retrieval algorithm | `executor/handlers/core/{capability}/` |
-| New retrieval runtime helper | `executor/retrieval/` |
+| New native retrieval algorithm | `retrieval/{capability}/` |
+| New retrieval runtime helper | `retrieval/` |
 | New template-tool helper | `executor/template_tools/` |
 | New input reference resolver | `executor/resolvers/` plus `ResolverContainer` |
 | New external API provider | `adapters/{provider}/` plus future external executor |

@@ -1,6 +1,6 @@
 import pytest
 
-from mcp_server.executor.retrieval import embedding_runtime
+from mcp_server.retrieval import embedding_runtime
 
 
 def clear_embedding_env(monkeypatch):

@@ -2,7 +2,7 @@ import inspect
 from typing import Any, get_type_hints
 
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
-from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
+from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.catalog.protocols import ToolCatalogProtocol
 from mcp_server.catalog.tool_catalog import ToolCatalog
 from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
