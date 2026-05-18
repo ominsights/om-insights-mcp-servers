@@ -4,7 +4,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
-from mcp_server.executor.retrieval.embedding_runtime import embed_text, embedding_model
+from mcp_server.retrieval.embedding_runtime import embed_text, embedding_model
 
 from .observability import current_logger
 from .scoring import apply_document_scope, format_chunk, lexical_score, lexical_terms

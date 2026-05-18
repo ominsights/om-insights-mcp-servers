@@ -12,7 +12,7 @@ MCP Server has one stable public contract:
 
 Do not bypass the gateway. Do not duplicate access checks outside the gateway. Do not add vertical-specific Python handlers for prompt-shaped work; use template tools.
 
-Embedding clients and prompt rendering are shared runtime helpers, not executor-root concerns. Keep retrieval provider helpers under `mcp_server/executor/retrieval/` and template prompt helpers under `mcp_server/executor/template_tools/`.
+Embedding clients and prompt rendering are shared runtime helpers, not executor-root concerns. Keep retrieval provider helpers under `mcp_server/retrieval/` and template prompt helpers under `mcp_server/executor/template_tools/`.
 
 ## Add A Template Tool
 
@@ -37,7 +37,7 @@ Use native handlers for retrieval, ranking, deterministic transformations, and l
 
 Steps:
 
-1. Add handler package under `mcp_server/executor/handlers/core/{capability}/`.
+1. Add retrieval capability packages under `mcp_server/retrieval/{capability}/`. Add non-retrieval native handlers under a clearly named domain package and register them in `HandlerContainer`.
 2. Subclass `NativeToolHandlerBase` or implement `NativeToolHandlerProtocol`.
 3. Register the handler in `HandlerContainer`.
 4. Add or update a seeded tool JSON record with `implementation.type=native` and `implementation.handler`.
@@ -69,8 +69,8 @@ Adapters are the boundary for external data and third-party APIs.
 Current example:
 
 ```text
-adapters/business_service/DocumentCorpusProtocol
-  -> BusinessServiceDocumentCorpus
+retrieval/DocumentCorpusProtocol
+  -> adapters/business_service/BusinessServiceDocumentCorpus
 ```
 
 Future examples:
@@ -134,7 +134,7 @@ Focused suites:
 |---|---|
 | Architecture boundaries | `pytest tests/architecture -q` |
 | Auto-document heuristics | `pytest tests/executor/resolvers/test_auto_document_resolver_golden.py -q` |
-| Document search | `pytest tests/executor/handlers/document_search -q` |
+| Document search | `pytest tests/retrieval/document_search -q` |
 | Template execution | `pytest tests/executor/template -q` |
 | Catalog cache/analytics | `pytest tests/catalog -q` |
 | Internal routes | `pytest tests/api/internal -q` |

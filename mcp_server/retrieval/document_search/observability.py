@@ -4,13 +4,13 @@ import hashlib
 
 from shared_layer.logging import StructuredLogger
 
-logger = StructuredLogger.get_logger("mcp-server.handlers.document-search")
+logger = StructuredLogger.get_logger("mcp-server.retrieval.document-search")
 
 
 def current_logger():
 	"""Return the public package logger so existing monkeypatch seams still work."""
 	try:
-		from mcp_server.executor.handlers.core import document_search as package
+		from mcp_server.retrieval import document_search as package
 		patched = getattr(package, "logger", None)
 		if patched is not None and patched is not logger:
 			return patched

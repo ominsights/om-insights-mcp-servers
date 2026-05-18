@@ -1,6 +1,6 @@
 import pytest
 
-from mcp_server.executor.handlers.core import document_search as document_search_module
+from mcp_server.retrieval import document_search as document_search_module
 from scripts.seed_tools import TOOLS
 
 

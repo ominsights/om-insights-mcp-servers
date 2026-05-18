@@ -17,7 +17,7 @@ from typing import Dict, Any, Optional, List
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
-from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
+from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
 from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
 from shared_layer.logging import StructuredLogger

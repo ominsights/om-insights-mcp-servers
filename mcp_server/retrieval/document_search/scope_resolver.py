@@ -2,11 +2,15 @@
 
 from typing import List, Optional
 
+from mcp_server.retrieval.protocols import DocumentCorpusProtocol
+
 from .observability import current_logger
 from .scoring import optional_text
 
 
 class ScopeResolverMixin:
+	_corpus: DocumentCorpusProtocol
+
 	async def _resolve_document_scope_id(self, *, business_id: str, document_id: str) -> str:
 		"""Accept either internal document IDs or filenames for document-scoped search."""
 		try:
