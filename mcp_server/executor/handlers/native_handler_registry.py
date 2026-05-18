@@ -8,7 +8,7 @@ as a data-defined template.
 
 Usage:
     registry = NativeHandlerRegistry()
-    registry.register(DocumentSearchHandler(db=db))
+    registry.register(DocumentSearchHandler(corpus=document_corpus))
     
     handler = registry.get("document_search")
     result = await handler.execute(context, input_data)

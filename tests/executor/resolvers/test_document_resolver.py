@@ -31,32 +31,28 @@ class FakeCollection:
         return FakeCursor(self.docs)
 
 
-class FakeDb:
+class FakeCorpus:
     def __init__(self):
         self.document_chunks = FakeCollection([{"document_id": "doc-a", "content": "Direction text"}])
-
-    def __getitem__(self, name):
-        if name == "document_chunks":
-            return self.document_chunks
-        raise KeyError(name)
+        self.documents = object()
 
 
 @pytest.mark.asyncio
 async def test_document_resolver_chunk_lookup_preserves_business_scope():
-    db = FakeDb()
-    resolver = DocumentResolver(db=db)
+    corpus = FakeCorpus()
+    resolver = DocumentResolver(corpus=corpus)
 
     chunks = await resolver._get_chunks("doc-a", business_id="biz-1", system_mode=False)
 
     assert chunks == [{"document_id": "doc-a", "content": "Direction text"}]
-    assert db.document_chunks.last_query == {"document_id": "doc-a", "business_id": "biz-1"}
+    assert corpus.document_chunks.last_query == {"document_id": "doc-a", "business_id": "biz-1"}
 
 
 @pytest.mark.asyncio
 async def test_document_resolver_chunk_lookup_allows_system_mode_without_business_scope():
-    db = FakeDb()
-    resolver = DocumentResolver(db=db)
+    corpus = FakeCorpus()
+    resolver = DocumentResolver(corpus=corpus)
 
     await resolver._get_chunks("doc-a", business_id=None, system_mode=True)
 
-    assert db.document_chunks.last_query == {"document_id": "doc-a"}
+    assert corpus.document_chunks.last_query == {"document_id": "doc-a"}

@@ -2,7 +2,6 @@
 
 from typing import Any, Dict, List, Optional
 
-from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
 from shared_layer.logging import log_operation
@@ -18,15 +17,13 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 	"""
 	Hybrid document search: vector -> text -> lexical -> overview fallback.
 
-	Injected with a document corpus adapter; tests may pass a DB-like object
-	that is immediately wrapped into the same adapter boundary.
+	Injected with a document corpus boundary. The concrete Business Service
+	corpus adapter is owned by DI, not by retrieval runtime code.
 	"""
 
-	def __init__(self, *args, corpus: DocumentCorpusProtocol | None = None, **kwargs):
-		super().__init__(*args, **kwargs)
-		if corpus is None and self._db is None:
-			raise ValueError("DocumentSearchHandler requires corpus or db")
-		self._corpus = corpus or BusinessServiceDocumentCorpus(self._db)
+	def __init__(self, *, corpus: DocumentCorpusProtocol, vector_store: Any = None, **kwargs: Any):
+		super().__init__(vector_store=vector_store, **kwargs)
+		self._corpus = corpus
 		self._text_index_available: Optional[bool] = None
 
 	@property

@@ -21,8 +21,8 @@ class InputResolverRegistry(InputResolverRegistryProtocol):
 
 	Usage:
 		registry = InputResolverRegistry()
-		registry.register(DocumentResolver(db))
-		registry.register(UserResolver(db))  # future
+		registry.register(DocumentResolver(corpus=document_corpus))
+		registry.register(UserResolver(user_source=user_source))  # future
 
 		enriched = await registry.resolve_all(input_data, context)
 	"""

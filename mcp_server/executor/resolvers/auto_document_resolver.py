@@ -36,9 +36,6 @@ import re
 from enum import Enum
 from typing import Dict, Any, List, Optional
 
-from motor.motor_asyncio import AsyncIOMotorDatabase
-
-from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
 from mcp_server.retrieval.embedding_runtime import embed_text
@@ -256,10 +253,8 @@ class AutoDocumentResolver(InputResolverBase):
 	Scoped to business_id for tenant isolation.
 	"""
 
-	def __init__(self, db: Optional[AsyncIOMotorDatabase] = None, corpus: Optional[DocumentCorpusProtocol] = None):
-		if corpus is None and db is None:
-			raise ValueError("AutoDocumentResolver requires db or corpus")
-		self._corpus = corpus or BusinessServiceDocumentCorpus(db)  # type: ignore[arg-type]
+	def __init__(self, corpus: DocumentCorpusProtocol):
+		self._corpus = corpus
 
 	@property
 	def resolver_type(self) -> str:

@@ -19,6 +19,11 @@ from mcp_server.executor.resolvers.auto_document_resolver import (
 )
 
 
+class _UnusedCorpus:
+	documents = object()
+	document_chunks = object()
+
+
 class RecordingAutoDocumentResolver(AutoDocumentResolver):
 	def __init__(
 		self,
@@ -28,7 +33,7 @@ class RecordingAutoDocumentResolver(AutoDocumentResolver):
 		regex_result: Optional[dict[str, Any]] = None,
 		alias_result: Optional[dict[str, Any]] = None,
 	) -> None:
-		super().__init__(db=cast(Any, {}))
+		super().__init__(corpus=cast(Any, _UnusedCorpus()))
 		self.semantic_result = semantic_result
 		self.text_result = text_result
 		self.regex_result = regex_result
