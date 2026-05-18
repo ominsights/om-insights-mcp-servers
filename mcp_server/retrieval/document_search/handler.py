@@ -7,7 +7,7 @@ from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBa
 from shared_layer.logging import log_operation
 
 from .observability import current_logger, logger, query_log_meta
-from .scoring import optional_text, optional_text_list
+from .scoring import normalize_limit, optional_text, optional_text_list
 from .scope_resolver import ScopeResolverMixin
 from .search_strategies import SearchStrategiesMixin
 from .signals import is_overview_query, is_scoped_multi_document_overview
@@ -21,8 +21,8 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 	corpus adapter is owned by DI, not by retrieval runtime code.
 	"""
 
-	def __init__(self, *, corpus: DocumentCorpusProtocol, vector_store: Any = None, **kwargs: Any):
-		super().__init__(vector_store=vector_store, **kwargs)
+	def __init__(self, *, corpus: DocumentCorpusProtocol, vector_store: Any = None):
+		super().__init__(vector_store=vector_store)
 		self._corpus = corpus
 		self._text_index_available: Optional[bool] = None
 
@@ -33,8 +33,8 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 	@log_operation(component="DocumentSearchHandler")
 	async def execute(self, context: Dict[str, Any], input_data: Dict[str, Any]) -> Dict[str, Any]:
 		"""Execute hybrid document search."""
-		query = input_data.get("query", "").strip()
-		limit = input_data.get("limit", 10)
+		query = str(input_data.get("query") or "").strip()
+		limit = normalize_limit(input_data.get("limit", 10))
 		business_id = context.get("business_id")
 		document_id = optional_text(input_data.get("document_id"))
 		document_ids_supplied = "document_ids" in input_data

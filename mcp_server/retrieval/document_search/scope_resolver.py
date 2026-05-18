@@ -11,23 +11,35 @@ from .scoring import optional_text
 class ScopeResolverMixin:
 	_corpus: DocumentCorpusProtocol
 
+	@staticmethod
+	def _canonical_document_id(document: dict, fallback: str) -> str:
+		"""Return the ID used by document_chunks.document_id."""
+		return str(document.get("document_id") or document.get("_id") or fallback)
+
 	async def _resolve_document_scope_id(self, *, business_id: str, document_id: str) -> str:
 		"""Accept either internal document IDs or filenames for document-scoped search."""
 		try:
 			documents = self._corpus.documents
 			document = await documents.find_one(
-				{"_id": document_id, "business_id": business_id},
-				{"_id": 1},
+				{"document_id": document_id, "business_id": business_id},
+				{"_id": 1, "document_id": 1},
 			)
 			if document:
-				return str(document.get("_id") or document_id)
+				return self._canonical_document_id(document, document_id)
+
+			document = await documents.find_one(
+				{"_id": document_id, "business_id": business_id},
+				{"_id": 1, "document_id": 1},
+			)
+			if document:
+				return self._canonical_document_id(document, document_id)
 
 			document = await documents.find_one(
 				{"filename": document_id, "business_id": business_id},
-				{"_id": 1},
+				{"_id": 1, "document_id": 1},
 			)
 			if document:
-				resolved_id = str(document.get("_id") or document_id)
+				resolved_id = self._canonical_document_id(document, document_id)
 				current_logger().info("Resolved document search scope by filename",
 									  business_id=business_id, document_id=resolved_id)
 				return resolved_id

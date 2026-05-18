@@ -34,18 +34,15 @@ class NativeToolHandlerBase(NativeToolHandlerProtocol, ABC):
 	Dependencies are injected via __init__ (DI-ready).
 	"""
 	
-	def __init__(self, db: Optional[Any] = None, vector_store: Optional[Any] = None, cache: Optional[Any] = None,
-				 **kwargs):
+	def __init__(self, vector_store: Optional[Any] = None, cache: Optional[Any] = None, **kwargs):
 		"""
 		Initialize handler with dependencies.
 		
 		Args:
-			db: Database connection
 			vector_store: Vector store for semantic search
 			cache: Cache for performance
 			**kwargs: Additional dependencies
 		"""
-		self._db=db
 		self._vector_store=vector_store
 		self._cache=cache
 		self._kwargs=kwargs

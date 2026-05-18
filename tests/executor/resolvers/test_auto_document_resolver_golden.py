@@ -24,6 +24,18 @@ class _UnusedCorpus:
 	document_chunks = object()
 
 
+class _AliasDocuments:
+	async def find_one(self, query: dict[str, Any], projection: Optional[dict[str, int]] = None) -> Optional[dict[str, Any]]:
+		if query.get("business_id") == "biz-1":
+			return {"_id": "mongo-doc-2", "document_id": "doc-canonical-2", "filename": "case_file_02.pdf"}
+		return None
+
+
+class _AliasCorpus:
+	documents = _AliasDocuments()
+	document_chunks = object()
+
+
 class RecordingAutoDocumentResolver(AutoDocumentResolver):
 	def __init__(
 		self,
@@ -153,6 +165,17 @@ async def test_targeted_query_resolves_by_alias_before_search() -> None:
 	assert result["document_id"] == "doc-alias"
 	assert context["auto_resolved_document"]["search_method"] == "alias"
 	assert [call[0] for call in resolver.calls] == ["alias"]
+
+
+@pytest.mark.asyncio
+async def test_direct_alias_lookup_returns_canonical_document_id() -> None:
+	resolver = AutoDocumentResolver(corpus=cast(Any, _AliasCorpus()))
+
+	result = await resolver._direct_alias_lookup("Explain case file 2", "biz-1")
+
+	assert result is not None
+	assert result["document_id"] == "doc-canonical-2"
+	assert result["filename"] == "case_file_02.pdf"
 
 
 @pytest.mark.asyncio
