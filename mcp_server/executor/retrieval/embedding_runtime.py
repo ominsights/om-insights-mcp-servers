@@ -16,7 +16,7 @@ import boto3
 
 from shared_layer.logging import StructuredLogger
 
-logger=StructuredLogger.get_logger("mcp-server.embeddings")
+logger=StructuredLogger.get_logger("mcp-server.retrieval.embedding-runtime")
 
 _openai_client=None
 _bedrock_client=None

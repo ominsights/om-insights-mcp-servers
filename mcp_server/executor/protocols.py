@@ -35,21 +35,3 @@ class ToolImplementationExecutorProtocol(Protocol):
 	async def execute(self, tool: Any, context: Dict[str, Any], input_data: Dict[str, Any]) -> ExecutionResult:
 		"""Execute one tool and return an execution result."""
 		...
-
-
-@runtime_checkable
-class TemplateExecutorProtocol(ToolImplementationExecutorProtocol, Protocol):
-	"""Contract for data-defined LLM template tool execution."""
-
-	def fill_template(self, template: str, input_data: Dict[str, Any]) -> str:
-		"""Fill template placeholders with input data."""
-		...
-
-
-@runtime_checkable
-class NativeExecutorProtocol(ToolImplementationExecutorProtocol, Protocol):
-	"""Contract marker for Python native handler execution.
-
-	Inherits the implementation executor `execute()` contract unchanged.
-	"""
-	...

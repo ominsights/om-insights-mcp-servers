@@ -10,6 +10,7 @@ import pytest
 from mcp_server.exceptions import TemplateExecutionError
 from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
 from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
+from mcp_server.executor.template_tools.prompt_renderer import TemplatePromptRenderer
 from mcp_server.executor.template_executor import TemplateExecutor
 from mcp_server.models.tool import Tool
 
@@ -102,6 +103,9 @@ def create_test_tool(
         description="Test tool for summarization",
         short_description="Test summarizer",
         category="analysis",
+        selection_hint=None,
+        similar_tools_note=None,
+        success_criteria=None,
         input_schema={
             "type": "object",
             "properties": {
@@ -116,7 +120,10 @@ def create_test_tool(
             "model": "anthropic.claude-3-haiku-20240307-v1:0",
             "max_tokens": 500,
             "temperature": 0.3
-        }
+        },
+        output_schema=None,
+        deprecation_message=None,
+        business_id=None,
     )
 
 
@@ -175,6 +182,12 @@ def executor(mock_llm_client, input_resolver_registry):
         llm_client=mock_llm_client,
         input_resolver_registry=input_resolver_registry
     )
+
+
+@pytest.fixture
+def prompt_renderer():
+    """Create prompt renderer for template rendering tests."""
+    return TemplatePromptRenderer()
 
 
 class TestTemplateExecutor:
@@ -243,54 +256,54 @@ class TestTemplateExecutor:
         assert "missing prompt_template" in str(exc_info.value).lower()
     
     @pytest.mark.asyncio
-    async def test_fill_template_simple(self, executor):
+    async def test_prompt_renderer_simple(self, prompt_renderer):
         """Test simple template filling."""
         template = "Query: {query}"
         input_data = {"query": "What is the meaning of life?"}
         
-        result = executor._fill_template(template, input_data)
+        result = prompt_renderer.render(template, input_data)
         
         assert result == "Query: What is the meaning of life?"
     
     @pytest.mark.asyncio
-    async def test_fill_template_with_default(self, executor):
+    async def test_prompt_renderer_with_default(self, prompt_renderer):
         """Test template filling with default value."""
         template = "Limit: {limit:10}"
         input_data = {}
         
-        result = executor._fill_template(template, input_data)
+        result = prompt_renderer.render(template, input_data)
         
         assert result == "Limit: 10"
     
     @pytest.mark.asyncio
-    async def test_fill_template_nested(self, executor):
+    async def test_prompt_renderer_nested(self, prompt_renderer):
         """Test template filling with nested keys."""
         template = "User: {user.name}"
         input_data = {"user": {"name": "John"}}
         
-        result = executor._fill_template(template, input_data)
+        result = prompt_renderer.render(template, input_data)
         
         assert result == "User: John"
     
     @pytest.mark.asyncio
-    async def test_fill_template_list(self, executor):
+    async def test_prompt_renderer_list(self, prompt_renderer):
         """Test template filling with list value."""
         template = "Items:\n{items}"
         input_data = {"items": ["apple", "banana", "cherry"]}
         
-        result = executor._fill_template(template, input_data)
+        result = prompt_renderer.render(template, input_data)
         
         assert "- apple" in result
         assert "- banana" in result
         assert "- cherry" in result
 
     @pytest.mark.asyncio
-    async def test_fill_template_does_not_expand_braces_inside_user_input(self, executor):
+    async def test_prompt_renderer_does_not_expand_braces_inside_user_input(self, prompt_renderer):
         """User-provided braces remain literal and are not treated as placeholders."""
         template = "Question: {query}\nContext: {context:missing}"
         input_data = {"query": "Compare {other_variable} with {context}", "other_variable": "SHOULD_NOT_APPEAR"}
 
-        result = executor._fill_template(template, input_data)
+        result = prompt_renderer.render(template, input_data)
 
         assert "Question: Compare {other_variable} with {context}" in result
         assert "Context: missing" in result

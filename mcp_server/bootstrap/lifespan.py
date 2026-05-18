@@ -11,7 +11,7 @@ from mcp_server.bootstrap.redis import create_redis_client
 from mcp_server.bootstrap.state import runtime_state
 from mcp_server.config.loader import load_config
 from mcp_server.di import ExecutorContainer
-from mcp_server.executor.embeddings import validate_embedding_runtime_contract
+from mcp_server.executor.retrieval.embedding_runtime import validate_embedding_runtime_contract
 from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.bootstrap.lifespan")

@@ -55,8 +55,10 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Tool execution gateway | `executor/tool_executor.py` |
 | Tool execution mechanics | `executor/tool_execution/` for routing, timeout policy, idempotency, log shaping, and completion alerts |
 | Template LLM tools | `TemplateExecutor` |
+| Template prompt rendering | `executor/template_tools/prompt_renderer.py` |
 | Native Python tools | `NativeExecutor` + `NativeHandlerRegistry` |
 | Document retrieval | `executor/handlers/core/document_search/` |
+| Retrieval embedding runtime | `executor/retrieval/embedding_runtime.py` |
 
 ## DI Shape
 
@@ -77,7 +79,7 @@ Protocols live beside their domain:
 | Domain | Protocol Module |
 |---|---|
 | Tool catalog | `catalog/protocols.py` |
-| Tool executors | `executor/protocols.py` |
+| Tool executor facades | `executor/protocols.py` |
 | Input resolvers | `executor/resolvers/protocols.py` |
 | Native handlers | `executor/handlers/protocols.py` |
 | LLM clients | `executor/llm/protocols.py` |
@@ -91,7 +93,7 @@ Template tool:
 
 1. Resolve inputs.
 2. Validate enriched input against `input_schema`.
-3. Fill prompt template without recursively expanding user-provided braces.
+3. Render prompt template through `TemplatePromptRenderer` without recursively expanding user-provided braces.
 4. Invoke configured LLM provider.
 5. If `implementation.enforce_output_schema` is true, parse JSON and validate `output_schema`.
 6. Return `ExecutionResult`.
@@ -139,6 +141,8 @@ Handlers and resolvers should not directly reach into Business Service collectio
 |---|---|
 | New template tool | `scripts/tool_catalog/tools/*.json` |
 | New native retrieval algorithm | `executor/handlers/core/{capability}/` |
+| New retrieval runtime helper | `executor/retrieval/` |
+| New template-tool helper | `executor/template_tools/` |
 | New input reference resolver | `executor/resolvers/` plus `ResolverContainer` |
 | New external API provider | `adapters/{provider}/` plus future external executor |
 | New tool implementation type | `models/tool.py`, executor implementation, DI wiring, seed validation, tests |

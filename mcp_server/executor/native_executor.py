@@ -26,7 +26,7 @@ from jsonschema import ValidationError as JsonSchemaValidationError
 
 from mcp_server.exceptions import NativeExecutionError, ResolverError, InputValidationError
 from mcp_server.executor.handlers.native_handler_registry import NativeHandlerRegistry
-from mcp_server.executor.protocols import NativeExecutorProtocol
+from mcp_server.executor.protocols import ToolImplementationExecutorProtocol
 from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import Tool
@@ -35,7 +35,7 @@ from shared_layer.logging import StructuredLogger, log_operation
 logger=StructuredLogger.get_logger("mcp-server.native-executor")
 
 
-class NativeExecutor(NativeExecutorProtocol):
+class NativeExecutor(ToolImplementationExecutorProtocol):
 	"""
 	Production-ready native executor with input resolution.
 	

@@ -12,6 +12,8 @@ MCP Server has one stable public contract:
 
 Do not bypass the gateway. Do not duplicate access checks outside the gateway. Do not add vertical-specific Python handlers for prompt-shaped work; use template tools.
 
+Embedding clients and prompt rendering are shared runtime helpers, not executor-root concerns. Keep retrieval provider helpers under `mcp_server/executor/retrieval/` and template prompt helpers under `mcp_server/executor/template_tools/`.
+
 ## Add A Template Tool
 
 Template tools are the default path for new vertical capabilities.

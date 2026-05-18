@@ -15,8 +15,6 @@ from mcp_server.executor.llm.protocols import LLMClientProtocol
 from mcp_server.executor.llm.routing_client import RoutingLLMClient
 from mcp_server.executor.native_executor import NativeExecutor
 from mcp_server.executor.protocols import (
-	NativeExecutorProtocol,
-	TemplateExecutorProtocol,
 	ToolExecutorProtocol,
 	ToolImplementationExecutorProtocol,
 )
@@ -30,11 +28,8 @@ from mcp_server.models.execution_result import ExecutionResult
 
 def test_executor_protocols_have_explicit_implementers_for_ide_navigation():
 	assert ToolExecutorProtocol in inspect.getmro(ToolExecutor)
-	assert ToolImplementationExecutorProtocol in inspect.getmro(TemplateExecutorProtocol)
-	assert ToolImplementationExecutorProtocol in inspect.getmro(NativeExecutorProtocol)
-	assert TemplateExecutorProtocol in inspect.getmro(TemplateExecutor)
-	assert NativeExecutorProtocol in inspect.getmro(NativeExecutor)
-	assert hasattr(TemplateExecutor, "fill_template")
+	assert ToolImplementationExecutorProtocol in inspect.getmro(TemplateExecutor)
+	assert ToolImplementationExecutorProtocol in inspect.getmro(NativeExecutor)
 
 
 def test_tool_executor_execute_signature_matches_executor_protocol_for_ide_navigation():
