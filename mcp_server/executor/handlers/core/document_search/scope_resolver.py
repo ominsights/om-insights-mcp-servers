@@ -10,14 +10,15 @@ class ScopeResolverMixin:
 	async def _resolve_document_scope_id(self, *, business_id: str, document_id: str) -> str:
 		"""Accept either internal document IDs or filenames for document-scoped search."""
 		try:
-			document = await self._db["documents"].find_one(
+			documents = self._corpus.documents
+			document = await documents.find_one(
 				{"_id": document_id, "business_id": business_id},
 				{"_id": 1},
 			)
 			if document:
 				return str(document.get("_id") or document_id)
 
-			document = await self._db["documents"].find_one(
+			document = await documents.find_one(
 				{"filename": document_id, "business_id": business_id},
 				{"_id": 1},
 			)
@@ -51,7 +52,8 @@ class ScopeResolverMixin:
 		if document_id:
 			query["document_id"] = document_id
 		try:
-			cursor = self._db["documents"].find(query, {"document_id": 1, "_id": 1})
+			documents = self._corpus.documents
+			cursor = documents.find(query, {"document_id": 1, "_id": 1})
 			document_ids = []
 			seen = set()
 			async for doc in cursor:

@@ -2,7 +2,7 @@
 
 import os
 
-from mcp_server.core.interfaces import LLMClientProtocol
+from mcp_server.executor.llm.protocols import LLMClientProtocol
 from shared_layer.utils import allow_local_provider_override, is_local_environment
 
 from .bedrock_client import BedrockLLMClient

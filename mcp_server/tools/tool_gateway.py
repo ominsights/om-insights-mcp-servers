@@ -30,7 +30,7 @@ from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.tool-gateway")
 
-# Guard: only register tools once (FastMCP rejects duplicates on subsequent SSE connections)
+# Guard: only register tools once (FastMCP rejects duplicate meta-tools on repeated lifespan cycles)
 _gateway_registered=False
 
 
@@ -42,9 +42,9 @@ async def register_tool_gateway(mcp, db) -> int:
 	1. get_available_tools - Tool discovery with business filtering
 	2. execute_tool - Universal tool executor with access control
 	
-	IMPORTANT: Only registers on the FIRST call. Subsequent calls (from lifespan
-	re-running on new SSE connections) are no-ops. The tool functions use
-	get_tool_registry() / get_tool_executor() global getters so they always
+		IMPORTANT: Only registers on the FIRST call. Subsequent calls (from lifespan
+		re-running on transport reconnects) are no-ops. The tool functions use
+	get_tool_catalog() / get_tool_executor() global getters so they always
 	reference the CURRENT singleton instances, not stale closure captures.
 	
 	Args:
@@ -80,12 +80,12 @@ async def register_tool_gateway(mcp, db) -> int:
 			get_available_tools(domain="legal", tier="pro")
 			→ Returns 7 tools: document_search, precedent_finder, etc.
 		"""
-		# Use global getter — always references the CURRENT registry singleton
-		from mcp_server.registry.tool_registry import get_tool_registry
-		registry=get_tool_registry()
+		# Use global getter — always references the CURRENT catalog singleton
+		from mcp_server.catalog.tool_catalog import get_tool_catalog
+		catalog=get_tool_catalog()
 		
-		tools=await registry.get_tools_for_business(business_id=business_id or "anonymous", domain=domain, tier=tier,
-													category=category)
+		tools=await catalog.get_tools_for_business(business_id=business_id or "anonymous", domain=domain, tier=tier,
+												  category=category)
 		
 		# Build tool definitions for LLM binding (include selection guidance)
 		tool_definitions=[{"name": tool.slug, "description": tool.description, "input_schema": tool.input_schema,
@@ -141,12 +141,12 @@ async def register_tool_gateway(mcp, db) -> int:
 			)
 		"""
 		# Use global getters — always references CURRENT singleton instances
-		from mcp_server.registry.tool_registry import get_tool_registry
+		from mcp_server.catalog.tool_catalog import get_tool_catalog
 		from mcp_server.executor.tool_executor import get_tool_executor
-		registry=get_tool_registry()
+		catalog=get_tool_catalog()
 
 		# Get tool definition for access control
-		tool=await registry.get_tool(tool_name, business_id=business_id)
+		tool=await catalog.get_tool(tool_name, business_id=business_id)
 
 		if not tool:
 			logger.warning("Tool not found", tool_name=tool_name, business_id=business_id)

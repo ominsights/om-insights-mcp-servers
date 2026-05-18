@@ -1,15 +1,10 @@
-"""LLM provider clients for MCP template tools."""
+"""LLM provider domain.
 
-from .bedrock_client import BedrockLLMClient
-from .factory import create_llm_client
-from .local_client import LocalDeterministicLLMClient
-from .openai_client import OpenAILLMClient
-from .routing_client import RoutingLLMClient
-
-__all__ = [
-	"BedrockLLMClient",
-	"OpenAILLMClient",
-	"LocalDeterministicLLMClient",
-	"RoutingLLMClient",
-	"create_llm_client",
-]
+Import provider clients, factory, and protocols from their defining modules:
+- `mcp_server.executor.llm.factory`
+- `mcp_server.executor.llm.openai_client`
+- `mcp_server.executor.llm.bedrock_client`
+- `mcp_server.executor.llm.local_client`
+- `mcp_server.executor.llm.routing_client`
+- `mcp_server.executor.llm.protocols`
+"""

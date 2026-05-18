@@ -16,13 +16,13 @@ Usage:
 
 from typing import Dict, List, Optional
 
-from mcp_server.core.interfaces import NativeToolProtocol
+from mcp_server.executor.handlers.protocols import HandlerRegistryProtocol, NativeToolProtocol
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.handler-registry")
 
 
-class HandlerRegistry:
+class HandlerRegistry(HandlerRegistryProtocol):
 	"""
 	Registry for native tool handlers.
 	

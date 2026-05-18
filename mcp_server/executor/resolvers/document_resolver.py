@@ -16,6 +16,8 @@ from typing import Dict, Any, Optional, List
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
+from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
 from mcp_server.executor.resolvers.base import BaseResolver
 from shared_layer.logging import StructuredLogger
@@ -44,8 +46,13 @@ class DocumentResolver(BaseResolver):
 	- document_chunks: Actual content chunks
 	"""
 	
-	def __init__(self, db: AsyncIOMotorDatabase, max_chunks: int = 100, max_content_length: int = 100_000  # ~25k tokens
-				 ):
+	def __init__(
+		self,
+		db: Optional[AsyncIOMotorDatabase] = None,
+		corpus: Optional[DocumentCorpusProtocol] = None,
+		max_chunks: int = 100,
+		max_content_length: int = 100_000,  # ~25k tokens
+	):
 		"""
 		Initialize document resolver.
 		
@@ -54,7 +61,9 @@ class DocumentResolver(BaseResolver):
 			max_chunks: Maximum chunks to fetch per document
 			max_content_length: Maximum total content length (chars)
 		"""
-		self._db=db
+		if corpus is None and db is None:
+			raise ValueError("DocumentResolver requires db or corpus")
+		self._corpus=corpus or BusinessServiceDocumentCorpus(db)  # type: ignore[arg-type]
 		self._max_chunks=max_chunks
 		self._max_content_length=max_content_length
 	
@@ -157,14 +166,14 @@ class DocumentResolver(BaseResolver):
 		if business_id and not system_mode:
 			query["business_id"]=business_id
 		
-		document=await self._db["documents"].find_one(query)
+		document=await self._corpus.documents.find_one(query)
 		
 		# Fallback: if not found by _id, try matching by filename.
 		# The LLM often passes the filename (from document_filenames in the request)
 		# instead of the internal doc_xxx ID.
 		if not document and business_id:
 			filename_query={"filename": document_id, "business_id": business_id}
-			document=await self._db["documents"].find_one(filename_query)
+			document=await self._corpus.documents.find_one(filename_query)
 			if document:
 				logger.info("Resolved document by filename fallback",
 							extra={**_safe_text_meta("filename", document_id), "resolved_id": document.get("_id"),
@@ -173,7 +182,7 @@ class DocumentResolver(BaseResolver):
 		if not document and business_id:
 			alias_query=self._alias_regex(document_id=document_id, original_query=context_query)
 			if alias_query:
-				document=await self._db["documents"].find_one(
+				document=await self._corpus.documents.find_one(
 					{"business_id": business_id, "filename": {"$regex": alias_query, "$options": "i"}}
 				)
 				if document:
@@ -233,7 +242,7 @@ class DocumentResolver(BaseResolver):
 		query={"document_id": document_id}
 		if business_id and not system_mode:
 			query["business_id"]=business_id
-		cursor=self._db["document_chunks"].find(query).sort("chunk_index", 1).limit(self._max_chunks)
+		cursor=self._corpus.document_chunks.find(query).sort("chunk_index", 1).limit(self._max_chunks)
 		
 		chunks=await cursor.to_list(length=self._max_chunks)
 		return chunks
@@ -274,12 +283,15 @@ class MultiDocumentResolver(BaseResolver):
 	
 	def __init__(
 		self,
-		db: AsyncIOMotorDatabase,
+		db: Optional[AsyncIOMotorDatabase] = None,
+		corpus: Optional[DocumentCorpusProtocol] = None,
 		max_documents: int = 5,
 		max_chunks: int = 100,
 		max_content_per_doc: int = 20_000,
 	):
-		self._db=db
+		if corpus is None and db is None:
+			raise ValueError("MultiDocumentResolver requires db or corpus")
+		self._corpus=corpus or BusinessServiceDocumentCorpus(db)  # type: ignore[arg-type]
 		self._max_documents=max_documents
 		self._max_chunks=max_chunks
 		self._max_content_per_doc=max_content_per_doc
@@ -314,7 +326,7 @@ class MultiDocumentResolver(BaseResolver):
 
 		per_doc_limit=self._content_limit_per_doc(context=context, document_count=len(document_ids))
 		single_resolver=DocumentResolver(
-			db=self._db,
+			corpus=self._corpus,
 			max_chunks=self._max_chunks,
 			max_content_length=per_doc_limit,
 		)

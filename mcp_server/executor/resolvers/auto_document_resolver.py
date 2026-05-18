@@ -38,6 +38,8 @@ from typing import Dict, Any, List, Optional
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
+from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
+from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
 from mcp_server.executor.embeddings import embed_text
 from mcp_server.executor.resolvers.base import BaseResolver
@@ -254,8 +256,10 @@ class AutoDocumentResolver(BaseResolver):
 	Scoped to business_id for tenant isolation.
 	"""
 
-	def __init__(self, db: AsyncIOMotorDatabase):
-		self._db = db
+	def __init__(self, db: Optional[AsyncIOMotorDatabase] = None, corpus: Optional[DocumentCorpusProtocol] = None):
+		if corpus is None and db is None:
+			raise ValueError("AutoDocumentResolver requires db or corpus")
+		self._corpus = corpus or BusinessServiceDocumentCorpus(db)  # type: ignore[arg-type]
 
 	@property
 	def resolver_type(self) -> str:
@@ -446,7 +450,7 @@ class AutoDocumentResolver(BaseResolver):
 			return None
 
 		for pattern in patterns:
-			doc = await self._db["documents"].find_one(
+			doc = await self._corpus.documents.find_one(
 				{"business_id": business_id, "filename": {"$regex": pattern, "$options": "i"}},
 				{"_id": 1, "filename": 1},
 			)
@@ -520,7 +524,7 @@ class AutoDocumentResolver(BaseResolver):
 				},
 			]
 
-			cursor = self._db["document_chunks"].aggregate(pipeline)
+			cursor = self._corpus.document_chunks.aggregate(pipeline)
 			results = await cursor.to_list(length=3)
 
 			if results and results[0].get("score", 0) >= threshold:
@@ -558,7 +562,7 @@ class AutoDocumentResolver(BaseResolver):
 				{"$limit": 1},
 				{"$project": {"document_id": 1, "score": 1, "chunk_index": 1}},
 			]
-			cursor = self._db["document_chunks"].aggregate(pipeline)
+			cursor = self._corpus.document_chunks.aggregate(pipeline)
 			results = await cursor.to_list(length=1)
 
 			if results and results[0].get("score", 0) > _TEXT_SCORE_THRESHOLD:
@@ -579,7 +583,7 @@ class AutoDocumentResolver(BaseResolver):
 				words = query.split()[:3]
 			pattern = "|".join(re.escape(w) for w in words[:5])
 
-			chunk = await self._db["document_chunks"].find_one(
+			chunk = await self._corpus.document_chunks.find_one(
 				{"business_id": business_id, "content": {"$regex": pattern, "$options": "i"}},
 				{"document_id": 1, "chunk_index": 1},
 			)
@@ -594,7 +598,7 @@ class AutoDocumentResolver(BaseResolver):
 
 	async def _get_document_filename(self, document_id: str, business_id: str) -> Optional[str]:
 		try:
-			doc = await self._db["documents"].find_one(
+			doc = await self._corpus.documents.find_one(
 				{"_id": document_id, "business_id": business_id}, {"filename": 1})
 			return doc.get("filename") if doc else None
 		except Exception as e:

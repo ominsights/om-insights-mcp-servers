@@ -10,12 +10,13 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, List
 
 from mcp_server.exceptions import ResolverError
+from mcp_server.executor.resolvers.protocols import InputResolverProtocol, ResolverRegistryProtocol
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.resolvers")
 
 
-class BaseResolver(ABC):
+class BaseResolver(InputResolverProtocol, ABC):
 	"""
 	Base class for input resolvers.
 	
@@ -102,7 +103,7 @@ class BaseResolver(ABC):
 		...
 
 
-class ResolverRegistry:
+class ResolverRegistry(ResolverRegistryProtocol):
 	"""
 	Registry for input resolvers.
 	
@@ -117,15 +118,15 @@ class ResolverRegistry:
 	"""
 	
 	def __init__(self):
-		self._resolvers: List[BaseResolver]=[]
+		self._resolvers: List[InputResolverProtocol]=[]
 	
-	def register(self, resolver: BaseResolver) -> None:
+	def register(self, resolver: InputResolverProtocol) -> None:
 		"""Register a resolver."""
 		self._resolvers.append(resolver)
 		logger.info(f"Registered resolver: {resolver.resolver_type} "
 					f"({resolver.input_field} → {resolver.output_field})")
 	
-	def get_applicable_resolvers(self, input_data: Dict[str, Any]) -> List[BaseResolver]:
+	def get_applicable_resolvers(self, input_data: Dict[str, Any]) -> List[InputResolverProtocol]:
 		"""Get resolvers that can handle this input."""
 		return [r for r in self._resolvers if r.can_resolve(input_data)]
 	

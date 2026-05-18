@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from motor.motor_asyncio import AsyncIOMotorClient
 
+from mcp_server.models.tool import Tool
 from scripts.tool_catalog.loader import load_tool_catalog
 
 # Default analytics for new tools
@@ -151,6 +152,7 @@ async def seed_tools() -> None:
 	current_slugs: list[str] = []
 	for tool in TOOLS:
 		normalized = _normalize_tool(tool)
+		Tool.from_mongo_dict(normalized)
 		slug = normalized["slug"]
 		current_slugs.append(slug)
 

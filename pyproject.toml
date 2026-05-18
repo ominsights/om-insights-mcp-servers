@@ -20,7 +20,13 @@ dependencies = [
     "dependency-injector==4.49.0",
     "jsonschema==4.26.0",
     "openai==2.32.0",
+    "redis==5.3.1",
 ]
 
-[tool.setuptools]
-packages = ["mcp_server"]
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mcp_server*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"

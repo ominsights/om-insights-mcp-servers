@@ -1,0 +1,128 @@
+import asyncio
+
+import pytest
+
+from mcp_server.executor.tool_executor import ToolExecutor
+from mcp_server.models.execution_result import ExecutionStatus
+from mcp_server.models.tool import Tool
+
+
+def _tool(*, side_effect: str = "read", timeout_class: str = "standard") -> Tool:
+	return Tool(
+		tool_id="tool_1",
+		name="Test Tool",
+		slug="test_tool",
+		description="A test tool",
+		short_description="Test",
+		category="analysis",
+		input_schema={"type": "object", "properties": {}},
+		implementation={"type": "native", "handler": "test_handler"},
+		side_effect=side_effect,
+		timeout_class=timeout_class,
+	)
+
+
+class _ExecutionsCollection:
+	def __init__(self, *, duplicate: bool = False):
+		self.duplicate = duplicate
+		self.inserted = []
+
+	async def find_one(self, query, projection=None):
+		return {"_id": "existing"} if self.duplicate else None
+
+	async def insert_one(self, doc):
+		self.inserted.append(doc)
+		return None
+
+
+class _DB:
+	def __init__(self, executions: _ExecutionsCollection):
+		self.executions = executions
+
+	def __getitem__(self, name):
+		assert name == "tool_executions"
+		return self.executions
+
+
+class _Catalog:
+	def __init__(self, tool: Tool):
+		self.tool = tool
+
+	async def get_tool(self, tool_slug, business_id=None):
+		return self.tool
+
+
+class _AnalyticsRecorder:
+	def __init__(self):
+		self.records = []
+
+	async def record(self, **kwargs):
+		self.records.append(kwargs)
+
+
+class _SlowExecutor:
+	async def execute(self, tool, context, input_data):
+		await asyncio.sleep(0.05)
+		return None
+
+
+class _RecordingExecutor:
+	def __init__(self):
+		self.called = False
+
+	async def execute(self, tool, context, input_data):
+		self.called = True
+		raise AssertionError("duplicate write should not execute")
+
+
+@pytest.mark.asyncio
+async def test_tool_executor_enforces_timeout_class():
+	executions = _ExecutionsCollection()
+	db = _DB(executions)
+	tool = _tool(timeout_class="fast")
+	catalog = _Catalog(tool)
+	analytics = _AnalyticsRecorder()
+
+	executor = ToolExecutor(
+		db=db,
+		native_executor=_SlowExecutor(),
+		tool_catalog=catalog,
+		analytics_recorder=analytics,
+		timeout_seconds_by_class={"fast": 0.001, "standard": 30, "slow": 60},
+	)
+
+	result = await executor.execute("test_tool", business_id="biz-1", input_data={})
+
+	assert result.success is False
+	assert result.status == ExecutionStatus.TIMEOUT
+	assert result.error_code == "TOOL_EXECUTION_TIMEOUT"
+	assert len(executions.inserted) == 1
+	assert analytics.records[0]["success"] is False
+
+
+@pytest.mark.asyncio
+async def test_tool_executor_blocks_duplicate_write_with_idempotency_key():
+	executions = _ExecutionsCollection(duplicate=True)
+	db = _DB(executions)
+	tool = _tool(side_effect="external_write")
+	catalog = _Catalog(tool)
+	impl = _RecordingExecutor()
+
+	executor = ToolExecutor(
+		db=db,
+		native_executor=impl,
+		tool_catalog=catalog,
+		analytics_recorder=_AnalyticsRecorder(),
+	)
+
+	result = await executor.execute(
+		"test_tool",
+		business_id="biz-1",
+		input_data={},
+		idempotency_key="idem-1",
+	)
+
+	assert result.success is False
+	assert result.error_code == "DUPLICATE_IDEMPOTENCY_KEY"
+	assert impl.called is False
+	assert executions.inserted == []

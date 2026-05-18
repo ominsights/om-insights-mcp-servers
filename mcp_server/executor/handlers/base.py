@@ -13,23 +13,24 @@ Usage:
             return "document_search"
         
         async def execute(self, context, input_data) -> Dict:
-            # Your domain logic here
+            # Capability logic lives here
             return {"results": [...]}
 """
 
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional
 
+from mcp_server.executor.handlers.protocols import NativeToolProtocol
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.handlers")
 
 
-class BaseNativeHandler(ABC):
+class BaseNativeHandler(NativeToolProtocol, ABC):
 	"""
 	Base class for native tool handlers.
 	
-	Handlers encode domain expertise as Python code.
+	Handlers encode capability-specific logic as Python code.
 	They receive enriched input (resolvers already ran).
 	
 	Dependencies are injected via __init__ (DI-ready).

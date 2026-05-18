@@ -2,6 +2,8 @@
 
 from typing import Any, Dict, List, Optional
 
+from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
+from mcp_server.adapters.business_service.protocols import DocumentCorpusProtocol
 from mcp_server.executor.handlers.base import BaseNativeHandler
 from shared_layer.logging import log_operation
 
@@ -16,11 +18,15 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, BaseNativ
 	"""
 	Hybrid document search: vector -> text -> lexical -> overview fallback.
 
-	Injected with business-service DB (has document_chunks collection).
+	Injected with a document corpus adapter; tests may pass a DB-like object
+	that is immediately wrapped into the same adapter boundary.
 	"""
 
-	def __init__(self, *args, **kwargs):
+	def __init__(self, *args, corpus: DocumentCorpusProtocol | None = None, **kwargs):
 		super().__init__(*args, **kwargs)
+		if corpus is None and self._db is None:
+			raise ValueError("DocumentSearchHandler requires corpus or db")
+		self._corpus = corpus or BusinessServiceDocumentCorpus(self._db)
 		self._text_index_available: Optional[bool] = None
 
 	@property
@@ -45,7 +51,7 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, BaseNativ
 			return {"results": [], "total": 0, **query_log_meta(query), "search_strategy": "none",
 					"message": "No business context available"}
 
-		chunks_col = self._db["document_chunks"]
+		chunks_col = self._corpus.document_chunks
 		if document_id:
 			document_id = await self._resolve_document_scope_id(
 				business_id=business_id,

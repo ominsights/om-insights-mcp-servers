@@ -43,8 +43,8 @@ async def ping(request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
-async def invalidate_tool_cache(request: Request) -> JSONResponse:
-    """Invalidate tool registry cache. Called by Business Service after tool mutations."""
+async def invalidate_tool_catalog_cache(request: Request) -> JSONResponse:
+    """Invalidate tool catalog cache. Called by Business Service after tool mutations."""
     unauthorized = _authorize_internal_request(request)
     if unauthorized:
         return unauthorized
@@ -56,16 +56,16 @@ async def invalidate_tool_cache(request: Request) -> JSONResponse:
             status_code=422,
         )
 
-    from mcp_server.registry.tool_registry import get_tool_registry
+    from mcp_server.catalog.tool_catalog import get_tool_catalog
 
-    registry = get_tool_registry()
-    await registry.invalidate_cache_async()
-    logger.info("Tool cache invalidated", business_id=business_id, cache_layers=["memory", "redis"])
-    return JSONResponse({"success": True, "message": f"Cache invalidated for business {business_id}"})
+    catalog = get_tool_catalog()
+    await catalog.invalidate_catalog_cache()
+    logger.info("Tool catalog cache invalidated", business_id=business_id, cache_layers=["memory", "redis"])
+    return JSONResponse({"success": True, "message": f"Tool catalog cache invalidated for business {business_id}"})
 
 
 async def health_check(request: Request) -> JSONResponse:
-    """Basic health check for ECS / ALB health probing."""
+    """Dependency health check for ECS / ALB health probing."""
     checks = {"status": "healthy", "service": "mcp-server"}
     try:
         db_client = getattr(request.app.state, "ominsights_db_client", None)
@@ -73,6 +73,12 @@ async def health_check(request: Request) -> JSONResponse:
             raise RuntimeError("MongoDB client not initialized")
         await db_client.admin.command("ping")
         checks["mongodb"] = "connected"
+        checks["tool_catalog"] = "ready" if getattr(
+            request.app.state, "ominsights_tool_catalog_ready", False
+        ) else "not_ready"
+        checks["redis_catalog_cache"] = "enabled" if getattr(
+            request.app.state, "ominsights_redis_enabled", False
+        ) else "disabled"
     except Exception as exc:
         checks["status"] = "unhealthy"
         checks["mongodb"] = str(exc)

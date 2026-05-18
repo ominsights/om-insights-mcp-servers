@@ -1,0 +1,20 @@
+"""LLM client contract for MCP template tools."""
+
+from typing import Optional, Protocol, runtime_checkable
+
+
+@runtime_checkable
+class LLMClientProtocol(Protocol):
+	"""Provider-agnostic LLM invocation contract."""
+
+	async def invoke(
+		self,
+		prompt: str,
+		*,
+		system_prompt: Optional[str] = None,
+		model: str,
+		max_tokens: int,
+		temperature: float,
+	) -> tuple[str, int]:
+		"""Invoke an LLM and return response text plus token count."""
+		...

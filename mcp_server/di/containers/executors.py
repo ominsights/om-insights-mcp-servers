@@ -1,0 +1,31 @@
+"""Template and native executor wiring."""
+
+from dependency_injector import containers, providers
+
+from mcp_server.executor.native_executor import NativeExecutor
+from mcp_server.executor.template_executor import TemplateExecutor
+
+
+class ExecutionContainer(containers.DeclarativeContainer):
+	"""Implementation-specific executors behind ToolExecutor."""
+
+	config = providers.Configuration()
+	llm_client = providers.Dependency()
+	default_model = providers.Dependency()
+	resolver_registry = providers.Dependency()
+	handler_registry = providers.Dependency()
+
+	template_executor = providers.Singleton(
+		TemplateExecutor,
+		llm_client=llm_client,
+		resolver_registry=resolver_registry,
+		default_model=default_model,
+		default_max_tokens=config.llm.default_max_tokens,
+		default_temperature=config.llm.default_temperature,
+	)
+
+	native_executor = providers.Singleton(
+		NativeExecutor,
+		handler_registry=handler_registry,
+		resolver_registry=resolver_registry,
+	)
