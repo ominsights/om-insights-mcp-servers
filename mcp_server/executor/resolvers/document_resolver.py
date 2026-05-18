@@ -14,9 +14,6 @@ import hashlib
 import re
 from typing import Dict, Any, Optional, List
 
-from motor.motor_asyncio import AsyncIOMotorDatabase
-
-from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
 from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
@@ -48,8 +45,7 @@ class DocumentResolver(InputResolverBase):
 	
 	def __init__(
 		self,
-		db: Optional[AsyncIOMotorDatabase] = None,
-		corpus: Optional[DocumentCorpusProtocol] = None,
+		corpus: DocumentCorpusProtocol,
 		max_chunks: int = 100,
 		max_content_length: int = 100_000,  # ~25k tokens
 	):
@@ -57,13 +53,11 @@ class DocumentResolver(InputResolverBase):
 		Initialize document resolver.
 		
 		Args:
-			db: MongoDB database connection
+			corpus: Document corpus boundary injected by DI
 			max_chunks: Maximum chunks to fetch per document
 			max_content_length: Maximum total content length (chars)
 		"""
-		if corpus is None and db is None:
-			raise ValueError("DocumentResolver requires db or corpus")
-		self._corpus=corpus or BusinessServiceDocumentCorpus(db)  # type: ignore[arg-type]
+		self._corpus=corpus
 		self._max_chunks=max_chunks
 		self._max_content_length=max_content_length
 	
@@ -283,15 +277,12 @@ class MultiDocumentResolver(InputResolverBase):
 	
 	def __init__(
 		self,
-		db: Optional[AsyncIOMotorDatabase] = None,
-		corpus: Optional[DocumentCorpusProtocol] = None,
+		corpus: DocumentCorpusProtocol,
 		max_documents: int = 5,
 		max_chunks: int = 100,
 		max_content_per_doc: int = 20_000,
 	):
-		if corpus is None and db is None:
-			raise ValueError("MultiDocumentResolver requires db or corpus")
-		self._corpus=corpus or BusinessServiceDocumentCorpus(db)  # type: ignore[arg-type]
+		self._corpus=corpus
 		self._max_documents=max_documents
 		self._max_chunks=max_chunks
 		self._max_content_per_doc=max_content_per_doc

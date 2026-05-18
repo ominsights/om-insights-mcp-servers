@@ -36,3 +36,5 @@ def test_document_handlers_and_resolvers_use_corpus_boundary():
 			text = path.read_text()
 			assert '_db["documents"]' not in text, str(path)
 			assert '_db["document_chunks"]' not in text, str(path)
+			assert "BusinessServiceDocumentCorpus" not in text, str(path)
+			assert "mcp_server.adapters.business_service" not in text, str(path)
