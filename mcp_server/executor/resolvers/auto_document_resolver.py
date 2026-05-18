@@ -446,11 +446,11 @@ class AutoDocumentResolver(InputResolverBase):
 		for pattern in patterns:
 			doc = await self._corpus.documents.find_one(
 				{"business_id": business_id, "filename": {"$regex": pattern, "$options": "i"}},
-				{"_id": 1, "filename": 1},
+				{"_id": 1, "document_id": 1, "filename": 1},
 			)
 			if doc:
 				return {
-					"document_id": str(doc.get("_id")),
+					"document_id": str(doc.get("document_id") or doc.get("_id")),
 					"filename": doc.get("filename"),
 					"score": 1.0,
 				}

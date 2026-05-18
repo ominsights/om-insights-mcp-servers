@@ -25,7 +25,7 @@ class _FakeDocuments:
 	async def find_one(self, query, projection=None):
 		self.queries.append((query, projection))
 		if query.get("filename") == "Lease Packet.docx":
-			return {"_id": "doc-lease"}
+			return {"_id": "mongo-lease", "document_id": "doc-lease"}
 		return None
 
 
@@ -40,6 +40,8 @@ def test_seeded_document_search_schema_declares_project_id():
 
 	assert "project_id" in document_search["input_schema"]["properties"]
 	assert "document_ids" in document_search["input_schema"]["properties"]
+	assert document_search["input_schema"]["properties"]["limit"]["minimum"] == 1
+	assert document_search["input_schema"]["properties"]["limit"]["maximum"] == 25
 
 
 @pytest.mark.asyncio
@@ -158,6 +160,38 @@ async def test_document_search_project_scope_limits_search_to_project_documents(
 	assert result["project_id"] == "proj-1"
 	assert result["project_document_count"] == 2
 	assert result["results"][0]["document_id"] == "doc-a"
+
+
+@pytest.mark.asyncio
+async def test_document_search_clamps_limit_for_runtime_safety(monkeypatch):
+	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	seen={}
+
+	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+		seen["limit"]=limit
+		return [
+			{
+				"content": f"Chunk {index}",
+				"filename": "Large.pdf",
+				"document_id": f"doc-{index}",
+				"heading": "",
+				"page_number": 1,
+				"chunk_index": index,
+				"score": 0.9,
+				"source": "vector",
+			}
+			for index in range(limit + 5)
+		]
+
+	monkeypatch.setattr(handler, "_vector_search", fake_vector_search)
+
+	result=await handler.execute(
+		context={"business_id": "biz-123"},
+		input_data={"query": "payment terms", "limit": 5000},
+	)
+
+	assert seen["limit"] == 25
+	assert result["total"] == 25
 
 
 @pytest.mark.asyncio

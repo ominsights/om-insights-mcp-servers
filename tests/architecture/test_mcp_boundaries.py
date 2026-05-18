@@ -34,6 +34,7 @@ def test_document_handlers_and_resolvers_use_corpus_boundary():
 	]:
 		for path in folder.rglob("*.py"):
 			text = path.read_text()
+			assert "_db" not in text, str(path)
 			assert '_db["documents"]' not in text, str(path)
 			assert '_db["document_chunks"]' not in text, str(path)
 			assert "BusinessServiceDocumentCorpus" not in text, str(path)

@@ -80,6 +80,15 @@ def optional_text_list(value: Any) -> List[str]:
 	return normalized
 
 
+def normalize_limit(value: Any, *, default: int = 10, minimum: int = 1, maximum: int = 25) -> int:
+	"""Return a bounded result limit for retrieval fanout and response size."""
+	try:
+		limit = int(value)
+	except (TypeError, ValueError):
+		return default
+	return max(minimum, min(limit, maximum))
+
+
 def apply_document_scope(match_filter: Dict[str, Any], *, document_id: Optional[str] = None,
 						 document_ids: Optional[List[str]] = None) -> None:
 	if document_ids:
