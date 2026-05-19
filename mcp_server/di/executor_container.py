@@ -43,7 +43,6 @@ class ExecutorContainer(containers.DeclarativeContainer):
 		ResolverContainer,
 		resolver_settings=settings.provided.resolver,
 		document_corpus=corpus.document_corpus,
-		embedding_provider=embeddings.embedding_provider,
 	)
 
 	# Model provider routing for template tools.
@@ -74,7 +73,6 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# Public provider aliases used by app/tests.
 	document_corpus = corpus.document_corpus
 	embedding_provider = embeddings.embedding_provider
-	auto_document_resolver = resolvers.auto_document_resolver
 	document_resolver = resolvers.document_resolver
 	multi_document_resolver = resolvers.multi_document_resolver
 	input_resolver_registry = resolvers.input_resolver_registry

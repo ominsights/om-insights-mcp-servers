@@ -11,6 +11,7 @@ def test_removed_compatibility_modules_do_not_return():
 	assert not (REPO_ROOT / "mcp_server/executor/handlers/core").exists()
 	assert not (REPO_ROOT / "mcp_server/adapters/business_service/protocols.py").exists()
 	assert not (REPO_ROOT / "mcp_server/executor/resolvers/client_resolver.py").exists()
+	assert not (REPO_ROOT / "mcp_server/executor/resolvers/auto_document_resolver.py").exists()
 	assert not (REPO_ROOT / "mcp_server/di/container_manager.py").exists()
 	assert not (REPO_ROOT / "mcp_server/retrieval/embedding_runtime.py").exists()
 
@@ -37,6 +38,8 @@ def test_runtime_code_does_not_import_removed_boundaries():
 		assert "mcp_server.executor.handlers.core" not in text, str(path)
 		assert "mcp_server.adapters.business_service.protocols" not in text, str(path)
 		assert "ClientResolver" not in text, str(path)
+		assert "AutoDocumentResolver" not in text, str(path)
+		assert "auto_document_resolver" not in text, str(path)
 		assert "container_manager" not in text, str(path)
 
 

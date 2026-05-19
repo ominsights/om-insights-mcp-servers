@@ -51,20 +51,20 @@ Steps:
 
 ## Add An Input Resolver
 
-Resolvers turn references into executable input.
+Resolvers turn explicit references into executable input. They do not infer document scope from free-text queries.
 
 Examples:
 
 | Resolver | Input | Output |
 |---|---|---|
-| `AutoDocumentResolver` | `query` | `document_id` when targeted |
 | `DocumentResolver` | `document_id` | `document_text` |
 | `MultiDocumentResolver` | `document_ids` | `document_texts` |
 
 Rules:
 
 - Resolvers must enforce tenant scope.
-- Resolvers should be vertical-agnostic.
+- Resolvers must be vertical-agnostic and deterministic.
+- Do not add query-to-`document_id` guessing to MCP resolvers. CE evidence planning owns evidence decisions; BS provides trusted executable scope.
 - Product-state context should come from Business Service as explicit request/context fields, not by adding broad MCP reads.
 - Register resolvers in `ResolverContainer`.
 
@@ -143,7 +143,7 @@ Focused suites:
 | Area | Command |
 |---|---|
 | Architecture boundaries | `pytest tests/architecture -q` |
-| Auto-document heuristics | `pytest tests/executor/resolvers/test_auto_document_resolver_golden.py -q` |
+| Input resolvers | `pytest tests/executor/resolvers -q` |
 | Document search | `pytest tests/retrieval/document_search -q` |
 | Template execution | `pytest tests/executor/template -q` |
 | Catalog cache/analytics | `pytest tests/catalog -q` |

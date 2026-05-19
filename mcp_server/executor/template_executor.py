@@ -98,8 +98,8 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			logger.debug("Starting template execution", tool_slug=tool.slug, business_id=business_id,
 						 input_keys=list(input_data.keys()))
 			
-			# 1. Resolve inputs FIRST (auto_document → document_id, document_id/document_ids → text)
-			# Resolvers run before validation so auto-resolver can inject missing fields
+			# 1. Resolve explicit document inputs before validation.
+			# Resolvers hydrate provided document_id/document_ids into text; they do not infer scope.
 			context["token_budget"] = input_data.get("token_budget")
 			enriched_input, resolvers_applied=await self._resolve_inputs(input_data=input_data, context=context,
 																		 tool_slug=tool.slug)
