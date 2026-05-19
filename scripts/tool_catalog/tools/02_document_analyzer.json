@@ -94,6 +94,9 @@
           "user asks a general question that is not grounded in uploaded documents"
         ],
         "preferred_sources": ["uploaded_documents"],
+        "min_items": 1,
+        "requires_citations": true,
+        "on_insufficient": "block",
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"
