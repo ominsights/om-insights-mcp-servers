@@ -1,7 +1,7 @@
 """Input resolver contracts.
 
 Used by: TemplateExecutor, NativeExecutor, and InputResolverRegistry.
-Implemented by: document and auto-document resolver modules.
+Implemented by explicit document resolver modules.
 """
 
 from typing import Any, Dict, List, Protocol, runtime_checkable

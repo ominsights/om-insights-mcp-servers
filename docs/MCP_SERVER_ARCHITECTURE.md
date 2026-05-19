@@ -197,8 +197,8 @@ python3 -m compileall mcp_server tests
 pytest -q
 ```
 
-Run the auto-document resolver golden suite before changing resolver intent, alias, scoring, or fallback behavior:
+Run the explicit resolver suite before changing document input hydration behavior:
 
 ```bash
-pytest tests/executor/resolvers/test_auto_document_resolver_golden.py -q
+pytest tests/executor/resolvers -q
 ```

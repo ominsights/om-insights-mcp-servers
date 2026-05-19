@@ -1,6 +1,7 @@
 import pytest
 
-from mcp_server.executor.resolvers.document_resolver import DocumentResolver
+from mcp_server.di.containers.resolvers import create_input_resolver_registry
+from mcp_server.executor.resolvers.document_resolver import DocumentResolver, MultiDocumentResolver
 
 
 class FakeCorpus:
@@ -62,3 +63,17 @@ async def test_document_resolver_uses_canonical_document_id_for_chunk_lookup():
 		"system_mode": False,
 		"limit": 100,
 	}]
+
+
+def test_input_resolver_registry_does_not_guess_document_scope_from_query():
+	corpus = FakeCorpus()
+	registry = create_input_resolver_registry(
+		document_resolver=DocumentResolver(corpus=corpus),
+		multi_document_resolver=MultiDocumentResolver(corpus=corpus),
+	)
+
+	assert registry.get_applicable_resolvers({"query": "Summarize this document"}) == []
+	assert [r.resolver_type for r in registry.get_applicable_resolvers({"document_id": "doc-a"})] == ["document"]
+	assert [r.resolver_type for r in registry.get_applicable_resolvers({"document_ids": ["doc-a"]})] == [
+		"multi_document"
+	]
