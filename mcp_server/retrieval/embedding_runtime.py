@@ -3,73 +3,65 @@ Shared embedding helpers for MCP document retrieval.
 
 The current OmInsights document pipeline stores OpenAI text-embedding-3-small
 vectors in MongoDB, so retrieval defaults must stay aligned with that family.
-Deployments can still override the provider/model explicitly via env vars.
+YAML is the source of truth. Environment overrides are applied in
+`mcp_server.config.loader` before settings validation.
 """
 
 from __future__ import annotations
 
 import json
-import os
 from typing import List
 
 import boto3
 
+from mcp_server.config.settings import MCPServerSettings, load_settings
 from shared_layer.logging import StructuredLogger
 
 logger=StructuredLogger.get_logger("mcp-server.retrieval.embedding-runtime")
 
 _openai_client=None
 _bedrock_client=None
-_OPENAI_EMBEDDING_DIMENSIONS={
-	"text-embedding-3-small": 1536,
-	"text-embedding-3-large": 3072,
-	"text-embedding-ada-002": 1536,
-}
 
 
-def embedding_provider() -> str:
-	return (os.getenv("EMBEDDING_PROVIDER") or os.getenv("MCP_EMBEDDING_PROVIDER") or "openai").lower()
+def _settings(settings: MCPServerSettings | None = None) -> MCPServerSettings:
+	return settings if settings is not None else load_settings()
 
 
-def embedding_model() -> str:
-	if embedding_provider()=="openai":
-		return os.getenv("MCP_OPENAI_EMBEDDING_MODEL") or os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-	return os.getenv("MCP_EMBEDDING_MODEL") or os.getenv("EMBEDDING_MODEL_ID", "amazon.titan-embed-text-v2:0")
+def embedding_provider(settings: MCPServerSettings | None = None) -> str:
+	return _settings(settings).retrieval.embedding.provider
 
 
-def embedding_dimensions() -> int:
-	explicit=os.getenv("MCP_EMBEDDING_DIMENSIONS") or os.getenv("EMBEDDING_DIMENSIONS")
-	if explicit:
-		return int(explicit)
-	if embedding_provider()=="openai":
-		return _OPENAI_EMBEDDING_DIMENSIONS.get(embedding_model(), 1536)
-	return int(os.getenv("BEDROCK_DIMENSIONS", "1024"))
+def embedding_model(settings: MCPServerSettings | None = None) -> str:
+	return _settings(settings).retrieval.embedding.model
 
 
-def validate_embedding_runtime_contract() -> None:
+def embedding_dimensions(settings: MCPServerSettings | None = None) -> int:
+	return _settings(settings).retrieval.embedding.resolved_dimensions
+
+
+def validate_embedding_runtime_contract(settings: MCPServerSettings | None = None) -> None:
 	"""Fail fast when MCP query embeddings drift from the FP corpus contract.
 
 	When prod writes chunks with one provider/model/dimension set and MCP queries
-	with another, search fails silently. Required env vars are explicit deployment
-	guardrails; local/dev can omit them for fast iteration.
+	with another, search fails silently. Required contract values are optional
+	deployment guardrails; local/dev can omit them for fast iteration.
 	"""
-	required_provider=os.getenv("MCP_REQUIRED_EMBEDDING_PROVIDER") or os.getenv("REQUIRED_EMBEDDING_PROVIDER")
-	required_model=os.getenv("MCP_REQUIRED_EMBEDDING_MODEL") or os.getenv("REQUIRED_EMBEDDING_MODEL")
-	required_dimensions=os.getenv("MCP_REQUIRED_EMBEDDING_DIMENSIONS") or os.getenv("REQUIRED_EMBEDDING_DIMENSIONS")
+	active_settings = _settings(settings)
+	embedding = active_settings.retrieval.embedding
 	mismatches=[]
 
-	actual_provider=embedding_provider()
-	actual_model=embedding_model()
-	actual_dimensions=embedding_dimensions()
+	actual_provider=embedding_provider(active_settings)
+	actual_model=embedding_model(active_settings)
+	actual_dimensions=embedding_dimensions(active_settings)
 
-	if required_provider and actual_provider != required_provider.lower():
+	if embedding.required_provider and actual_provider != embedding.required_provider:
 		mismatches.append(
-			f"provider required={required_provider.lower()} actual={actual_provider}"
+			f"provider required={embedding.required_provider} actual={actual_provider}"
 		)
-	if required_model and actual_model != required_model:
-		mismatches.append(f"model required={required_model} actual={actual_model}")
-	if required_dimensions and actual_dimensions != int(required_dimensions):
-		mismatches.append(f"dimensions required={required_dimensions} actual={actual_dimensions}")
+	if embedding.required_model and actual_model != embedding.required_model:
+		mismatches.append(f"model required={embedding.required_model} actual={actual_model}")
+	if embedding.required_dimensions and actual_dimensions != embedding.required_dimensions:
+		mismatches.append(f"dimensions required={embedding.required_dimensions} actual={actual_dimensions}")
 
 	if mismatches:
 		raise RuntimeError("MCP embedding runtime contract mismatch: " + "; ".join(mismatches))
@@ -80,29 +72,30 @@ def validate_embedding_runtime_contract() -> None:
 
 def embed_text(text: str) -> List[float]:
 	"""Embed text with the configured provider."""
-	if embedding_provider()=="openai":
-		return _embed_with_openai(text)
-	return _embed_with_bedrock(text)
+	settings = load_settings()
+	if embedding_provider(settings)=="openai":
+		return _embed_with_openai(text, settings)
+	return _embed_with_bedrock(text, settings)
 
 
-def _embed_with_openai(text: str) -> List[float]:
+def _embed_with_openai(text: str, settings: MCPServerSettings) -> List[float]:
 	global _openai_client
 	if _openai_client is None:
 		import openai
-		api_key=os.environ.get("OPENAI_API_KEY", "")
+		api_key=settings.llm.openai_api_key
 		if not api_key:
 			raise RuntimeError("OPENAI_API_KEY is required when EMBEDDING_PROVIDER=openai")
 		_openai_client=openai.OpenAI(api_key=api_key)
-	response=_openai_client.embeddings.create(model=embedding_model(), input=text)
+	response=_openai_client.embeddings.create(model=embedding_model(settings), input=text)
 	return response.data[0].embedding
 
 
-def _embed_with_bedrock(text: str) -> List[float]:
+def _embed_with_bedrock(text: str, settings: MCPServerSettings) -> List[float]:
 	global _bedrock_client
 	if _bedrock_client is None:
-		_bedrock_client=boto3.client("bedrock-runtime", region_name=os.getenv("AWS_REGION", "ap-south-1"))
+		_bedrock_client=boto3.client("bedrock-runtime", region_name=settings.llm.bedrock_region)
 	response=_bedrock_client.invoke_model(
-		modelId=embedding_model(),
+		modelId=embedding_model(settings),
 		body=json.dumps({"inputText": text}),
 		contentType="application/json",
 		accept="application/json",
@@ -111,5 +104,10 @@ def _embed_with_bedrock(text: str) -> List[float]:
 	embedding=payload.get("embedding") or payload.get("vector")
 	if not embedding:
 		raise RuntimeError("Bedrock embedding response did not include an embedding vector")
-	logger.debug("Generated embedding", provider=embedding_provider(), model=embedding_model(), dimensions=len(embedding))
+	logger.debug(
+		"Generated embedding",
+		provider=embedding_provider(settings),
+		model=embedding_model(settings),
+		dimensions=len(embedding),
+	)
 	return embedding

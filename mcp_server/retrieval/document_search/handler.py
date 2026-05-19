@@ -48,7 +48,6 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 			return {"results": [], "total": 0, **query_log_meta(query), "search_strategy": "none",
 					"message": "No business context available"}
 
-		chunks_col = self._corpus.document_chunks
 		if document_id:
 			document_id = await self._resolve_document_scope_id(
 				business_id=business_id,
@@ -116,7 +115,7 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 
 		if is_overview:
 			overview_results = await self._overview_search(
-				chunks_col, business_id, limit, document_id=document_id, document_ids=scoped_document_ids
+				business_id, limit, document_id=document_id, document_ids=scoped_document_ids
 			)
 			search_metrics["overview_hit_count"] = len(overview_results)
 			if overview_results:
@@ -126,7 +125,7 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 
 		if not is_overview:
 			vector_results = await self._vector_search(
-				chunks_col, query, business_id, limit, document_id=document_id, document_ids=scoped_document_ids
+				query, business_id, limit, document_id=document_id, document_ids=scoped_document_ids
 			)
 			search_metrics["vector_hit_count"] = len(vector_results)
 			search_metrics["vector_top_score"] = vector_results[0]["score"] if vector_results else None
@@ -142,7 +141,7 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 				remaining = limit - len(results)
 				seen_ids = {r["document_id"] + str(r["chunk_index"]) for r in results}
 				text_results = await self._text_search(
-					chunks_col, query, business_id, remaining, seen_ids,
+					query, business_id, remaining, seen_ids,
 					document_id=document_id, document_ids=scoped_document_ids
 				)
 				search_metrics["text_hit_count"] = len(text_results)
@@ -159,7 +158,7 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 				remaining = limit - len(results)
 				seen_ids = {r["document_id"] + str(r["chunk_index"]) for r in results}
 				lexical_results = await self._lexical_search(
-					chunks_col, query, business_id, remaining, seen_ids,
+					query, business_id, remaining, seen_ids,
 					document_id=document_id, document_ids=scoped_document_ids
 				)
 				search_metrics["lexical_hit_count"] = len(lexical_results)
@@ -174,7 +173,7 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 
 			if not results:
 				overview_results = await self._overview_search(
-					chunks_col, business_id, limit, document_id=document_id, document_ids=scoped_document_ids
+					business_id, limit, document_id=document_id, document_ids=scoped_document_ids
 				)
 				search_metrics["overview_hit_count"] = len(overview_results)
 				if overview_results:

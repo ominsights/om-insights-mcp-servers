@@ -40,7 +40,7 @@ async def server_lifespan(server: FastMCP):
 			server_version=settings.server.version,
 			llm_provider=settings.llm.provider,
 		)
-		validate_embedding_runtime_contract()
+		validate_embedding_runtime_contract(settings)
 
 		client, mcp_db, business_db = await connect_mongo(settings)
 		runtime_state.db_client = client

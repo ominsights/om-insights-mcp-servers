@@ -3,56 +3,62 @@ import pytest
 from mcp_server.executor.resolvers.document_resolver import DocumentResolver
 
 
-class FakeCursor:
-    def __init__(self, docs):
-        self._docs = docs
-        self.sort_args = None
-        self.limit_value = None
-
-    def sort(self, *args):
-        self.sort_args = args
-        return self
-
-    def limit(self, value):
-        self.limit_value = value
-        return self
-
-    async def to_list(self, length):
-        return self._docs[:length]
-
-
-class FakeCollection:
-    def __init__(self, docs):
-        self.docs = docs
-        self.last_query = None
-
-    def find(self, query):
-        self.last_query = query
-        return FakeCursor(self.docs)
-
-
 class FakeCorpus:
-    def __init__(self):
-        self.document_chunks = FakeCollection([{"document_id": "doc-a", "content": "Direction text"}])
-        self.documents = object()
+	def __init__(self):
+		self.chunk_calls=[]
+		self.document = None
+
+	async def find_document(self, **kwargs):
+		return self.document
+
+	async def get_document_chunks(self, **kwargs):
+		self.chunk_calls.append(kwargs)
+		return [{"document_id": kwargs["document_id"], "content": "Direction text"}]
 
 
 @pytest.mark.asyncio
 async def test_document_resolver_chunk_lookup_preserves_business_scope():
-    corpus = FakeCorpus()
-    resolver = DocumentResolver(corpus=corpus)
+	corpus = FakeCorpus()
+	resolver = DocumentResolver(corpus=corpus)
 
-    chunks = await resolver._get_chunks("doc-a", business_id="biz-1", system_mode=False)
+	chunks = await resolver._get_chunks("doc-a", business_id="biz-1", system_mode=False)
 
-    assert chunks == [{"document_id": "doc-a", "content": "Direction text"}]
-    assert corpus.document_chunks.last_query == {"document_id": "doc-a", "business_id": "biz-1"}
+	assert chunks == [{"document_id": "doc-a", "content": "Direction text"}]
+	assert corpus.chunk_calls == [{
+		"document_id": "doc-a",
+		"business_id": "biz-1",
+		"system_mode": False,
+		"limit": 100,
+	}]
 
 
 @pytest.mark.asyncio
 async def test_document_resolver_chunk_lookup_allows_system_mode_without_business_scope():
-    corpus = FakeCorpus()
-    resolver = DocumentResolver(corpus=corpus)
+	corpus = FakeCorpus()
+	resolver = DocumentResolver(corpus=corpus)
 
-    await resolver._get_chunks("doc-a", business_id=None, system_mode=True)
+	await resolver._get_chunks("doc-a", business_id=None, system_mode=True)
 
-    assert corpus.document_chunks.last_query == {"document_id": "doc-a"}
+	assert corpus.chunk_calls == [{
+		"document_id": "doc-a",
+		"business_id": None,
+		"system_mode": True,
+		"limit": 100,
+	}]
+
+
+@pytest.mark.asyncio
+async def test_document_resolver_uses_canonical_document_id_for_chunk_lookup():
+	corpus = FakeCorpus()
+	corpus.document = {"_id": "mongo-doc-a", "document_id": "doc-a", "filename": "Case File.pdf"}
+	resolver = DocumentResolver(corpus=corpus)
+
+	result = await resolver._resolve_impl("Case File.pdf", {"business_id": "biz-1", "query": "summarize this"})
+
+	assert result == "Direction text"
+	assert corpus.chunk_calls == [{
+		"document_id": "doc-a",
+		"business_id": "biz-1",
+		"system_mode": False,
+		"limit": 100,
+	}]

@@ -20,20 +20,20 @@ from mcp_server.executor.resolvers.auto_document_resolver import (
 
 
 class _UnusedCorpus:
-	documents = object()
-	document_chunks = object()
-
-
-class _AliasDocuments:
-	async def find_one(self, query: dict[str, Any], projection: Optional[dict[str, int]] = None) -> Optional[dict[str, Any]]:
-		if query.get("business_id") == "biz-1":
-			return {"_id": "mongo-doc-2", "document_id": "doc-canonical-2", "filename": "case_file_02.pdf"}
-		return None
+	pass
 
 
 class _AliasCorpus:
-	documents = _AliasDocuments()
-	document_chunks = object()
+	async def find_document_by_filename_patterns(
+		self,
+		*,
+		business_id: str,
+		patterns: list[str],
+		projection: Optional[dict[str, int]] = None,
+	) -> Optional[dict[str, Any]]:
+		if business_id == "biz-1":
+			return {"_id": "mongo-doc-2", "document_id": "doc-canonical-2", "filename": "case_file_02.pdf"}
+		return None
 
 
 class RecordingAutoDocumentResolver(AutoDocumentResolver):

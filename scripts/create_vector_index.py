@@ -10,9 +10,9 @@ will print the exact JSON definition for manual creation.
 Run: python -m scripts.create_vector_index
 
 Provider alignment:
-  VECTOR_INDEX_NAME=vector_index
-  EMBEDDING_PROVIDER=openai|bedrock
-  EMBEDDING_DIMENSIONS=1536|1024
+  MCP_VECTOR_INDEX_NAME=vector_index
+  MCP_EMBEDDING_PROVIDER=openai|bedrock
+  MCP_EMBEDDING_DIMENSIONS=1536|1024
 
 Production Bedrock launch must create a fresh production index with Bedrock
 dimensions before the first real document is processed. Do not migrate local
@@ -54,21 +54,39 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
+def _settings():
+    from mcp_server.config.loader import load_config
+    from mcp_server.config.settings import load_settings
+
+    return load_settings(load_config())
+
+
 def _embedding_provider() -> str:
-    return (os.getenv("EMBEDDING_PROVIDER") or os.getenv("MCP_EMBEDDING_PROVIDER") or "openai").lower()
+    try:
+        return _settings().retrieval.embedding.provider
+    except Exception:
+        return "openai"
+
+
+def _embedding_model() -> str:
+    try:
+        return _settings().retrieval.embedding.model
+    except Exception:
+        return "text-embedding-3-small"
 
 
 def _embedding_dimensions() -> int:
-    explicit = os.getenv("EMBEDDING_DIMENSIONS") or os.getenv("MCP_EMBEDDING_DIMENSIONS")
-    if explicit:
-        return int(explicit)
-    if _embedding_provider() == "bedrock":
-        return int(os.getenv("BEDROCK_DIMENSIONS", "1024"))
-    return 1536
+    try:
+        return _settings().retrieval.embedding.resolved_dimensions
+    except Exception:
+        return 1536
 
 
 def _vector_index_name() -> str:
-    return os.getenv("VECTOR_INDEX_NAME", "vector_index")
+    try:
+        return _settings().retrieval.vector_index_name
+    except Exception:
+        return "vector_index"
 
 
 def _vector_index_definition(dimensions: int) -> dict:
@@ -129,6 +147,7 @@ async def create_vector_index():
     print(f"Database: {db_name}")
     print(f"Index: {index_name}")
     print(f"Embedding provider: {_embedding_provider()}")
+    print(f"Embedding model: {_embedding_model()}")
     print(f"Embedding dimensions: {dimensions}")
 
     client = AsyncIOMotorClient(mongodb_uri, tlsCAFile=certifi.where())

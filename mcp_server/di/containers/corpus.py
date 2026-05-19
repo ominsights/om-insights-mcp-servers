@@ -9,5 +9,13 @@ class CorpusContainer(containers.DeclarativeContainer):
 	"""Read-only Business Service document corpus boundary."""
 
 	business_db = providers.Dependency()
+	mongo_settings = providers.Dependency()
+	retrieval_settings = providers.Dependency()
 
-	document_corpus = providers.Singleton(BusinessServiceDocumentCorpus, db=business_db)
+	document_corpus = providers.Singleton(
+		BusinessServiceDocumentCorpus,
+		db=business_db,
+		documents_collection=mongo_settings.provided.documents_collection,
+		chunks_collection=mongo_settings.provided.document_chunks_collection,
+		vector_index_name=retrieval_settings.provided.vector_index_name,
+	)
