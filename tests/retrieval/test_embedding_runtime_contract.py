@@ -1,9 +1,11 @@
 import pytest
 
+from mcp_server.config import loader as config_loader
 from mcp_server.retrieval import embedding_runtime
 
 
 def clear_embedding_env(monkeypatch):
+	monkeypatch.setattr(config_loader, "_loaded_config", {})
 	for name in [
 		"EMBEDDING_PROVIDER",
 		"MCP_EMBEDDING_PROVIDER",

@@ -11,7 +11,6 @@ SECURITY: Enforces business_id for tenant isolation.
 """
 
 import hashlib
-import re
 from typing import Dict, Any, Optional, List
 
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
@@ -38,9 +37,8 @@ class DocumentResolver(InputResolverBase):
 	Fetches document chunks from MongoDB and concatenates them
 	into full document text for template tools.
 	
-	Collections used:
-	- documents: Document metadata (for access control)
-	- document_chunks: Actual content chunks
+	Data source:
+	- DocumentCorpusProtocol: read-only corpus access and BS schema normalization
 	"""
 	
 	def __init__(
@@ -110,8 +108,8 @@ class DocumentResolver(InputResolverBase):
 								error_code="DOCUMENT_NOT_FOUND",
 								details={**_safe_text_meta("document_id", document_id), "business_id": business_id})
 		
-		# Use the resolved internal _id for chunk lookup (handles filename→ID resolution)
-		resolved_id = str(document.get("_id", document_id))
+		# Use the canonical chunk document_id when present; fall back to _id for older records.
+		resolved_id = str(document.get("document_id") or document.get("_id") or document_id)
 		resolved_filename = document.get("filename") or document_id
 		
 		# 2. Fetch document chunks under the same tenant scope used for metadata access.
@@ -154,74 +152,18 @@ class DocumentResolver(InputResolverBase):
 		- If business_id provided, document must belong to that business
 		- If system_mode=True, allow access without business_id check
 		"""
-		query={"_id": document_id}
-		
-		# Add business_id filter unless in system mode
-		if business_id and not system_mode:
-			query["business_id"]=business_id
-		
-		document=await self._corpus.documents.find_one(query)
-		
-		# Fallback: if not found by _id, try matching by filename.
-		# The LLM often passes the filename (from document_filenames in the request)
-		# instead of the internal doc_xxx ID.
-		if not document and business_id:
-			filename_query={"filename": document_id, "business_id": business_id}
-			document=await self._corpus.documents.find_one(filename_query)
-			if document:
-				logger.info("Resolved document by filename fallback",
-							extra={**_safe_text_meta("filename", document_id), "resolved_id": document.get("_id"),
-								   "business_id": business_id})
-
-		if not document and business_id:
-			alias_query=self._alias_regex(document_id=document_id, original_query=context_query)
-			if alias_query:
-				document=await self._corpus.documents.find_one(
-					{"business_id": business_id, "filename": {"$regex": alias_query, "$options": "i"}}
-				)
-				if document:
-					logger.info(
-						"Resolved document by alias fallback",
-						extra={
-							**_safe_text_meta("document_id_alias", document_id),
-							**_safe_text_meta("query_hint", context_query),
-							"resolved_id": document.get("_id"),
-							"business_id": business_id,
-						},
-					)
-		
+		document=await self._corpus.find_document(
+			business_id=business_id,
+			identifier=document_id,
+			system_mode=system_mode,
+			query_hint=context_query,
+		)
+		if document and str(document.get("_id") or document.get("document_id") or "") != document_id:
+			logger.info("Resolved document through corpus adapter",
+						extra={**_safe_text_meta("document_identifier", document_id),
+							   "resolved_id": document.get("_id") or document.get("document_id"),
+							   "business_id": business_id})
 		return document
-
-	@staticmethod
-	def _alias_regex(*, document_id: str, original_query: Optional[str]) -> Optional[str]:
-		"""Build a filename regex for numeric or numbered document aliases."""
-		raw=(document_id or "").strip()
-		if not raw:
-			return None
-
-		query=(original_query or "").lower()
-		number: Optional[int]=None
-		match=re.search(r"\b(case\s+file|file|document|report|statement|packet|agreement|contract)\s+0*(\d{1,2})\b",
-						query, flags=re.I)
-		if match:
-			number=int(match.group(2))
-		elif raw.isdigit():
-			number=int(raw)
-
-		if number is None:
-			return None
-
-		if "case file" in query:
-			return rf"^case[_ -]?file[_ -]?0*{number}(?=[_ .-]|$)"
-		if any(token in query for token in ("vendor", "agreement", "contract")):
-			return rf"^{number:02d}[_ -].*(vendor|agreement|contract)"
-		if any(token in query for token in ("financial", "statement")):
-			return rf"^{number:02d}[_ -].*(financial|statement)"
-		if any(token in query for token in ("policy", "incident", "hr")):
-			return rf"^{number:02d}[_ -].*(policy|incident|hr)"
-		if raw.isdigit():
-			return None
-		return rf"^0*{number}[_ -]"
 	
 	async def _get_chunks(
 		self,
@@ -233,13 +175,12 @@ class DocumentResolver(InputResolverBase):
 		"""
 		Fetch document chunks ordered by chunk_index.
 		"""
-		query={"document_id": document_id}
-		if business_id and not system_mode:
-			query["business_id"]=business_id
-		cursor=self._corpus.document_chunks.find(query).sort("chunk_index", 1).limit(self._max_chunks)
-		
-		chunks=await cursor.to_list(length=self._max_chunks)
-		return chunks
+		return await self._corpus.get_document_chunks(
+			document_id=document_id,
+			business_id=business_id,
+			system_mode=system_mode,
+			limit=self._max_chunks,
+		)
 	
 	def _concatenate_chunks(self, chunks: List[Dict[str, Any]]) -> str:
 		"""

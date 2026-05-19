@@ -44,6 +44,32 @@ def load_config() -> dict:
 	if os.getenv("MCP_BEDROCK_MODEL"):
 		config.setdefault("llm", {})["bedrock_model"] = os.getenv("MCP_BEDROCK_MODEL")
 
+	vector_index_name = os.getenv("MCP_VECTOR_INDEX_NAME") or os.getenv("VECTOR_INDEX_NAME")
+	if vector_index_name:
+		config.setdefault("retrieval", {})["vector_index_name"] = vector_index_name
+	embedding_config = config.setdefault("retrieval", {}).setdefault("embedding", {})
+	embedding_provider = os.getenv("MCP_EMBEDDING_PROVIDER") or os.getenv("EMBEDDING_PROVIDER")
+	if embedding_provider:
+		embedding_config["provider"] = embedding_provider.lower()
+	openai_embedding_model = os.getenv("MCP_OPENAI_EMBEDDING_MODEL") or os.getenv("OPENAI_EMBEDDING_MODEL")
+	if openai_embedding_model:
+		embedding_config["openai_model"] = openai_embedding_model
+	bedrock_embedding_model = os.getenv("MCP_EMBEDDING_MODEL") or os.getenv("EMBEDDING_MODEL_ID")
+	if bedrock_embedding_model:
+		embedding_config["bedrock_model"] = bedrock_embedding_model
+	embedding_dimensions = os.getenv("MCP_EMBEDDING_DIMENSIONS") or os.getenv("EMBEDDING_DIMENSIONS")
+	if embedding_dimensions:
+		embedding_config["dimensions"] = int(embedding_dimensions)
+	required_provider = os.getenv("MCP_REQUIRED_EMBEDDING_PROVIDER") or os.getenv("REQUIRED_EMBEDDING_PROVIDER")
+	if required_provider:
+		embedding_config["required_provider"] = required_provider.lower()
+	required_model = os.getenv("MCP_REQUIRED_EMBEDDING_MODEL") or os.getenv("REQUIRED_EMBEDDING_MODEL")
+	if required_model:
+		embedding_config["required_model"] = required_model
+	required_dimensions = os.getenv("MCP_REQUIRED_EMBEDDING_DIMENSIONS") or os.getenv("REQUIRED_EMBEDDING_DIMENSIONS")
+	if required_dimensions:
+		embedding_config["required_dimensions"] = int(required_dimensions)
+
 	if os.getenv("REDIS_HOST"):
 		config.setdefault("redis", {})["host"] = os.getenv("REDIS_HOST")
 	elif os.getenv("REDIS_URL"):

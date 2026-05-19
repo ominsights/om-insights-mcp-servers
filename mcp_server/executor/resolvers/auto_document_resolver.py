@@ -44,8 +44,6 @@ from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.auto-document-resolver")
 
-_VECTOR_INDEX_NAME = "vector_index"
-
 # Minimum scores to accept a match
 _SEMANTIC_SCORE_THRESHOLD = 0.65  # cosine similarity (0-1, higher = better)
 _TEXT_SCORE_THRESHOLD = 0.5       # MongoDB text search score
@@ -444,9 +442,10 @@ class AutoDocumentResolver(InputResolverBase):
 			return None
 
 		for pattern in patterns:
-			doc = await self._corpus.documents.find_one(
-				{"business_id": business_id, "filename": {"$regex": pattern, "$options": "i"}},
-				{"_id": 1, "document_id": 1, "filename": 1},
+			doc = await self._corpus.find_document_by_filename_patterns(
+				business_id=business_id,
+				patterns=[pattern],
+				projection={"_id": 1, "document_id": 1, "filename": 1},
 			)
 			if doc:
 				return {
@@ -498,28 +497,12 @@ class AutoDocumentResolver(InputResolverBase):
 			if not query_embedding:
 				return None
 
-			pipeline = [
-				{
-					"$vectorSearch": {
-						"index": _VECTOR_INDEX_NAME,
-						"path": "embedding",
-						"queryVector": query_embedding,
-						"numCandidates": 50,
-						"limit": 3,
-						"filter": {"business_id": business_id},
-					}
-				},
-				{
-					"$project": {
-						"document_id": 1,
-						"chunk_index": 1,
-						"score": {"$meta": "vectorSearchScore"},
-					}
-				},
-			]
-
-			cursor = self._corpus.document_chunks.aggregate(pipeline)
-			results = await cursor.to_list(length=3)
+			results = await self._corpus.vector_search_chunks(
+				query_embedding=query_embedding,
+				business_id=business_id,
+				limit=3,
+				num_candidates=50,
+			)
 
 			if results and results[0].get("score", 0) >= threshold:
 				return results[0]
@@ -549,15 +532,11 @@ class AutoDocumentResolver(InputResolverBase):
 	async def _text_search(self, query: str, business_id: str) -> Optional[Dict[str, Any]]:
 		"""Search using MongoDB $text index on content field."""
 		try:
-			pipeline = [
-				{"$match": {"$text": {"$search": query}, "business_id": business_id}},
-				{"$addFields": {"score": {"$meta": "textScore"}}},
-				{"$sort": {"score": -1}},
-				{"$limit": 1},
-				{"$project": {"document_id": 1, "score": 1, "chunk_index": 1}},
-			]
-			cursor = self._corpus.document_chunks.aggregate(pipeline)
-			results = await cursor.to_list(length=1)
+			results = await self._corpus.text_search_chunks(
+				query=query,
+				business_id=business_id,
+				limit=1,
+			)
 
 			if results and results[0].get("score", 0) > _TEXT_SCORE_THRESHOLD:
 				return results[0]
@@ -577,9 +556,10 @@ class AutoDocumentResolver(InputResolverBase):
 				words = query.split()[:3]
 			pattern = "|".join(re.escape(w) for w in words[:5])
 
-			chunk = await self._corpus.document_chunks.find_one(
-				{"business_id": business_id, "content": {"$regex": pattern, "$options": "i"}},
-				{"document_id": 1, "chunk_index": 1},
+			chunk = await self._corpus.find_chunk_by_content_regex(
+				business_id=business_id,
+				pattern=pattern,
+				projection={"document_id": 1, "chunk_index": 1},
 			)
 			if chunk:
 				chunk["score"] = 0.3  # low confidence indicator
@@ -592,8 +572,11 @@ class AutoDocumentResolver(InputResolverBase):
 
 	async def _get_document_filename(self, document_id: str, business_id: str) -> Optional[str]:
 		try:
-			doc = await self._corpus.documents.find_one(
-				{"_id": document_id, "business_id": business_id}, {"filename": 1})
+			doc = await self._corpus.find_document(
+				business_id=business_id,
+				identifier=document_id,
+				projection={"filename": 1},
+			)
 			return doc.get("filename") if doc else None
 		except Exception as e:
 			logger.warning("Failed to fetch document filename",

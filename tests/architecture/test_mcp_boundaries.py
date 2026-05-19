@@ -50,5 +50,25 @@ def test_document_handlers_and_resolvers_use_corpus_boundary():
 			assert "_db" not in text, str(path)
 			assert '_db["documents"]' not in text, str(path)
 			assert '_db["document_chunks"]' not in text, str(path)
+			assert "_corpus.documents" not in text, str(path)
+			assert "_corpus.document_chunks" not in text, str(path)
 			assert "BusinessServiceDocumentCorpus" not in text, str(path)
 			assert "mcp_server.adapters.business_service" not in text, str(path)
+
+
+def test_retrieval_runtime_does_not_select_vector_index_directly():
+	for folder in [
+		REPO_ROOT / "mcp_server/executor/resolvers",
+		REPO_ROOT / "mcp_server/retrieval/document_search",
+	]:
+		for path in folder.rglob("*.py"):
+			text = path.read_text()
+			assert "VECTOR_INDEX_NAME" not in text, str(path)
+			assert "vector_index_name" not in text, str(path)
+
+
+def test_embedding_runtime_uses_typed_config_not_direct_env_reads():
+	text = (REPO_ROOT / "mcp_server/retrieval/embedding_runtime.py").read_text()
+
+	assert "os.getenv" not in text
+	assert "os.environ" not in text

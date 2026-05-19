@@ -31,12 +31,25 @@ resolver:
   max_chunks: 100
   max_content_length: 100000
 
+# Retrieval provider settings
+retrieval:
+  vector_index_name: "vector_index"
+  embedding:
+    provider: "openai"
+    openai_model: "text-embedding-3-small"
+    bedrock_model: "amazon.titan-embed-text-v2:0"
+    dimensions:
+    required_provider:
+    required_model:
+    required_dimensions:
+
 # MongoDB Configuration
 # URI should be set via MONGODB_URI environment variable
 mongo:
   database: "mcp-server"
   tools_collection: "tools"
   executions_collection: "tool_executions"
+  documents_collection: "documents"
   document_chunks_collection: "document_chunks"
 
 # Redis Configuration (for caching)

@@ -40,10 +40,47 @@ class ResolverSettings(_StrictSettings):
 	max_content_length: int = Field(default=100000, gt=0)
 
 
+_OPENAI_EMBEDDING_DIMENSIONS = {
+	"text-embedding-3-small": 1536,
+	"text-embedding-3-large": 3072,
+	"text-embedding-ada-002": 1536,
+}
+
+
+class EmbeddingSettings(_StrictSettings):
+	provider: Literal["openai", "bedrock"] = "openai"
+	openai_model: str = "text-embedding-3-small"
+	bedrock_model: str = "amazon.titan-embed-text-v2:0"
+	dimensions: int | None = Field(default=None, gt=0)
+	required_provider: Literal["openai", "bedrock"] | None = None
+	required_model: str | None = None
+	required_dimensions: int | None = Field(default=None, gt=0)
+
+	@property
+	def model(self) -> str:
+		if self.provider == "openai":
+			return self.openai_model
+		return self.bedrock_model
+
+	@property
+	def resolved_dimensions(self) -> int:
+		if self.dimensions is not None:
+			return self.dimensions
+		if self.provider == "openai":
+			return _OPENAI_EMBEDDING_DIMENSIONS.get(self.openai_model, 1536)
+		return 1024
+
+
+class RetrievalSettings(_StrictSettings):
+	vector_index_name: str = "vector_index"
+	embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
+
+
 class MongoSettings(_StrictSettings):
 	database: str = "mcp-server"
 	tools_collection: str = "tools"
 	executions_collection: str = "tool_executions"
+	documents_collection: str = "documents"
 	document_chunks_collection: str = "document_chunks"
 
 
@@ -81,6 +118,7 @@ class MCPServerSettings(_StrictSettings):
 	server: ServerSettings = Field(default_factory=ServerSettings)
 	llm: LLMSettings = Field(default_factory=LLMSettings)
 	resolver: ResolverSettings = Field(default_factory=ResolverSettings)
+	retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
 	mongo: MongoSettings = Field(default_factory=MongoSettings)
 	redis: RedisSettings = Field(default_factory=RedisSettings)
 	catalog: CatalogSettings = Field(default_factory=CatalogSettings)

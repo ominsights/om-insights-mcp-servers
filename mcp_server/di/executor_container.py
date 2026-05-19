@@ -23,7 +23,12 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	vector_store = providers.Dependency(default=None)
 
 	# Read-only corpus adapter over Business Service documents/chunks.
-	corpus = providers.Container(CorpusContainer, business_db=business_db)
+	corpus = providers.Container(
+		CorpusContainer,
+		business_db=business_db,
+		mongo_settings=settings.provided.mongo,
+		retrieval_settings=settings.provided.retrieval,
+	)
 
 	# Shared input enrichment.
 	resolvers = providers.Container(

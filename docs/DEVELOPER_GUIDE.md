@@ -99,6 +99,8 @@ Important sections:
 |---|---|
 | `llm` | Template-tool model provider routing |
 | `resolver` | Document resolver chunk/content limits |
+| `retrieval.vector_index_name` | Business Service document-chunk vector index name |
+| `retrieval.embedding` | Query embedding provider/model/dimensions and optional required corpus contract |
 | `mongo` | MCP-owned database/collection names |
 | `redis` | Catalog cache coordination |
 | `catalog` | Tool catalog cache behavior |
@@ -143,7 +145,7 @@ Focused suites:
 
 - Adding tool routing logic to CE instead of tool metadata.
 - Adding a native handler for a vertical prompt.
-- Reading Business Service collections directly instead of using an adapter.
+- Reading Business Service collections directly, or reaching through `_corpus.documents` / `_corpus.document_chunks`, instead of using `DocumentCorpusProtocol` methods.
 - Seeding a tool without running the seed script and invalidating/restarting MCP.
 - Assuming `output_schema` enforces JSON without `implementation.enforce_output_schema=true`.
 - Treating `idempotency_key` as optional for future write/external-write tools.

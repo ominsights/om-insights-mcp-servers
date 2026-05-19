@@ -87,11 +87,3 @@ def normalize_limit(value: Any, *, default: int = 10, minimum: int = 1, maximum:
 	except (TypeError, ValueError):
 		return default
 	return max(minimum, min(limit, maximum))
-
-
-def apply_document_scope(match_filter: Dict[str, Any], *, document_id: Optional[str] = None,
-						 document_ids: Optional[List[str]] = None) -> None:
-	if document_ids:
-		match_filter["document_id"] = document_ids[0] if len(document_ids) == 1 else {"$in": document_ids}
-	elif document_id:
-		match_filter["document_id"] = document_id

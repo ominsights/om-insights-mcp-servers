@@ -18,21 +18,24 @@ class _FakeLogger:
 		self.records.append(("warning", message, kwargs))
 
 
-class _FakeDocuments:
-	def __init__(self):
-		self.queries=[]
-
-	async def find_one(self, query, projection=None):
-		self.queries.append((query, projection))
-		if query.get("filename") == "Lease Packet.docx":
-			return {"_id": "mongo-lease", "document_id": "doc-lease"}
-		return None
-
-
 class _FakeCorpus:
-	def __init__(self, documents=None, document_chunks=None):
-		self.documents = documents or _FakeDocuments()
-		self.document_chunks = document_chunks or object()
+	def __init__(self):
+		self.vector_calls=[]
+
+	async def resolve_document_id(self, *, business_id, identifier):
+		if identifier == "Lease Packet.docx":
+			return "doc-lease"
+		return identifier
+
+	async def resolve_document_ids(self, *, business_id, identifiers):
+		return list(identifiers)
+
+	async def list_project_document_ids(self, *, business_id, project_id, document_id=None):
+		return []
+
+	async def vector_search_chunks(self, **kwargs):
+		self.vector_calls.append(kwargs)
+		return []
 
 
 def test_seeded_document_search_schema_declares_project_id():
@@ -51,13 +54,13 @@ async def test_document_search_logs_layer_hit_counts(monkeypatch):
 
 	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
 
-	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):
 		return []
 
-	async def fake_text_search(collection, query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
+	async def fake_text_search(query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
 		return []
 
-	async def fake_lexical_search(collection, query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
+	async def fake_lexical_search(query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
 		return [{
 			"content": "Chronology excerpt",
 			"filename": "05_HR_Policy_and_Incident_Review_Packet.docx",
@@ -69,7 +72,7 @@ async def test_document_search_logs_layer_hit_counts(monkeypatch):
 			"source": "lexical",
 		}]
 
-	async def fake_overview_search(collection, business_id, limit, document_id=None, document_ids=None):
+	async def fake_overview_search(business_id, limit, document_id=None, document_ids=None):
 		return []
 
 	monkeypatch.setattr(handler, "_vector_search", fake_vector_search)
@@ -99,29 +102,27 @@ async def test_document_search_logs_layer_hit_counts(monkeypatch):
 async def test_document_search_uses_document_corpus_boundary(monkeypatch):
 	corpus = _FakeCorpus()
 	handler=document_search_module.DocumentSearchHandler(corpus=corpus)
-	seen={}
+	from mcp_server.retrieval.document_search import search_strategies
 
-	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
-		seen["collection"] = collection
+	monkeypatch.setattr(search_strategies, "embed_query", lambda _query: [0.1, 0.2])
+
+	async def fake_text_search(query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
 		return []
 
-	async def fake_text_search(collection, query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
+	async def fake_lexical_search(query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
 		return []
 
-	async def fake_lexical_search(collection, query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
+	async def fake_overview_search(business_id, limit, document_id=None, document_ids=None):
 		return []
 
-	async def fake_overview_search(collection, business_id, limit, document_id=None, document_ids=None):
-		return []
-
-	monkeypatch.setattr(handler, "_vector_search", fake_vector_search)
 	monkeypatch.setattr(handler, "_text_search", fake_text_search)
 	monkeypatch.setattr(handler, "_lexical_search", fake_lexical_search)
 	monkeypatch.setattr(handler, "_overview_search", fake_overview_search)
 
 	await handler.execute(context={"business_id": "biz-123"}, input_data={"query": "payment terms"})
 
-	assert seen["collection"] is corpus.document_chunks
+	assert corpus.vector_calls[0]["business_id"] == "biz-123"
+	assert corpus.vector_calls[0]["limit"] == 10
 
 
 @pytest.mark.asyncio
@@ -133,7 +134,7 @@ async def test_document_search_project_scope_limits_search_to_project_documents(
 		seen["project_lookup"]=(business_id, project_id, document_id)
 		return ["doc-a", "doc-b"]
 
-	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):
 		seen["document_ids"]=document_ids
 		return [{
 			"content": "Scoped evidence",
@@ -167,7 +168,7 @@ async def test_document_search_clamps_limit_for_runtime_safety(monkeypatch):
 	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
 	seen={}
 
-	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):
 		seen["limit"]=limit
 		return [
 			{
@@ -203,7 +204,7 @@ async def test_document_search_document_ids_scope_limits_search_to_exact_documen
 		seen["scope_lookup"]=(business_id, document_ids)
 		return document_ids
 
-	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):
 		seen["document_id"]=document_id
 		seen["document_ids"]=document_ids
 		return [{
@@ -245,7 +246,7 @@ async def test_document_search_uses_overview_for_scoped_multi_document_summary(m
 	async def fail_targeted_search(*_args, **_kwargs):
 		raise AssertionError("Scoped multi-document summaries should use overview before targeted search")
 
-	async def fake_overview_search(collection, business_id, limit, document_id=None, document_ids=None):
+	async def fake_overview_search(business_id, limit, document_id=None, document_ids=None):
 		seen["document_ids"]=document_ids
 		return [
 			{
@@ -343,11 +344,10 @@ async def test_document_search_project_scope_returns_empty_when_project_has_no_d
 
 @pytest.mark.asyncio
 async def test_document_search_accepts_filename_for_document_scope(monkeypatch):
-	documents=_FakeDocuments()
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus(documents=documents))
+	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
 	seen={}
 
-	async def fake_vector_search(collection, query, business_id, limit, document_id=None, document_ids=None):
+	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):
 		seen["document_id"]=document_id
 		return [{
 			"content": "Lease facts",

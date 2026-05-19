@@ -1,7 +1,7 @@
 # MCP Server Architecture
 
 Status: current runtime reference.
-Last validated: 2026-05-18.
+Last validated: 2026-05-19.
 
 ## Mental Model
 
@@ -51,7 +51,7 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Tool catalog process/Redis cache coordination | `catalog/cache.py` |
 | Tool analytics counters | `catalog/analytics.py` through `ToolAnalyticsRecorder` |
 | Tool execution logs | `mcp-server.tool_executions` via `executor/tool_execution/execution_log_writer.py` |
-| Current document corpus | `BusinessServiceDocumentCorpus` over Business Service Mongo collections |
+| Current document corpus | `BusinessServiceDocumentCorpus` method adapter over Business Service Mongo collections |
 | Tool execution gateway | `executor/tool_executor.py` |
 | Tool execution mechanics | `executor/tool_execution/` for routing, timeout policy, idempotency, log shaping, and completion alerts |
 | Template LLM tools | `TemplateExecutor` |
@@ -112,7 +112,15 @@ Native tool:
 
 ## Current Document Corpus Boundary
 
-MCP currently reads Business Service document metadata and chunks for retrieval speed, but that access must stay behind `DocumentCorpusProtocol`.
+MCP currently reads Business Service document metadata and chunks for retrieval speed, but that access must stay behind method-level `DocumentCorpusProtocol` calls. Handlers, resolvers, and retrieval strategies ask for capabilities; only `BusinessServiceDocumentCorpus` knows Business Service collection names, query shapes, schema aliases, and vector/text/lexical search pipelines.
+
+Retrieval runtime configuration is adapter-owned and typed:
+
+```text
+mcp_server_config.yaml -> retrieval.vector_index_name / retrieval.embedding -> typed settings -> retrieval runtime + corpus adapter
+```
+
+Retrieval handlers should not read vector-index or embedding environment variables directly. Provider/model/dimension overrides belong in `mcp_server/config/loader.py`; `retrieval/embedding_runtime.py` consumes typed settings only.
 
 Today:
 
@@ -126,7 +134,14 @@ Future:
 DocumentCorpusProtocol -> Search service / vector store / provider API
 ```
 
-Handlers and resolvers should not directly reach into Business Service collections.
+Handlers and resolvers should not directly reach into Business Service collections or raw corpus collection properties.
+
+Owned MCP stores stay in their owning domains for now:
+
+| Store | Current owner | Extract only when |
+|---|---|---|
+| `mcp-server.tools` | `catalog/` | A second storage backend appears, catalog persistence duplicates outside `catalog/`, or evidence graph/tool families need a dedicated catalog repository boundary. |
+| `mcp-server.tool_executions` | `executor/tool_execution/` | Execution-log retention/indexing rules duplicate across domains, or evidence graph adds 2+ MCP-owned execution/evidence collections. |
 
 ## Horizontal Scaling Rules
 
