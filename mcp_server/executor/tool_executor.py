@@ -1,29 +1,11 @@
 # mcp_server/executor/tool_executor.py
-"""
-Tool Executor - Main Router
-===========================
+"""Top-level tool execution facade.
 
-Routes tool execution to the correct implementation type.
-This is the orchestration layer - delegates to specialized executors.
-
-Flow:
-1. Load tool from catalog
-2. Route to correct executor (native, template, composite, external)
-3. Log execution
-4. Update analytics
-
-Usage:
-    from mcp_server.executor.tool_executor import get_tool_executor
-    
-    executor = get_tool_executor()
-    result = await executor.execute(
-        tool_slug="document_search",
-        business_id="kumar_law_001",
-        input_data={"query": "limitation period"}
-    )
+The gateway calls this one class. The class reads top-to-bottom as the execution
+flow and delegates catalog lookup, routing, recording, and timeout behavior to
+responsibility-named collaborators.
 """
 
-import asyncio
 import time
 import uuid
 from typing import Dict, Any, Mapping, Optional
@@ -33,16 +15,18 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from mcp_server.catalog.protocols import ToolCatalogProtocol
 from mcp_server.executor.protocols import ToolExecutorProtocol, ToolImplementationExecutorProtocol
 from mcp_server.executor.tool_execution.completion_logger import ToolExecutionCompletionLogger
+from mcp_server.executor.tool_execution.catalog_lookup import ToolExecutionCatalogLookup
+from mcp_server.executor.tool_execution.execution_recorder import ToolExecutionRecorder
+from mcp_server.executor.tool_execution.execution_runner import ToolExecutionRunner
 from mcp_server.executor.tool_execution.idempotency_guard import ToolExecutionIdempotencyGuard
 from mcp_server.executor.tool_execution.input_normalization import strip_null_inputs
 from mcp_server.executor.tool_execution.execution_log_writer import ToolExecutionLogWriter
 from mcp_server.executor.tool_execution.implementation_router import ToolImplementationRouter
 from mcp_server.executor.tool_execution.timeout_policy import ToolExecutionTimeoutPolicy
 from mcp_server.exceptions import (ToolExecutionError, ToolNotFoundError, ToolDisabledError, )
-from mcp_server.models.execution_result import ExecutionResult, ExecutionStatus
+from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import ToolImplementationType
 from mcp_server.catalog.analytics import ToolAnalyticsRecorder
-from mcp_server.catalog.tool_catalog import get_tool_catalog
 from shared_layer.logging import StructuredLogger, log_operation, LogContext
 
 logger=StructuredLogger.get_logger("mcp-server.tool-executor")
@@ -65,16 +49,21 @@ class ToolExecutor(ToolExecutorProtocol):
 				 template_executor: Optional[ToolImplementationExecutorProtocol] = None,
 				 composite_executor: Optional[ToolImplementationExecutorProtocol] = None,
 				 external_executor: Optional[ToolImplementationExecutorProtocol] = None,
-				 tool_catalog: Optional[ToolCatalogProtocol] = None,
+				 tool_catalog: ToolCatalogProtocol | None = None,
 				 analytics_recorder: Optional[ToolAnalyticsRecorder] = None,
 				 timeout_seconds_by_class: Optional[Mapping[str, float]] = None):
 		self._router=ToolImplementationRouter()
 		self._timeout_policy=ToolExecutionTimeoutPolicy(timeout_seconds_by_class)
 		self._idempotency_guard=ToolExecutionIdempotencyGuard(db)
-		self._log_writer=ToolExecutionLogWriter(db)
-		self._completion_logger=ToolExecutionCompletionLogger()
-		self._tool_catalog=tool_catalog
-		self._analytics_recorder=analytics_recorder or ToolAnalyticsRecorder(db["tools"])
+		if tool_catalog is None:
+			raise ValueError("ToolExecutor requires an explicit tool_catalog; runtime globals are resolved by bootstrap.")
+		self._catalog_lookup=ToolExecutionCatalogLookup(tool_catalog)
+		self._execution_runner=ToolExecutionRunner(self._router, self._timeout_policy)
+		self._recorder=ToolExecutionRecorder(
+			log_writer=ToolExecutionLogWriter(db),
+			analytics_recorder=analytics_recorder or ToolAnalyticsRecorder(db["tools"]),
+			completion_logger=ToolExecutionCompletionLogger(),
+		)
 		
 		if native_executor:
 			self.register_executor(ToolImplementationType.NATIVE, native_executor)
@@ -134,17 +123,10 @@ class ToolExecutor(ToolExecutorProtocol):
 					   query_id=query_id, trace_id=trace_id)
 		
 		try:
-			# 1. Get tool from catalog
-			catalog=self._tool_catalog or get_tool_catalog()
-			tool=await catalog.get_tool(tool_slug, business_id=business_id)
-			
-			if not tool:
-				raise ToolNotFoundError(tool_slug=tool_slug)
-			
-			# 2. Check if tool is enabled
-			if not tool.enabled:
-				raise ToolDisabledError(tool_slug=tool_slug)
+			# 1. Load executable tool definition.
+			tool=await self._catalog_lookup.load_enabled_tool(tool_slug, business_id)
 
+			# 2. Block duplicate successful write/external-write retries.
 			if await self._idempotency_guard.is_duplicate(
 				tool=tool,
 				business_id=business_id,
@@ -160,47 +142,35 @@ class ToolExecutor(ToolExecutorProtocol):
 			logger.debug("Executing tool", tool_slug=tool_slug, impl_type=tool.implementation_type.value,
 						 business_id=business_id, execution_id=execution_id, input_keys=list(input_data.keys()))
 			
-			# 3. Route to correct executor
-			try:
-				result=await asyncio.wait_for(
-					self._router.execute(tool=tool, business_id=business_id, user_id=user_id,
-										 input_data=input_data, domain=kwargs.get("domain", "all"),
-										 idempotency_key=idempotency_key),
-					timeout=self._timeout_policy.timeout_for(tool),
-				)
-			except asyncio.TimeoutError:
-				latency_ms=int((time.time() - start_time) * 1000)
-				result=ExecutionResult.error_result(
-					error=f"Tool execution timed out after {self._timeout_policy.timeout_for(tool)} seconds",
-					error_code="TOOL_EXECUTION_TIMEOUT",
-					status=ExecutionStatus.TIMEOUT,
-					latency_ms=latency_ms,
-				)
-				await self._log_writer.write(execution_id=execution_id, tool=tool, business_id=business_id,
-											 user_id=user_id, input_data=input_data, result=result, query_id=query_id,
-											 session_id=session_id, trace_id=trace_id, idempotency_key=idempotency_key)
-				await self._analytics_recorder.record(tool_id=tool.tool_id, success=False, latency_ms=latency_ms)
-				self._completion_logger.log(tool_slug=tool_slug, business_id=business_id, execution_id=execution_id,
-											success=False, latency_ms=latency_ms, tokens_used=0,
-											impl_type=tool.implementation_type.value)
-				return result
+			# 3. Route to the implementation executor with timeout enforcement.
+			result=await self._execution_runner.run(
+				tool=tool,
+				business_id=business_id,
+				user_id=user_id,
+				input_data=input_data,
+				domain=kwargs.get("domain", "all"),
+				idempotency_key=idempotency_key,
+				start_time=start_time,
+			)
 			
 			# 4. Calculate latency
 			latency_ms=int((time.time() - start_time) * 1000)
-			result.latency_ms=latency_ms
+			if result.latency_ms <= 0:
+				result.latency_ms=latency_ms
 			
-			# 5. Log execution to MongoDB
-			await self._log_writer.write(execution_id=execution_id, tool=tool, business_id=business_id, user_id=user_id,
-										 input_data=input_data, result=result, query_id=query_id, session_id=session_id,
-										 trace_id=trace_id, idempotency_key=idempotency_key)
-			
-			# 6. Update analytics
-			await self._analytics_recorder.record(tool_id=tool.tool_id, success=result.success, latency_ms=latency_ms)
-			
-			# 7. Log completion with performance alerting
-			self._completion_logger.log(tool_slug=tool_slug, business_id=business_id, execution_id=execution_id,
-										success=result.success, latency_ms=latency_ms, tokens_used=result.tokens_used,
-										impl_type=tool.implementation_type.value)
+			# 5. Record execution side effects.
+			await self._recorder.record(
+				execution_id=execution_id,
+				tool=tool,
+				business_id=business_id,
+				user_id=user_id,
+				input_data=input_data,
+				result=result,
+				query_id=query_id,
+				session_id=session_id,
+				trace_id=trace_id,
+				idempotency_key=idempotency_key,
+			)
 			
 			return result
 		
@@ -222,30 +192,3 @@ class ToolExecutor(ToolExecutorProtocol):
 	def register_executor(self, impl_type: ToolImplementationType, executor: ToolImplementationExecutorProtocol) -> None:
 		"""Register an executor for an implementation type."""
 		self._router.register_executor(impl_type, executor)
-
-# Singleton instance
-_executor_instance: Optional[ToolExecutor]=None
-
-
-def init_tool_executor(db: AsyncIOMotorDatabase, native_executor: Optional[ToolImplementationExecutorProtocol] = None,
-					   template_executor: Optional[ToolImplementationExecutorProtocol] = None,
-					   composite_executor: Optional[ToolImplementationExecutorProtocol] = None,
-					   external_executor: Optional[ToolImplementationExecutorProtocol] = None,
-					   tool_catalog: Optional[ToolCatalogProtocol] = None,
-					   analytics_recorder: Optional[ToolAnalyticsRecorder] = None,
-					   timeout_seconds_by_class: Optional[Mapping[str, float]] = None) -> ToolExecutorProtocol:
-	"""Initialize the global tool executor."""
-	global _executor_instance
-	_executor_instance=ToolExecutor(db=db, native_executor=native_executor, template_executor=template_executor,
-									composite_executor=composite_executor, external_executor=external_executor,
-									tool_catalog=tool_catalog,
-									analytics_recorder=analytics_recorder,
-									timeout_seconds_by_class=timeout_seconds_by_class)
-	return _executor_instance
-
-
-def get_tool_executor() -> ToolExecutorProtocol:
-	"""Get the global tool executor instance."""
-	if _executor_instance is None:
-		raise RuntimeError("Tool executor not initialized. Call init_tool_executor() first.")
-	return _executor_instance

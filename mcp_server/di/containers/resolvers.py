@@ -2,6 +2,7 @@
 
 from dependency_injector import containers, providers
 
+from mcp_server.config.settings import ResolverSettings
 from mcp_server.executor.resolvers.auto_document_resolver import AutoDocumentResolver
 from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.executor.resolvers.document_resolver import DocumentResolver, MultiDocumentResolver
@@ -27,20 +28,20 @@ def create_input_resolver_registry(
 class ResolverContainer(containers.DeclarativeContainer):
 	"""Resolvers transform references into execution-ready inputs."""
 
-	config = providers.Configuration()
+	resolver_settings = providers.Dependency(instance_of=ResolverSettings)
 	document_corpus = providers.Dependency()
 
 	document_resolver = providers.Singleton(
 		DocumentResolver,
 		corpus=document_corpus,
-		max_chunks=config.resolver.max_chunks,
-		max_content_length=config.resolver.max_content_length,
+		max_chunks=resolver_settings.provided.max_chunks,
+		max_content_length=resolver_settings.provided.max_content_length,
 	)
 
 	multi_document_resolver = providers.Singleton(
 		MultiDocumentResolver,
 		corpus=document_corpus,
-		max_chunks=config.resolver.max_chunks,
+		max_chunks=resolver_settings.provided.max_chunks,
 	)
 
 	auto_document_resolver = providers.Singleton(AutoDocumentResolver, corpus=document_corpus)

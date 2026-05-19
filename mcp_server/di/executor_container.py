@@ -2,7 +2,7 @@
 
 from dependency_injector import containers, providers
 
-from mcp_server.config.loader import load_config
+from mcp_server.config.settings import MCPServerSettings
 from mcp_server.di.containers import (
 	CorpusContainer,
 	ExecutionContainer,
@@ -15,7 +15,7 @@ from mcp_server.di.containers import (
 class ExecutorContainer(containers.DeclarativeContainer):
 	"""Thin orchestration container for MCP execution dependencies."""
 
-	config = providers.Configuration()
+	settings = providers.Dependency(instance_of=MCPServerSettings)
 
 	# External dependencies supplied by bootstrap.
 	db = providers.Dependency()
@@ -28,12 +28,12 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# Shared input enrichment.
 	resolvers = providers.Container(
 		ResolverContainer,
-		config=config,
+		resolver_settings=settings.provided.resolver,
 		document_corpus=corpus.document_corpus,
 	)
 
 	# Model provider routing for template tools.
-	llm = providers.Container(LLMContainer, config=config)
+	llm = providers.Container(LLMContainer, llm_settings=settings.provided.llm)
 
 	# Native Python handlers.
 	handlers = providers.Container(
@@ -45,7 +45,7 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	# Implementation-specific executors.
 	execution = providers.Container(
 		ExecutionContainer,
-		config=config,
+		llm_settings=settings.provided.llm,
 		llm_client=llm.llm_client,
 		default_model=llm.default_model,
 		input_resolver_registry=resolvers.input_resolver_registry,

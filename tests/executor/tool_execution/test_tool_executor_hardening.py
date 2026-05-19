@@ -1,13 +1,20 @@
 import asyncio
+from typing import Any, Literal, cast
 
 import pytest
 
+from mcp_server.catalog.protocols import ToolCatalogProtocol
+from mcp_server.executor.protocols import ToolImplementationExecutorProtocol
 from mcp_server.executor.tool_executor import ToolExecutor
-from mcp_server.models.execution_result import ExecutionStatus
+from mcp_server.models.execution_result import ExecutionResult, ExecutionStatus
 from mcp_server.models.tool import Tool
 
 
-def _tool(*, side_effect: str = "read", timeout_class: str = "standard") -> Tool:
+def _tool(
+	*,
+	side_effect: Literal["none", "read", "write", "external_read", "external_write"] = "read",
+	timeout_class: str = "standard",
+) -> Tool:
 	return Tool(
 		tool_id="tool_1",
 		name="Test Tool",
@@ -16,7 +23,13 @@ def _tool(*, side_effect: str = "read", timeout_class: str = "standard") -> Tool
 		short_description="Test",
 		category="analysis",
 		input_schema={"type": "object", "properties": {}},
+		output_schema=None,
 		implementation={"type": "native", "handler": "test_handler"},
+		selection_hint=None,
+		similar_tools_note=None,
+		success_criteria=None,
+		deprecation_message=None,
+		business_id=None,
 		side_effect=side_effect,
 		timeout_class=timeout_class,
 	)
@@ -61,16 +74,16 @@ class _AnalyticsRecorder:
 
 
 class _SlowExecutor:
-	async def execute(self, tool, context, input_data):
+	async def execute(self, tool, context, input_data) -> ExecutionResult:
 		await asyncio.sleep(0.05)
-		return None
+		return ExecutionResult.success_result({})
 
 
 class _RecordingExecutor:
 	def __init__(self):
 		self.called = False
 
-	async def execute(self, tool, context, input_data):
+	async def execute(self, tool, context, input_data) -> ExecutionResult:
 		self.called = True
 		raise AssertionError("duplicate write should not execute")
 
@@ -84,10 +97,10 @@ async def test_tool_executor_enforces_timeout_class():
 	analytics = _AnalyticsRecorder()
 
 	executor = ToolExecutor(
-		db=db,
-		native_executor=_SlowExecutor(),
-		tool_catalog=catalog,
-		analytics_recorder=analytics,
+		db=cast(Any, db),
+		native_executor=cast(ToolImplementationExecutorProtocol, _SlowExecutor()),
+		tool_catalog=cast(ToolCatalogProtocol, catalog),
+		analytics_recorder=cast(Any, analytics),
 		timeout_seconds_by_class={"fast": 0.001, "standard": 30, "slow": 60},
 	)
 
@@ -109,10 +122,10 @@ async def test_tool_executor_blocks_duplicate_write_with_idempotency_key():
 	impl = _RecordingExecutor()
 
 	executor = ToolExecutor(
-		db=db,
-		native_executor=impl,
-		tool_catalog=catalog,
-		analytics_recorder=_AnalyticsRecorder(),
+		db=cast(Any, db),
+		native_executor=cast(ToolImplementationExecutorProtocol, impl),
+		tool_catalog=cast(ToolCatalogProtocol, catalog),
+		analytics_recorder=cast(Any, _AnalyticsRecorder()),
 	)
 
 	result = await executor.execute(

@@ -65,13 +65,15 @@ class ExecutionResult(BaseModel):
 					   resolvers_applied: Optional[List[str]] = None) -> "ExecutionResult":
 		"""Factory for successful result."""
 		return cls(success=True, status=ExecutionStatus.SUCCESS, data=data, latency_ms=latency_ms,
-				   tokens_used=tokens_used, model_used=model_used, resolvers_applied=resolvers_applied or [])
+				   tokens_used=tokens_used, model_used=model_used, resolvers_applied=resolvers_applied or [],
+				   error=None, error_code=None, started_at=None, completed_at=None)
 	
 	@classmethod
 	def error_result(cls, error: str, *, error_code: Optional[str] = None,
 					 status: ExecutionStatus = ExecutionStatus.FAILED, latency_ms: int = 0) -> "ExecutionResult":
 		"""Factory for error result."""
-		return cls(success=False, status=status, error=error, error_code=error_code, latency_ms=latency_ms)
+		return cls(success=False, status=status, error=error, error_code=error_code, latency_ms=latency_ms,
+				   model_used=None, started_at=None, completed_at=None)
 	
 	def to_dict(self) -> Dict[str, Any]:
 		"""Convert to dictionary for API response."""

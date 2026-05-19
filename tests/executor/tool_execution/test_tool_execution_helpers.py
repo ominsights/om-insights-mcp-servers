@@ -13,7 +13,13 @@ def _tool(*, timeout_class: str = "standard", input_contract: dict | None = None
 		short_description="Test",
 		category="analysis",
 		input_schema={"type": "object", "properties": {}},
+		output_schema=None,
 		implementation={"type": "native", "handler": "test_handler"},
+		selection_hint=None,
+		similar_tools_note=None,
+		success_criteria=None,
+		deprecation_message=None,
+		business_id=None,
 		timeout_class=timeout_class,
 		input_contract=input_contract or {},
 	)

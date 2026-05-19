@@ -6,6 +6,7 @@ from typing import Any
 from motor.motor_asyncio import AsyncIOMotorClient
 
 from mcp_server.bootstrap.state import runtime_state
+from mcp_server.config.settings import MCPServerSettings
 from shared_layer.logging import StructuredLogger
 from shared_layer.utils import safe_mongodb_target
 
@@ -29,14 +30,17 @@ def get_mongodb_uri() -> str:
 	return "mongodb://localhost:27017"
 
 
-def get_database_name(config: dict[str, Any] | None = None) -> str:
+def get_database_name(config: dict[str, Any] | MCPServerSettings | None = None) -> str:
 	"""Return the MCP tool-catalog database name."""
-	config = config or runtime_state.config or {}
+	raw_config: dict[str, Any] | MCPServerSettings = config or runtime_state.settings or runtime_state.config or {}
 	explicit_db = os.getenv("MCP_MONGODB_DATABASE")
 	if explicit_db:
 		return explicit_db
 
-	configured_db = (config.get("mongo") or {}).get("database", "mcp-server")
+	if isinstance(raw_config, MCPServerSettings):
+		configured_db = raw_config.mongo.database
+	else:
+		configured_db = (raw_config.get("mongo") or {}).get("database", "mcp-server")
 	generic_db = os.getenv("MONGODB_DATABASE")
 	business_db = os.getenv("BUSINESS_DATABASE", "business-service")
 	if generic_db:
@@ -58,7 +62,7 @@ def get_business_database_name() -> str:
 	return os.getenv("BUSINESS_DATABASE", "business-service")
 
 
-async def connect_mongo(config: dict[str, Any]) -> tuple[AsyncIOMotorClient, Any, Any]:
+async def connect_mongo(config: dict[str, Any] | MCPServerSettings) -> tuple[AsyncIOMotorClient, Any, Any]:
 	"""Connect to MongoDB and return client, MCP DB, and Business Service DB handles."""
 	mongodb_uri = get_mongodb_uri()
 	database_name = get_database_name(config)

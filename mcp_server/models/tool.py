@@ -213,7 +213,7 @@ class Tool(MongoModel):
 	deprecation_message: Optional[str]=Field(None, description="Message shown if deprecated")
 	
 	# Analytics
-	analytics: ToolAnalytics=Field(default_factory=ToolAnalytics, description="Usage analytics")
+	analytics: ToolAnalytics=Field(default_factory=lambda: ToolAnalytics(last_executed_at=None), description="Usage analytics")
 	
 	# Timestamps
 	created_at: datetime=Field(default_factory=lambda: datetime.now(timezone.utc), description="Creation timestamp")

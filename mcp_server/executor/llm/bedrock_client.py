@@ -2,7 +2,7 @@
 
 import json
 import os
-from typing import Optional
+from typing import Any, Optional
 
 from mcp_server.executor.llm.protocols import LLMClientProtocol
 from mcp_server.exceptions import LLMInvocationError
@@ -33,8 +33,8 @@ class BedrockLLMClient(LLMClientProtocol):
 		"""
 		self._region=region or os.getenv("AWS_REGION", "ap-south-1")
 		self._max_retries=max_retries
-		self._session_pool = None
-		self._client_pool = None
+		self._session_pool: Any | None = None
+		self._client_pool: Any | None = None
 
 	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
 					 temperature: float) -> tuple[str, int]:
@@ -64,13 +64,16 @@ class BedrockLLMClient(LLMClientProtocol):
 				# Open an async context manager and retain it. Process exit cleans it up.
 				client_ctx = self._session_pool.client("bedrock-runtime", region_name=self._region)
 				self._client_pool = await client_ctx.__aenter__()
+			client = self._client_pool
+			if client is None:
+				raise RuntimeError("Bedrock client pool was not initialized")
 
 			# Build request body
 			body=self._build_request_body(prompt=prompt, system_prompt=system_prompt, model=model,
 										  max_tokens=max_tokens, temperature=temperature)
 
 			# Call Bedrock
-			response=await self._client_pool.invoke_model(modelId=model, body=json.dumps(body), contentType="application/json",
+			response=await client.invoke_model(modelId=model, body=json.dumps(body), contentType="application/json",
 											   accept="application/json")
 
 			# Read response body

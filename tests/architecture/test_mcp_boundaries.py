@@ -14,6 +14,19 @@ def test_removed_compatibility_modules_do_not_return():
 	assert not (REPO_ROOT / "mcp_server/di/container_manager.py").exists()
 
 
+def test_fastmcp_runtime_services_stay_in_runtime_registry():
+	catalog_text = (REPO_ROOT / "mcp_server/catalog/tool_catalog.py").read_text()
+	executor_text = (REPO_ROOT / "mcp_server/executor/tool_executor.py").read_text()
+	registry_text = (REPO_ROOT / "mcp_server/bootstrap/runtime_registry.py").read_text()
+
+	assert "_catalog_instance" not in catalog_text
+	assert "def init_tool_catalog" not in catalog_text
+	assert "_executor_instance" not in executor_text
+	assert "def init_tool_executor" not in executor_text
+	assert "def get_tool_catalog" in registry_text
+	assert "def get_tool_executor" in registry_text
+
+
 def test_runtime_code_does_not_import_removed_boundaries():
 	for path in (REPO_ROOT / "mcp_server").rglob("*.py"):
 		text = path.read_text()
