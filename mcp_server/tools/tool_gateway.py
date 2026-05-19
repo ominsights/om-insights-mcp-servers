@@ -44,7 +44,7 @@ async def register_tool_gateway(mcp, db) -> int:
 	
 		IMPORTANT: Only registers on the FIRST call. Subsequent calls (from lifespan
 		re-running on transport reconnects) are no-ops. The tool functions use
-	get_tool_catalog() / get_tool_executor() global getters so they always
+	runtime registry getters so they always
 	reference the CURRENT singleton instances, not stale closure captures.
 	
 	Args:
@@ -80,8 +80,8 @@ async def register_tool_gateway(mcp, db) -> int:
 			get_available_tools(domain="legal", tier="pro")
 			→ Returns 7 tools: document_search, precedent_finder, etc.
 		"""
-		# Use global getter — always references the CURRENT catalog singleton
-		from mcp_server.catalog.tool_catalog import get_tool_catalog
+		# FastMCP registers this closure once; resolve current runtime services at call time.
+		from mcp_server.bootstrap.runtime_registry import get_tool_catalog
 		catalog=get_tool_catalog()
 		
 		tools=await catalog.get_tools_for_business(business_id=business_id or "anonymous", domain=domain, tier=tier,
@@ -140,9 +140,8 @@ async def register_tool_gateway(mcp, db) -> int:
 				business_id="kumar_law_001"
 			)
 		"""
-		# Use global getters — always references CURRENT singleton instances
-		from mcp_server.catalog.tool_catalog import get_tool_catalog
-		from mcp_server.executor.tool_executor import get_tool_executor
+		# FastMCP registers this closure once; resolve current runtime services at call time.
+		from mcp_server.bootstrap.runtime_registry import get_tool_catalog, get_tool_executor
 		catalog=get_tool_catalog()
 
 		# Get tool definition for access control

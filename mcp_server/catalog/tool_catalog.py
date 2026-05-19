@@ -156,24 +156,3 @@ class ToolCatalog(ToolCatalogProtocol):
 		if created_by == "system":
 			return True
 		return bool(owner and business_id and owner == business_id)
-
-
-_catalog_instance: Optional[ToolCatalog]=None
-
-
-def init_tool_catalog(
-	db: AsyncIOMotorDatabase,
-	redis_client: Optional[Any] = None,
-	cache_ttl_seconds: int = 300,
-) -> ToolCatalog:
-	"""Initialize the process tool catalog facade."""
-	global _catalog_instance
-	_catalog_instance=ToolCatalog(db, redis_client, cache_ttl_seconds=cache_ttl_seconds)
-	return _catalog_instance
-
-
-def get_tool_catalog() -> ToolCatalog:
-	"""Return the process tool catalog facade."""
-	if _catalog_instance is None:
-		raise RuntimeError("Tool catalog not initialized. Call init_tool_catalog() first.")
-	return _catalog_instance

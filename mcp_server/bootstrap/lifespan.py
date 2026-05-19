@@ -8,8 +8,15 @@ from starlette.applications import Starlette
 
 from mcp_server.bootstrap.database import connect_mongo
 from mcp_server.bootstrap.redis import create_redis_client
+from mcp_server.bootstrap.runtime_registry import (
+	get_tool_catalog,
+	get_tool_executor,
+	set_tool_catalog,
+	set_tool_executor,
+)
 from mcp_server.bootstrap.state import runtime_state
 from mcp_server.config.loader import load_config
+from mcp_server.config.settings import load_settings
 from mcp_server.di import ExecutorContainer
 from mcp_server.retrieval.embedding_runtime import validate_embedding_runtime_contract
 from shared_layer.logging import StructuredLogger
@@ -25,22 +32,24 @@ async def server_lifespan(server: FastMCP):
 	if not already_initialized:
 		logger.info("MCP Server starting")
 		config = load_config()
+		settings = load_settings(config)
 		runtime_state.config = config
+		runtime_state.settings = settings
 		logger.info(
 			"Configuration loaded",
-			server_version=config.get("server", {}).get("version", "unknown"),
-			aws_region=config.get("aws", {}).get("region", "unknown"),
+			server_version=settings.server.version,
+			llm_provider=settings.llm.provider,
 		)
 		validate_embedding_runtime_contract()
 
-		client, mcp_db, business_db = await connect_mongo(config)
+		client, mcp_db, business_db = await connect_mongo(settings)
 		runtime_state.db_client = client
 		runtime_state.db = mcp_db
 		runtime_state.business_db = business_db
-		runtime_state.redis_client = await create_redis_client(config)
+		runtime_state.redis_client = await create_redis_client(settings)
 
 		container = ExecutorContainer()
-		container.config.from_dict(config)
+		container.settings.override(providers.Object(settings))
 		container.db.override(providers.Object(mcp_db))
 		container.business_db.override(providers.Object(business_db))
 		container.vector_store.override(providers.Object(None))
@@ -48,25 +57,29 @@ async def server_lifespan(server: FastMCP):
 		logger.info("DI Container initialized")
 
 		from mcp_server.catalog.analytics import ToolAnalyticsRecorder
-		from mcp_server.catalog.tool_catalog import init_tool_catalog
+		from mcp_server.catalog.tool_catalog import ToolCatalog
 
-		cache_ttl = int((config.get("catalog") or {}).get("cache_ttl_seconds", 300))
-		tool_catalog = init_tool_catalog(mcp_db, redis_client=runtime_state.redis_client, cache_ttl_seconds=cache_ttl)
+		tool_catalog = ToolCatalog(
+			mcp_db,
+			redis_client=runtime_state.redis_client,
+			cache_ttl_seconds=settings.catalog.cache_ttl_seconds,
+		)
+		set_tool_catalog(tool_catalog)
 		logger.info("Tool catalog initialized", redis_enabled=runtime_state.redis_client is not None)
 
-		from mcp_server.executor.tool_executor import init_tool_executor
+		from mcp_server.executor.tool_executor import ToolExecutor
 
 		template_executor = container.template_executor()
 		native_executor = container.native_executor()
-		timeouts = (config.get("execution") or {}).get("timeouts_seconds", {})
-		init_tool_executor(
+		tool_executor = ToolExecutor(
 			db=mcp_db,
 			native_executor=native_executor,
 			template_executor=template_executor,
 			tool_catalog=tool_catalog,
 			analytics_recorder=ToolAnalyticsRecorder(tool_catalog.collection),
-			timeout_seconds_by_class=timeouts,
+			timeout_seconds_by_class=settings.execution.timeouts_seconds,
 		)
+		set_tool_executor(tool_executor)
 		logger.info("Tool executor initialized", executors=["template", "native"])
 
 		from mcp_server.tools.tool_gateway import register_tool_gateway
@@ -76,9 +89,6 @@ async def server_lifespan(server: FastMCP):
 		logger.info("MCP Server ready")
 	else:
 		logger.debug("MCP Server lifespan re-entered, skipping guarded init")
-
-	from mcp_server.executor.tool_executor import get_tool_executor
-	from mcp_server.catalog.tool_catalog import get_tool_catalog
 
 	try:
 		yield {

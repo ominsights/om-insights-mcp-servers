@@ -54,9 +54,11 @@ class ToolExecutionLogWriter:
 				output_size_bytes=len(str(result.data)) if result.data else 0,
 				success=result.success,
 				error_message=result.error if not result.success else None,
+				error_type=None,
 				latency_ms=result.latency_ms,
 				tokens_used=result.tokens_used,
 				implementation_type=tool.implementation_type.value,
+				model_used=result.model_used,
 				executed_at=datetime.now(timezone.utc),
 			)
 

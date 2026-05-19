@@ -20,7 +20,7 @@ async def test_invalidate_tool_catalog_cache_clears_all_catalog_cache_layers(mon
 	monkeypatch.setenv("ENVIRONMENT", "local")
 
 	monkeypatch.setattr(
-		"mcp_server.catalog.tool_catalog.get_tool_catalog",
+		"mcp_server.bootstrap.runtime_registry.get_tool_catalog",
 		lambda: catalog,
 	)
 
@@ -70,7 +70,7 @@ async def test_invalidate_tool_catalog_cache_accepts_internal_key(monkeypatch):
 	monkeypatch.setenv("ENVIRONMENT", "production")
 	monkeypatch.setenv("INTERNAL_SERVICE_API_KEY", "expected")
 	monkeypatch.setattr(
-		"mcp_server.catalog.tool_catalog.get_tool_catalog",
+		"mcp_server.bootstrap.runtime_registry.get_tool_catalog",
 		lambda: catalog,
 	)
 

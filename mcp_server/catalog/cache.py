@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from mcp_server.models.tool import Tool
 from shared_layer.logging import StructuredLogger
@@ -120,7 +120,7 @@ class ToolCatalogCacheCoordinator:
 			if not redis_data:
 				return None
 			payload=json.loads(_normalize_redis_value(redis_data) or "[]")
-			tools=[Tool.from_mongo_dict(t) for t in payload]
+			tools=[cast(Tool, Tool.from_mongo_dict(t)) for t in payload]
 			self.set_all(tools)
 			return tools
 		except Exception as e:

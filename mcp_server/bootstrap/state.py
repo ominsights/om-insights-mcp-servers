@@ -16,7 +16,10 @@ class RuntimeState:
 	business_db: Any = None
 	container: Any = None
 	config: dict = field(default_factory=dict)
+	settings: Any = None
 	redis_client: Any = None
+	tool_catalog: Any = None
+	tool_executor: Any = None
 
 
 runtime_state = RuntimeState()

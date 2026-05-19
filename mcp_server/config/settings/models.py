@@ -1,0 +1,91 @@
+"""Typed MCP Server settings.
+
+YAML remains the source of truth. These models validate the loaded YAML after
+environment overrides so startup fails before traffic when config shape drifts.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class _StrictSettings(BaseModel):
+	model_config = ConfigDict(extra="forbid")
+
+
+class ServerSettings(_StrictSettings):
+	name: str = "OmInsights MCP Server"
+	version: str = "unknown"
+	port: int = Field(default=8001, gt=0)
+	transport: Literal["http", "streamable-http"] = "streamable-http"
+
+
+class LLMSettings(_StrictSettings):
+	provider: Literal["auto", "hybrid", "openai", "bedrock", "local"] = "auto"
+	default_provider: Literal["openai", "bedrock"] = "openai"
+	openai_api_key: str = ""
+	openai_model: str = "gpt-4o-mini"
+	bedrock_model: str = "anthropic.claude-3-haiku-20240307-v1:0"
+	bedrock_region: str = "ap-south-1"
+	default_max_tokens: int = Field(default=1000, gt=0)
+	default_temperature: float = Field(default=0.3, ge=0.0)
+	max_retries: int = Field(default=3, ge=0)
+	retry_base_delay: float = Field(default=1.0, ge=0.0)
+
+
+class ResolverSettings(_StrictSettings):
+	max_chunks: int = Field(default=100, gt=0)
+	max_content_length: int = Field(default=100000, gt=0)
+
+
+class MongoSettings(_StrictSettings):
+	database: str = "mcp-server"
+	tools_collection: str = "tools"
+	executions_collection: str = "tool_executions"
+	document_chunks_collection: str = "document_chunks"
+
+
+class RedisSettings(_StrictSettings):
+	url: str | None = None
+	host: str = "localhost"
+	port: int = Field(default=6379, gt=0)
+	use_tls: bool = False
+	socket_connect_timeout: float = Field(default=1.0, gt=0.0)
+	socket_timeout: float = Field(default=1.0, gt=0.0)
+	cache_ttl_seconds: int = Field(default=300, gt=0)
+
+
+class CatalogSettings(_StrictSettings):
+	cache_ttl_seconds: int = Field(default=300, gt=0)
+	enable_redis_cache: bool = True
+
+
+class ExecutionSettings(_StrictSettings):
+	timeouts_seconds: dict[str, float] = Field(
+		default_factory=lambda: {"fast": 10.0, "standard": 30.0, "slow": 60.0}
+	)
+
+	@model_validator(mode="after")
+	def validate_timeouts(self) -> "ExecutionSettings":
+		for timeout_class, seconds in self.timeouts_seconds.items():
+			if seconds <= 0:
+				raise ValueError(f"execution timeout for '{timeout_class}' must be positive")
+		if "standard" not in self.timeouts_seconds:
+			raise ValueError("execution.timeouts_seconds.standard is required")
+		return self
+
+
+class MCPServerSettings(_StrictSettings):
+	server: ServerSettings = Field(default_factory=ServerSettings)
+	llm: LLMSettings = Field(default_factory=LLMSettings)
+	resolver: ResolverSettings = Field(default_factory=ResolverSettings)
+	mongo: MongoSettings = Field(default_factory=MongoSettings)
+	redis: RedisSettings = Field(default_factory=RedisSettings)
+	catalog: CatalogSettings = Field(default_factory=CatalogSettings)
+	execution: ExecutionSettings = Field(default_factory=ExecutionSettings)
+
+	def to_runtime_config(self) -> dict:
+		"""Return the plain dict shape consumed by legacy libraries/factories."""
+		return self.model_dump(mode="python")

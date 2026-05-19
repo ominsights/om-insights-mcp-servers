@@ -56,7 +56,7 @@ async def invalidate_tool_catalog_cache(request: Request) -> JSONResponse:
             status_code=422,
         )
 
-    from mcp_server.catalog.tool_catalog import get_tool_catalog
+    from mcp_server.bootstrap.runtime_registry import get_tool_catalog
 
     catalog = get_tool_catalog()
     await catalog.invalidate_catalog_cache()
