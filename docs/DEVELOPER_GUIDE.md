@@ -22,7 +22,12 @@ Template tools are the default path for new vertical capabilities.
 2. Include clear `description`, `usage_examples`, `selection_hint`, `input_schema`, `requires`, `provides`, `side_effect`, `timeout_class`, and `selection_visibility`.
 3. Put the prompt under `implementation.prompt_template`.
 4. If the output feeds product state or structured extraction, set `implementation.enforce_output_schema=true` and provide `output_schema`.
-5. Run:
+5. For evidence-aware tools, declare artifact contracts:
+   - Providers set `provides` and `output_artifacts` with `source_id`, `requires_scope`, `supports_citations`, `source_path`, `schema_version`, and prompt/cache flags.
+   - Required consumers set `requires=["evidence_chunks"]` and `input_contract.accepted_context.evidence_chunks.mode="required"`.
+   - Optional consumers set `mode="optional_when_scoped"` and include `use_when`, `avoid_when`, `preferred_sources`, `max_items`, `max_tokens`, `min_items`, `requires_citations`, and `on_insufficient`.
+   - Do not add document filename fields just to make retrieval work; filenames are labels. Business Service must resolve UX scope to `document_id`, `document_ids`, or `project_id`.
+6. Run:
 
 ```bash
 python3 -m scripts.seed_tools

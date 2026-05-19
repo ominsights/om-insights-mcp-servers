@@ -94,6 +94,25 @@ Do not recreate `mcp_server/core/interfaces.py`.
 
 ## Tool Execution Paths
 
+MCP executes tools. It does not decide whether evidence is needed. Context
+Engine owns evidence planning after tool selection and before provider
+execution; MCP exposes provider/consumer contracts through tool metadata and
+returns the declared artifacts.
+
+Evidence metadata used by CE:
+
+| Field | Meaning |
+|---|---|
+| `provides` / `output_artifacts` | Provider artifact types, source identity, scope requirements, citation support, and promptability. |
+| `requires` | Hard artifact dependencies. A required consumer should not run unless CE/MCP can produce sufficient evidence. |
+| `input_contract.accepted_context` | Optional/required context hints such as `use_when`, `avoid_when`, `preferred_sources`, `max_items`, `max_tokens`, `min_items`, `requires_citations`, and `on_insufficient`. |
+| `side_effect` | Provider eligibility for safe read-only evidence planning and materialization. |
+
+Current Phase 1 provider: `document_search` provides `evidence_chunks` from
+uploaded documents scoped by `document_id`, `document_ids`, or `project_id`.
+Passive filenames are labels only. They must not become retrieval scope unless
+Business Service resolves them to concrete document filters before CE calls MCP.
+
 Template tool:
 
 1. Resolve inputs.
