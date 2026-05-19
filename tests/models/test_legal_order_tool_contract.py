@@ -66,12 +66,15 @@ def test_general_tools_accept_scoped_evidence_without_requiring_it():
 		assert evidence_contract["preferred_sources"] == ["uploaded_documents"]
 		assert evidence_contract["use_when"]
 		assert evidence_contract["avoid_when"]
+		assert evidence_contract["min_items"] == 1
+		assert evidence_contract["requires_citations"] is True
+		assert evidence_contract["on_insufficient"] == "degrade"
 		assert "document_ids" not in tool["input_schema"]["properties"]
 		assert "project_id" not in tool["input_schema"]["properties"]
 
 
 def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():
-	for slug in ["legal_order_obligation_extraction", "legal_readiness_augmentation"]:
+	for slug in ["document_analyzer", "legal_order_obligation_extraction", "legal_readiness_augmentation"]:
 		tool = next(item for item in TOOLS if item["slug"] == slug)
 		evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
 		assert evidence_contract["mode"] == "required"
@@ -80,6 +83,9 @@ def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract()
 		assert evidence_contract["preferred_sources"] == ["uploaded_documents"]
 		assert evidence_contract["use_when"]
 		assert evidence_contract["avoid_when"]
+		assert evidence_contract["min_items"] == 1
+		assert evidence_contract["requires_citations"] is True
+		assert evidence_contract["on_insufficient"] == "block"
 
 
 def test_document_search_evidence_output_declares_scope_and_source_metadata():

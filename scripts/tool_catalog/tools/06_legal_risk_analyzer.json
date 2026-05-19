@@ -71,6 +71,9 @@
           "user asks for common/general risks rather than matter-specific risks"
         ],
         "preferred_sources": ["uploaded_documents"],
+        "min_items": 1,
+        "requires_citations": true,
+        "on_insufficient": "degrade",
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"

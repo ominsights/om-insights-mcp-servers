@@ -307,6 +307,9 @@
           "user asks for general legal research without uploaded-record grounding"
         ],
         "preferred_sources": ["uploaded_documents"],
+        "min_items": 1,
+        "requires_citations": true,
+        "on_insufficient": "block",
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"
