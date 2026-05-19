@@ -30,6 +30,7 @@ class ResolverContainer(containers.DeclarativeContainer):
 
 	resolver_settings = providers.Dependency(instance_of=ResolverSettings)
 	document_corpus = providers.Dependency()
+	embedding_provider = providers.Dependency()
 
 	document_resolver = providers.Singleton(
 		DocumentResolver,
@@ -44,7 +45,11 @@ class ResolverContainer(containers.DeclarativeContainer):
 		max_chunks=resolver_settings.provided.max_chunks,
 	)
 
-	auto_document_resolver = providers.Singleton(AutoDocumentResolver, corpus=document_corpus)
+	auto_document_resolver = providers.Singleton(
+		AutoDocumentResolver,
+		corpus=document_corpus,
+		embedding_provider=embedding_provider,
+	)
 
 	input_resolver_registry = providers.Singleton(
 		create_input_resolver_registry,

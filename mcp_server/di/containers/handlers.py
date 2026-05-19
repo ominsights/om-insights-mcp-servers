@@ -21,11 +21,13 @@ class HandlerContainer(containers.DeclarativeContainer):
 	"""Native handlers are Python implementations for non-template logic."""
 
 	document_corpus = providers.Dependency()
+	embedding_provider = providers.Dependency()
 	vector_store = providers.Dependency(default=None)
 
 	document_search_handler = providers.Singleton(
 		DocumentSearchHandler,
 		corpus=document_corpus,
+		embedding_provider=embedding_provider,
 		vector_store=vector_store,
 	)
 

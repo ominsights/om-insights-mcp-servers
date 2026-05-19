@@ -7,8 +7,10 @@
 server:
   name: "OmInsights MCP Server"
   version: "2.1.0"
+  environment: "local"
   port: 8001
   transport: "streamable-http"  # http or streamable-http
+  allow_local_llm_provider_for_tests: false
 
 # LLM Configuration
 llm:
@@ -23,6 +25,7 @@ llm:
   # Common settings
   default_max_tokens: 1000
   default_temperature: 0.3
+  request_timeout_seconds: 60.0
   max_retries: 3
   retry_base_delay: 1.0
 
@@ -39,6 +42,14 @@ retrieval:
     openai_model: "text-embedding-3-small"
     bedrock_model: "amazon.titan-embed-text-v2:0"
     dimensions:
+    timeout_seconds: 8.0
+    max_retries: 2
+    retry_base_delay_seconds: 0.2
+    retry_max_delay_seconds: 2.0
+    retry_jitter_seconds: 0.1
+    circuit_breaker_failure_threshold: 3
+    circuit_breaker_reset_seconds: 30.0
+    startup_probe_enabled: false
     required_provider:
     required_model:
     required_dimensions:

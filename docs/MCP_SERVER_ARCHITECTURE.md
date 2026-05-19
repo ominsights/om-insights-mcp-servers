@@ -44,6 +44,7 @@ Everything else is internal machinery. Do not add public gateway tools without u
 |---|---|
 | FastMCP app creation | `mcp_server/bootstrap/app_factory.py` |
 | Lifespan startup | `mcp_server/bootstrap/lifespan.py` |
+| Provider startup guards | `mcp_server/bootstrap/provider_guards.py` |
 | Mongo target selection | `mcp_server/bootstrap/database.py` |
 | Tool catalog Redis setup | `mcp_server/bootstrap/redis.py` |
 | CLI/import entrypoint | `mcp_server/app.py` |
@@ -58,7 +59,7 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Template prompt rendering | `executor/template_tools/prompt_renderer.py` |
 | Native Python tools | `NativeExecutor` + `NativeHandlerRegistry` |
 | Document retrieval capability | `retrieval/document_search/` |
-| Retrieval embedding runtime | `retrieval/embedding_runtime.py` |
+| Retrieval embedding providers | `retrieval/embeddings/` |
 | Retrieval corpus contract | `retrieval/protocols.py` |
 
 ## DI Shape
@@ -68,6 +69,7 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Container | Owns |
 |---|---|
 | `CorpusContainer` | Business Service document corpus adapter |
+| `EmbeddingContainer` | Managed OpenAI/Bedrock embedding provider lifecycle |
 | `ResolverContainer` | Auto, single-document, and multi-document resolvers |
 | `LLMContainer` | OpenAI/Bedrock/local/routing model clients |
 | `HandlerContainer` | Native handler registry and document search handler |
@@ -85,6 +87,7 @@ Protocols live beside their domain:
 | Native handlers | `executor/handlers/protocols.py` |
 | LLM clients | `executor/llm/protocols.py` |
 | Retrieval corpus | `retrieval/protocols.py` |
+| Retrieval embeddings | `retrieval/embeddings/protocols.py` |
 | External/provider adapters | `adapters/{provider}/` implement narrow domain protocols |
 
 Do not recreate `mcp_server/core/interfaces.py`.
@@ -117,10 +120,11 @@ MCP currently reads Business Service document metadata and chunks for retrieval 
 Retrieval runtime configuration is adapter-owned and typed:
 
 ```text
-mcp_server_config.yaml -> retrieval.vector_index_name / retrieval.embedding -> typed settings -> retrieval runtime + corpus adapter
+mcp_server_config.yaml -> retrieval.vector_index_name / retrieval.embedding -> typed settings -> EmbeddingContainer + CorpusContainer
+mcp_server_config.yaml -> server + llm -> typed settings -> LLMContainer
 ```
 
-Retrieval handlers should not read vector-index or embedding environment variables directly. Provider/model/dimension overrides belong in `mcp_server/config/loader.py`; `retrieval/embedding_runtime.py` consumes typed settings only.
+Retrieval handlers and LLM provider clients should not read environment variables directly. Provider/model/dimension/timeout/retry/circuit overrides belong in `mcp_server/config/loader.py`; `retrieval/embeddings/` and `executor/llm/` consume typed settings through DI. In `stage`, `staging`, `prod`, and `production`, `bootstrap/provider_guards.py` fails startup if OpenAI-capable LLM routing or OpenAI retrieval embeddings lack `OPENAI_API_KEY`.
 
 Today:
 

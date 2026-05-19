@@ -1,6 +1,6 @@
 """OpenAI-backed MCP LLM client."""
 
-import os
+import asyncio
 import time
 from typing import Optional
 
@@ -18,20 +18,29 @@ class OpenAILLMClient(LLMClientProtocol):
 	Uses httpx for async HTTP calls to avoid heavy openai SDK dependency.
 	"""
 
-	def __init__(self, api_key: Optional[str] = None, default_model: str = "gpt-4o-mini", max_retries: int = 3):
+	_RETRYABLE_STATUS_CODES = {408, 409, 429, 500, 502, 503, 504}
+
+	def __init__(
+		self,
+		api_key: Optional[str] = None,
+		default_model: str = "gpt-4o-mini",
+		max_retries: int = 3,
+		timeout_seconds: float = 60.0,
+	):
 		"""
 		Initialize OpenAI client.
 
 		Args:
-			api_key: OpenAI API key (defaults to OPENAI_API_KEY env var)
+			api_key: OpenAI API key supplied by typed config
 			default_model: Default model to use
 			max_retries: Maximum retry attempts
 		"""
-		self._api_key=api_key or os.getenv("OPENAI_API_KEY")
+		self._api_key=api_key or ""
 		if not self._api_key:
 			logger.warning("OpenAI API key not configured")
 		self._default_model=default_model
 		self._max_retries=max_retries
+		self._timeout_seconds=timeout_seconds
 		self._base_url="https://api.openai.com/v1/chat/completions"
 
 	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
@@ -62,7 +71,7 @@ class OpenAILLMClient(LLMClientProtocol):
 
 		# Lazy init HTTP client for connection pooling
 		if not hasattr(self, "_http_client") or self._http_client is None:
-			self._http_client = httpx.AsyncClient(timeout=60.0)
+			self._http_client = httpx.AsyncClient(timeout=self._timeout_seconds)
 
 		# Build messages
 		messages=[]
@@ -80,7 +89,20 @@ class OpenAILLMClient(LLMClientProtocol):
 					 prompt_length=len(prompt), execution_id=ctx.get("execution_id"), tool_slug=ctx.get("tool_slug"))
 
 		try:
-			response=await self._http_client.post(self._base_url, json=payload, headers=headers)
+			response = None
+			for attempt in range(self._max_retries + 1):
+				try:
+					response=await self._http_client.post(self._base_url, json=payload, headers=headers)
+				except httpx.RequestError:
+					if attempt >= self._max_retries:
+						raise
+					await asyncio.sleep(min(0.25 * (2 ** attempt), 2.0))
+					continue
+				if response.status_code not in self._RETRYABLE_STATUS_CODES or attempt >= self._max_retries:
+					break
+				await asyncio.sleep(min(0.25 * (2 ** attempt), 2.0))
+			if response is None:
+				raise LLMInvocationError(message="OpenAI request did not return a response", model=model)
 
 			latency_ms=int((time.time() - start_time) * 1000)
 
@@ -130,3 +152,8 @@ class OpenAILLMClient(LLMClientProtocol):
 						 error_type=type(e).__name__, latency_ms=latency_ms, execution_id=ctx.get("execution_id"),
 						 tool_slug=ctx.get("tool_slug"))
 			raise LLMInvocationError(message=f"OpenAI invocation failed: {e}", model=model, cause=e)
+
+	async def close(self) -> None:
+		if hasattr(self, "_http_client") and self._http_client is not None:
+			await self._http_client.aclose()
+			self._http_client = None

@@ -63,6 +63,9 @@ def test_general_tools_accept_scoped_evidence_without_requiring_it():
 		evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
 		assert evidence_contract["mode"] == "optional_when_scoped"
 		assert evidence_contract["accepted_scopes"] == ["document", "project"]
+		assert evidence_contract["preferred_sources"] == ["uploaded_documents"]
+		assert evidence_contract["use_when"]
+		assert evidence_contract["avoid_when"]
 		assert "document_ids" not in tool["input_schema"]["properties"]
 		assert "project_id" not in tool["input_schema"]["properties"]
 
@@ -74,3 +77,17 @@ def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract()
 		assert evidence_contract["mode"] == "required"
 		assert evidence_contract["scope_required"] is True
 		assert evidence_contract["accepted_scopes"] == ["document", "project"]
+		assert evidence_contract["preferred_sources"] == ["uploaded_documents"]
+		assert evidence_contract["use_when"]
+		assert evidence_contract["avoid_when"]
+
+
+def test_document_search_evidence_output_declares_scope_and_source_metadata():
+	tool = next(item for item in TOOLS if item["slug"] == "document_search")
+	evidence_artifact = tool["output_artifacts"]["evidence_chunks"]
+
+	assert evidence_artifact["source_id"] == "uploaded_documents"
+	assert evidence_artifact["source_type"] == "business_uploaded_documents"
+	assert evidence_artifact["authority"] == "user_uploaded"
+	assert evidence_artifact["requires_scope"] == ["document_ids", "document_id", "project_id"]
+	assert evidence_artifact["supports_citations"] is True

@@ -265,6 +265,15 @@
         "mode": "required",
         "scope_required": true,
         "accepted_scopes": ["document", "project"],
+        "use_when": [
+          "selected tool augments readiness from scoped uploaded records",
+          "request asks what must be done before a selected matter event or review"
+        ],
+        "avoid_when": [
+          "no document or project scope selected",
+          "request is generic advice rather than scoped readiness"
+        ],
+        "preferred_sources": ["uploaded_documents"],
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"

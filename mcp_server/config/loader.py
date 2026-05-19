@@ -32,6 +32,14 @@ def load_config() -> dict:
 	if os.getenv("AWS_REGION"):
 		config.setdefault("llm", {})["bedrock_region"] = os.getenv("AWS_REGION")
 
+	environment = os.getenv("ENVIRONMENT") or os.getenv("APP_ENV")
+	if environment:
+		config.setdefault("server", {})["environment"] = environment.strip().lower()
+	if os.getenv("ALLOW_LOCAL_LLM_PROVIDER_FOR_TESTS"):
+		config.setdefault("server", {})["allow_local_llm_provider_for_tests"] = (
+			os.getenv("ALLOW_LOCAL_LLM_PROVIDER_FOR_TESTS", "").lower() in {"1", "true", "yes"}
+		)
+
 	if os.getenv("MCP_LLM_PROVIDER"):
 		config.setdefault("llm", {})["provider"] = os.getenv("MCP_LLM_PROVIDER")
 
@@ -43,6 +51,12 @@ def load_config() -> dict:
 
 	if os.getenv("MCP_BEDROCK_MODEL"):
 		config.setdefault("llm", {})["bedrock_model"] = os.getenv("MCP_BEDROCK_MODEL")
+	if os.getenv("MCP_LLM_REQUEST_TIMEOUT_SECONDS"):
+		config.setdefault("llm", {})["request_timeout_seconds"] = float(
+			os.getenv("MCP_LLM_REQUEST_TIMEOUT_SECONDS") or "60"
+		)
+	if os.getenv("MCP_LLM_MAX_RETRIES"):
+		config.setdefault("llm", {})["max_retries"] = int(os.getenv("MCP_LLM_MAX_RETRIES") or "3")
 
 	vector_index_name = os.getenv("MCP_VECTOR_INDEX_NAME") or os.getenv("VECTOR_INDEX_NAME")
 	if vector_index_name:
@@ -60,6 +74,32 @@ def load_config() -> dict:
 	embedding_dimensions = os.getenv("MCP_EMBEDDING_DIMENSIONS") or os.getenv("EMBEDDING_DIMENSIONS")
 	if embedding_dimensions:
 		embedding_config["dimensions"] = int(embedding_dimensions)
+	if os.getenv("MCP_EMBEDDING_TIMEOUT_SECONDS"):
+		embedding_config["timeout_seconds"] = float(os.getenv("MCP_EMBEDDING_TIMEOUT_SECONDS") or "8")
+	if os.getenv("MCP_EMBEDDING_MAX_RETRIES"):
+		embedding_config["max_retries"] = int(os.getenv("MCP_EMBEDDING_MAX_RETRIES") or "2")
+	if os.getenv("MCP_EMBEDDING_RETRY_BASE_DELAY_SECONDS"):
+		embedding_config["retry_base_delay_seconds"] = float(
+			os.getenv("MCP_EMBEDDING_RETRY_BASE_DELAY_SECONDS") or "0.2"
+		)
+	if os.getenv("MCP_EMBEDDING_RETRY_MAX_DELAY_SECONDS"):
+		embedding_config["retry_max_delay_seconds"] = float(
+			os.getenv("MCP_EMBEDDING_RETRY_MAX_DELAY_SECONDS") or "2.0"
+		)
+	if os.getenv("MCP_EMBEDDING_RETRY_JITTER_SECONDS"):
+		embedding_config["retry_jitter_seconds"] = float(os.getenv("MCP_EMBEDDING_RETRY_JITTER_SECONDS") or "0.1")
+	if os.getenv("MCP_EMBEDDING_CIRCUIT_FAILURE_THRESHOLD"):
+		embedding_config["circuit_breaker_failure_threshold"] = int(
+			os.getenv("MCP_EMBEDDING_CIRCUIT_FAILURE_THRESHOLD") or "3"
+		)
+	if os.getenv("MCP_EMBEDDING_CIRCUIT_RESET_SECONDS"):
+		embedding_config["circuit_breaker_reset_seconds"] = float(
+			os.getenv("MCP_EMBEDDING_CIRCUIT_RESET_SECONDS") or "30"
+		)
+	if os.getenv("MCP_EMBEDDING_STARTUP_PROBE_ENABLED"):
+		embedding_config["startup_probe_enabled"] = (
+			os.getenv("MCP_EMBEDDING_STARTUP_PROBE_ENABLED", "").lower() in {"1", "true", "yes"}
+		)
 	required_provider = os.getenv("MCP_REQUIRED_EMBEDDING_PROVIDER") or os.getenv("REQUIRED_EMBEDDING_PROVIDER")
 	if required_provider:
 		embedding_config["required_provider"] = required_provider.lower()

@@ -62,6 +62,15 @@
         "mode": "optional_when_scoped",
         "scope_required": false,
         "accepted_scopes": ["document", "project"],
+        "use_when": [
+          "user asks for risks in a selected matter, document, or project",
+          "scoped uploaded evidence can distinguish real risks from general risk framing"
+        ],
+        "avoid_when": [
+          "no document or project scope selected",
+          "user asks for common/general risks rather than matter-specific risks"
+        ],
+        "preferred_sources": ["uploaded_documents"],
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"

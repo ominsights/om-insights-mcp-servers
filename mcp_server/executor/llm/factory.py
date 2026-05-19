@@ -1,9 +1,7 @@
 """Factory for MCP LLM clients."""
 
-import os
-
 from mcp_server.executor.llm.protocols import LLMClientProtocol
-from shared_layer.utils import allow_local_provider_override, is_local_environment
+from shared_layer.utils import is_local_environment
 
 from .bedrock_client import BedrockLLMClient
 from .constants import logger
@@ -23,12 +21,14 @@ def create_llm_client(config: dict) -> LLMClientProtocol:
 		LLMClientProtocol implementation
 	"""
 	llm_config=config.get("llm", {})
+	server_config=config.get("server", {})
 	provider=llm_config.get("provider", "auto")
 	default_provider=llm_config.get("default_provider", "openai")
 
 	if provider=="local":
-		environment=os.getenv("ENVIRONMENT", "local")
-		if not is_local_environment(environment) and not allow_local_provider_override():
+		environment=server_config.get("environment", "local")
+		allow_test_override=bool(server_config.get("allow_local_llm_provider_for_tests", False))
+		if not is_local_environment(environment) and not allow_test_override:
 			raise ValueError(
 				f"llm.provider=local is only allowed in local/dev/test environments (ENVIRONMENT={environment})"
 			)
@@ -39,10 +39,12 @@ def create_llm_client(config: dict) -> LLMClientProtocol:
 		api_key=llm_config.get("openai_api_key"),
 		default_model=llm_config.get("openai_model", "gpt-4o-mini"),
 		max_retries=llm_config.get("max_retries", 3),
+		timeout_seconds=llm_config.get("request_timeout_seconds", 60.0),
 	)
 	bedrock_client = BedrockLLMClient(
 		region=llm_config.get("bedrock_region", "ap-south-1"),
 		max_retries=llm_config.get("max_retries", 3),
+		timeout_seconds=llm_config.get("request_timeout_seconds", 60.0),
 	)
 
 	if provider=="openai":

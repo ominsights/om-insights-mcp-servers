@@ -12,6 +12,7 @@ def test_removed_compatibility_modules_do_not_return():
 	assert not (REPO_ROOT / "mcp_server/adapters/business_service/protocols.py").exists()
 	assert not (REPO_ROOT / "mcp_server/executor/resolvers/client_resolver.py").exists()
 	assert not (REPO_ROOT / "mcp_server/di/container_manager.py").exists()
+	assert not (REPO_ROOT / "mcp_server/retrieval/embedding_runtime.py").exists()
 
 
 def test_fastmcp_runtime_services_stay_in_runtime_registry():
@@ -67,8 +68,15 @@ def test_retrieval_runtime_does_not_select_vector_index_directly():
 			assert "vector_index_name" not in text, str(path)
 
 
-def test_embedding_runtime_uses_typed_config_not_direct_env_reads():
-	text = (REPO_ROOT / "mcp_server/retrieval/embedding_runtime.py").read_text()
+def test_embedding_providers_use_typed_config_not_direct_env_reads():
+	for path in (REPO_ROOT / "mcp_server/retrieval/embeddings").rglob("*.py"):
+		text = path.read_text()
+		assert "os.getenv" not in text, str(path)
+		assert "os.environ" not in text, str(path)
 
-	assert "os.getenv" not in text
-	assert "os.environ" not in text
+
+def test_llm_provider_clients_use_typed_config_not_direct_env_reads():
+	for path in (REPO_ROOT / "mcp_server/executor/llm").rglob("*.py"):
+		text = path.read_text()
+		assert "os.getenv" not in text, str(path)
+		assert "os.environ" not in text, str(path)

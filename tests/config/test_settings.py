@@ -19,11 +19,15 @@ def test_load_settings_validates_yaml_shape():
 	)
 
 	assert isinstance(settings, MCPServerSettings)
+	assert settings.server.environment == "local"
 	assert settings.llm.provider == "local"
+	assert settings.llm.request_timeout_seconds == 60.0
 	assert settings.retrieval.vector_index_name == "custom_vector_index"
 	assert settings.retrieval.embedding.provider == "openai"
 	assert settings.retrieval.embedding.model == "text-embedding-3-small"
 	assert settings.retrieval.embedding.resolved_dimensions == 1536
+	assert settings.retrieval.embedding.timeout_seconds == 8.0
+	assert settings.retrieval.embedding.max_retries == 2
 	assert settings.execution.timeouts_seconds["standard"] == 2
 
 
@@ -54,6 +58,10 @@ def test_load_config_applies_embedding_env_overrides(monkeypatch):
 	monkeypatch.setenv("MCP_REQUIRED_EMBEDDING_PROVIDER", "bedrock")
 	monkeypatch.setenv("MCP_REQUIRED_EMBEDDING_MODEL", "amazon.titan-embed-text-v2:0")
 	monkeypatch.setenv("MCP_REQUIRED_EMBEDDING_DIMENSIONS", "1024")
+	monkeypatch.setenv("MCP_EMBEDDING_TIMEOUT_SECONDS", "4.5")
+	monkeypatch.setenv("MCP_EMBEDDING_MAX_RETRIES", "4")
+	monkeypatch.setenv("MCP_EMBEDDING_CIRCUIT_FAILURE_THRESHOLD", "2")
+	monkeypatch.setenv("MCP_EMBEDDING_STARTUP_PROBE_ENABLED", "true")
 
 	config = config_loader.load_config()
 	settings = load_settings(config)
@@ -64,3 +72,31 @@ def test_load_config_applies_embedding_env_overrides(monkeypatch):
 	assert settings.retrieval.embedding.required_provider == "bedrock"
 	assert settings.retrieval.embedding.required_model == "amazon.titan-embed-text-v2:0"
 	assert settings.retrieval.embedding.required_dimensions == 1024
+	assert settings.retrieval.embedding.timeout_seconds == 4.5
+	assert settings.retrieval.embedding.max_retries == 4
+	assert settings.retrieval.embedding.circuit_breaker_failure_threshold == 2
+	assert settings.retrieval.embedding.startup_probe_enabled is True
+
+
+def test_load_config_applies_llm_timeout_env_overrides(monkeypatch):
+	monkeypatch.setattr(config_loader, "_loaded_config", {})
+	monkeypatch.setenv("MCP_LLM_REQUEST_TIMEOUT_SECONDS", "12.5")
+	monkeypatch.setenv("MCP_LLM_MAX_RETRIES", "5")
+
+	config = config_loader.load_config()
+	settings = load_settings(config)
+
+	assert settings.llm.request_timeout_seconds == 12.5
+	assert settings.llm.max_retries == 5
+
+
+def test_load_config_applies_server_environment_env_overrides(monkeypatch):
+	monkeypatch.setattr(config_loader, "_loaded_config", {})
+	monkeypatch.setenv("ENVIRONMENT", "production")
+	monkeypatch.setenv("ALLOW_LOCAL_LLM_PROVIDER_FOR_TESTS", "true")
+
+	config = config_loader.load_config()
+	settings = load_settings(config)
+
+	assert settings.server.environment == "production"
+	assert settings.server.allow_local_llm_provider_for_tests is True
