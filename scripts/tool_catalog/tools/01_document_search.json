@@ -77,6 +77,12 @@
     "evidence_chunks": {
       "source_path": "data",
       "schema_version": "evidence_chunks.v1",
+      "source_id": "uploaded_documents",
+      "source_type": "business_uploaded_documents",
+      "authority": "user_uploaded",
+      "requires_scope": ["document_ids", "document_id", "project_id"],
+      "supports_citations": true,
+      "rank_by": "score",
       "promptable": true,
       "cacheable": false
     }

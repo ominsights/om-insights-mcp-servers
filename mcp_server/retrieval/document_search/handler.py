@@ -2,6 +2,7 @@
 
 from typing import Any, Dict, List, Optional
 
+from mcp_server.retrieval.embeddings.protocols import EmbeddingProviderProtocol
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
 from shared_layer.logging import log_operation
@@ -21,9 +22,16 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 	corpus adapter is owned by DI, not by retrieval runtime code.
 	"""
 
-	def __init__(self, *, corpus: DocumentCorpusProtocol, vector_store: Any = None):
+	def __init__(
+		self,
+		*,
+		corpus: DocumentCorpusProtocol,
+		embedding_provider: EmbeddingProviderProtocol,
+		vector_store: Any = None,
+	):
 		super().__init__(vector_store=vector_store)
 		self._corpus = corpus
+		self._embedding_provider = embedding_provider
 		self._text_index_available: Optional[bool] = None
 
 	@property

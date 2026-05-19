@@ -298,6 +298,15 @@
         "mode": "required",
         "scope_required": true,
         "accepted_scopes": ["document", "project"],
+        "use_when": [
+          "selected tool extracts obligations or directions from scoped uploaded records",
+          "request is about actions, due dates, compliance, or preparation from selected documents"
+        ],
+        "avoid_when": [
+          "no document or project scope selected",
+          "user asks for general legal research without uploaded-record grounding"
+        ],
+        "preferred_sources": ["uploaded_documents"],
         "max_tokens": 6000,
         "max_items": 12,
         "prefer": "top_ranked"

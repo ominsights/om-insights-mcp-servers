@@ -36,3 +36,6 @@ class LocalDeterministicLLMClient(LLMClientProtocol):
 		logger.info("Local deterministic LLM invocation complete", model=model or "local-deterministic",
 					tokens_used=tokens)
 		return text[:max_tokens * 8 if max_tokens else len(text)], tokens
+
+	async def close(self) -> None:
+		return None

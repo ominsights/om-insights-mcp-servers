@@ -5,6 +5,7 @@ from dependency_injector import containers, providers
 from mcp_server.config.settings import MCPServerSettings
 from mcp_server.di.containers import (
 	CorpusContainer,
+	EmbeddingContainer,
 	ExecutionContainer,
 	HandlerContainer,
 	LLMContainer,
@@ -30,20 +31,33 @@ class ExecutorContainer(containers.DeclarativeContainer):
 		retrieval_settings=settings.provided.retrieval,
 	)
 
+	# Managed provider for query embeddings used by retrieval strategies.
+	embeddings = providers.Container(
+		EmbeddingContainer,
+		retrieval_settings=settings.provided.retrieval,
+		llm_settings=settings.provided.llm,
+	)
+
 	# Shared input enrichment.
 	resolvers = providers.Container(
 		ResolverContainer,
 		resolver_settings=settings.provided.resolver,
 		document_corpus=corpus.document_corpus,
+		embedding_provider=embeddings.embedding_provider,
 	)
 
 	# Model provider routing for template tools.
-	llm = providers.Container(LLMContainer, llm_settings=settings.provided.llm)
+	llm = providers.Container(
+		LLMContainer,
+		llm_settings=settings.provided.llm,
+		server_settings=settings.provided.server,
+	)
 
 	# Native Python handlers.
 	handlers = providers.Container(
 		HandlerContainer,
 		document_corpus=corpus.document_corpus,
+		embedding_provider=embeddings.embedding_provider,
 		vector_store=vector_store,
 	)
 
@@ -59,6 +73,7 @@ class ExecutorContainer(containers.DeclarativeContainer):
 
 	# Public provider aliases used by app/tests.
 	document_corpus = corpus.document_corpus
+	embedding_provider = embeddings.embedding_provider
 	auto_document_resolver = resolvers.auto_document_resolver
 	document_resolver = resolvers.document_resolver
 	multi_document_resolver = resolvers.multi_document_resolver

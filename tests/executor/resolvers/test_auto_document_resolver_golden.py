@@ -36,6 +36,24 @@ class _AliasCorpus:
 		return None
 
 
+class _FakeEmbeddingProvider:
+	provider = "test"
+	model = "test-embedding"
+	dimensions = 2
+
+	async def embed_text(self, _text):
+		return [0.1, 0.2]
+
+	def validate_runtime_contract(self):
+		return None
+
+	async def probe(self):
+		return None
+
+	async def close(self):
+		return None
+
+
 class RecordingAutoDocumentResolver(AutoDocumentResolver):
 	def __init__(
 		self,
@@ -45,7 +63,7 @@ class RecordingAutoDocumentResolver(AutoDocumentResolver):
 		regex_result: Optional[dict[str, Any]] = None,
 		alias_result: Optional[dict[str, Any]] = None,
 	) -> None:
-		super().__init__(corpus=cast(Any, _UnusedCorpus()))
+		super().__init__(corpus=cast(Any, _UnusedCorpus()), embedding_provider=_FakeEmbeddingProvider())
 		self.semantic_result = semantic_result
 		self.text_result = text_result
 		self.regex_result = regex_result
@@ -169,7 +187,7 @@ async def test_targeted_query_resolves_by_alias_before_search() -> None:
 
 @pytest.mark.asyncio
 async def test_direct_alias_lookup_returns_canonical_document_id() -> None:
-	resolver = AutoDocumentResolver(corpus=cast(Any, _AliasCorpus()))
+	resolver = AutoDocumentResolver(corpus=cast(Any, _AliasCorpus()), embedding_provider=_FakeEmbeddingProvider())
 
 	result = await resolver._direct_alias_lookup("Explain case file 2", "biz-1")
 

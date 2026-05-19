@@ -18,3 +18,7 @@ class LLMClientProtocol(Protocol):
 	) -> tuple[str, int]:
 		"""Invoke an LLM and return response text plus token count."""
 		...
+
+	async def close(self) -> None:
+		"""Close provider-owned SDK clients or pooled transports."""
+		...

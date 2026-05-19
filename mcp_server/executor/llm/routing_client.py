@@ -81,3 +81,9 @@ class RoutingLLMClient(LLMClientProtocol):
 			max_tokens=max_tokens,
 			temperature=temperature,
 		)
+
+	async def close(self) -> None:
+		if self._openai_client is not None:
+			await self._openai_client.close()
+		if self._bedrock_client is not None:
+			await self._bedrock_client.close()

@@ -18,6 +18,8 @@ class RuntimeState:
 	config: dict = field(default_factory=dict)
 	settings: Any = None
 	redis_client: Any = None
+	embedding_provider: Any = None
+	llm_client: Any = None
 	tool_catalog: Any = None
 	tool_executor: Any = None
 

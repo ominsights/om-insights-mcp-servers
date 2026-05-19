@@ -18,8 +18,10 @@ class _StrictSettings(BaseModel):
 class ServerSettings(_StrictSettings):
 	name: str = "OmInsights MCP Server"
 	version: str = "unknown"
+	environment: str = "local"
 	port: int = Field(default=8001, gt=0)
 	transport: Literal["http", "streamable-http"] = "streamable-http"
+	allow_local_llm_provider_for_tests: bool = False
 
 
 class LLMSettings(_StrictSettings):
@@ -31,6 +33,7 @@ class LLMSettings(_StrictSettings):
 	bedrock_region: str = "ap-south-1"
 	default_max_tokens: int = Field(default=1000, gt=0)
 	default_temperature: float = Field(default=0.3, ge=0.0)
+	request_timeout_seconds: float = Field(default=60.0, gt=0.0)
 	max_retries: int = Field(default=3, ge=0)
 	retry_base_delay: float = Field(default=1.0, ge=0.0)
 
@@ -52,6 +55,14 @@ class EmbeddingSettings(_StrictSettings):
 	openai_model: str = "text-embedding-3-small"
 	bedrock_model: str = "amazon.titan-embed-text-v2:0"
 	dimensions: int | None = Field(default=None, gt=0)
+	timeout_seconds: float = Field(default=8.0, gt=0.0)
+	max_retries: int = Field(default=2, ge=0)
+	retry_base_delay_seconds: float = Field(default=0.2, ge=0.0)
+	retry_max_delay_seconds: float = Field(default=2.0, ge=0.0)
+	retry_jitter_seconds: float = Field(default=0.1, ge=0.0)
+	circuit_breaker_failure_threshold: int = Field(default=3, gt=0)
+	circuit_breaker_reset_seconds: float = Field(default=30.0, gt=0.0)
+	startup_probe_enabled: bool = False
 	required_provider: Literal["openai", "bedrock"] | None = None
 	required_model: str | None = None
 	required_dimensions: int | None = Field(default=None, gt=0)

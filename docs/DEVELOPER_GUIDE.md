@@ -97,16 +97,18 @@ Important sections:
 
 | Section | Purpose |
 |---|---|
+| `server` | App identity, environment, transport, and strict local-provider guard |
 | `llm` | Template-tool model provider routing |
 | `resolver` | Document resolver chunk/content limits |
 | `retrieval.vector_index_name` | Business Service document-chunk vector index name |
-| `retrieval.embedding` | Query embedding provider/model/dimensions and optional required corpus contract |
+| `retrieval.embedding` | Query embedding provider/model/dimensions, timeout/retry/circuit policy, optional startup probe, and optional required corpus contract |
 | `mongo` | MCP-owned database/collection names |
 | `redis` | Catalog cache coordination |
 | `catalog` | Tool catalog cache behavior |
 | `execution.timeouts_seconds` | Runtime limits by tool `timeout_class` |
 
 Environment overrides belong in `mcp_server/config/loader.py`, not in handlers or executors.
+In `stage`, `staging`, `prod`, and `production`, startup fails fast if OpenAI-capable LLM routing or OpenAI retrieval embeddings are configured without `OPENAI_API_KEY`.
 
 ## Script Ownership
 
@@ -150,3 +152,4 @@ Focused suites:
 - Assuming `output_schema` enforces JSON without `implementation.enforce_output_schema=true`.
 - Treating `idempotency_key` as optional for future write/external-write tools.
 - Recreating `mcp_server/core/interfaces.py` or flat DI/provider walls.
+- Letting deployed OpenAI-capable provider paths start without `OPENAI_API_KEY`.

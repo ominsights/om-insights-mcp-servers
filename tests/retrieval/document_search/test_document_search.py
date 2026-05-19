@@ -38,6 +38,31 @@ class _FakeCorpus:
 		return []
 
 
+class _FakeEmbeddingProvider:
+	provider = "test"
+	model = "test-embedding"
+	dimensions = 2
+
+	async def embed_text(self, _text):
+		return [0.1, 0.2]
+
+	def validate_runtime_contract(self):
+		return None
+
+	async def probe(self):
+		return None
+
+	async def close(self):
+		return None
+
+
+def _handler(corpus=None):
+	return document_search_module.DocumentSearchHandler(
+		corpus=corpus or _FakeCorpus(),
+		embedding_provider=_FakeEmbeddingProvider(),
+	)
+
+
 def test_seeded_document_search_schema_declares_project_id():
 	document_search=next(tool for tool in TOOLS if tool["slug"] == "document_search")
 
@@ -52,7 +77,7 @@ async def test_document_search_logs_layer_hit_counts(monkeypatch):
 	fake_logger=_FakeLogger()
 	monkeypatch.setattr(document_search_module, "logger", fake_logger)
 
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 
 	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):
 		return []
@@ -101,10 +126,7 @@ async def test_document_search_logs_layer_hit_counts(monkeypatch):
 @pytest.mark.asyncio
 async def test_document_search_uses_document_corpus_boundary(monkeypatch):
 	corpus = _FakeCorpus()
-	handler=document_search_module.DocumentSearchHandler(corpus=corpus)
-	from mcp_server.retrieval.document_search import search_strategies
-
-	monkeypatch.setattr(search_strategies, "embed_query", lambda _query: [0.1, 0.2])
+	handler=_handler(corpus)
 
 	async def fake_text_search(query, business_id, limit, seen_ids=None, document_id=None, document_ids=None):
 		return []
@@ -127,7 +149,7 @@ async def test_document_search_uses_document_corpus_boundary(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_document_search_project_scope_limits_search_to_project_documents(monkeypatch):
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 	seen={}
 
 	async def fake_resolve_project_document_ids(*, business_id, project_id, document_id=None):
@@ -165,7 +187,7 @@ async def test_document_search_project_scope_limits_search_to_project_documents(
 
 @pytest.mark.asyncio
 async def test_document_search_clamps_limit_for_runtime_safety(monkeypatch):
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 	seen={}
 
 	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):
@@ -197,7 +219,7 @@ async def test_document_search_clamps_limit_for_runtime_safety(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_document_search_document_ids_scope_limits_search_to_exact_documents(monkeypatch):
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 	seen={}
 
 	async def fake_resolve_document_scope_ids(*, business_id, document_ids):
@@ -237,7 +259,7 @@ async def test_document_search_document_ids_scope_limits_search_to_exact_documen
 
 @pytest.mark.asyncio
 async def test_document_search_uses_overview_for_scoped_multi_document_summary(monkeypatch):
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 	seen={}
 
 	async def fake_resolve_document_scope_ids(*, business_id, document_ids):
@@ -293,7 +315,7 @@ async def test_document_search_uses_overview_for_scoped_multi_document_summary(m
 
 @pytest.mark.asyncio
 async def test_document_search_empty_document_ids_scope_does_not_fall_back_to_all_documents(monkeypatch):
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 
 	async def fail_search(*_args, **_kwargs):
 		raise AssertionError("Search layers should not run when document_ids scope is explicitly empty")
@@ -316,7 +338,7 @@ async def test_document_search_empty_document_ids_scope_does_not_fall_back_to_al
 
 @pytest.mark.asyncio
 async def test_document_search_project_scope_returns_empty_when_project_has_no_documents(monkeypatch):
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 
 	async def fake_resolve_project_document_ids(*, business_id, project_id, document_id=None):
 		return []
@@ -344,7 +366,7 @@ async def test_document_search_project_scope_returns_empty_when_project_has_no_d
 
 @pytest.mark.asyncio
 async def test_document_search_accepts_filename_for_document_scope(monkeypatch):
-	handler=document_search_module.DocumentSearchHandler(corpus=_FakeCorpus())
+	handler=_handler()
 	seen={}
 
 	async def fake_vector_search(query, business_id, limit, document_id=None, document_ids=None):

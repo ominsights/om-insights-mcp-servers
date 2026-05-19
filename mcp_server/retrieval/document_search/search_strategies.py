@@ -2,15 +2,8 @@
 
 from typing import Any, Dict, List, Optional
 
-from mcp_server.retrieval.embedding_runtime import embed_text, embedding_model
-
 from .observability import current_logger
 from .scoring import format_chunk, lexical_score, lexical_terms
-
-
-def embed_query(query: str) -> List[float]:
-	"""Generate an embedding for a search query with the configured provider."""
-	return embed_text(query)
 
 
 class SearchStrategiesMixin:
@@ -18,10 +11,11 @@ class SearchStrategiesMixin:
 			document_id: Optional[str] = None, document_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
 		"""Layer 1: Atlas Vector Search using $vectorSearch aggregation."""
 		try:
-			query_embedding = embed_query(query)
+			query_embedding = await self._embedding_provider.embed_text(query)
 		except Exception as e:
 			current_logger().warning("Failed to generate query embedding, skipping vector search", error=str(e),
-									 embedding_model=embedding_model())
+									 embedding_provider=self._embedding_provider.provider,
+									 embedding_model=self._embedding_provider.model)
 			return []
 
 		try:

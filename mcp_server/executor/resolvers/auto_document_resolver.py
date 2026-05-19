@@ -36,9 +36,9 @@ import re
 from enum import Enum
 from typing import Dict, Any, List, Optional
 
+from mcp_server.retrieval.embeddings.protocols import EmbeddingProviderProtocol
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.exceptions import ResolverError
-from mcp_server.retrieval.embedding_runtime import embed_text
 from mcp_server.executor.resolvers.input_resolver_base import InputResolverBase
 from shared_layer.logging import StructuredLogger
 
@@ -251,8 +251,9 @@ class AutoDocumentResolver(InputResolverBase):
 	Scoped to business_id for tenant isolation.
 	"""
 
-	def __init__(self, corpus: DocumentCorpusProtocol):
+	def __init__(self, corpus: DocumentCorpusProtocol, embedding_provider: EmbeddingProviderProtocol):
 		self._corpus = corpus
+		self._embedding_provider = embedding_provider
 
 	@property
 	def resolver_type(self) -> str:
@@ -522,9 +523,14 @@ class AutoDocumentResolver(InputResolverBase):
 	async def _get_embedding(self, text: str) -> Optional[List[float]]:
 		"""Generate embedding for query text using the configured provider."""
 		try:
-			return embed_text(text)
+			return await self._embedding_provider.embed_text(text)
 		except Exception as e:
-			logger.warning("Failed to generate query embedding", error=str(e))
+			logger.warning(
+				"Failed to generate query embedding",
+				error=str(e),
+				embedding_provider=self._embedding_provider.provider,
+				embedding_model=self._embedding_provider.model,
+			)
 			return None
 
 	# ─── TEXT SEARCH ($text index) ───────────────────────────────────────
