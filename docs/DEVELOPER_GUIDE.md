@@ -1,7 +1,7 @@
 # MCP Server Developer Guide
 
 Status: current development guide.
-Last validated: 2026-05-18.
+Last validated: 2026-05-19.
 
 ## Start Here
 
@@ -27,6 +27,7 @@ Template tools are the default path for new vertical capabilities.
    - Required consumers set `requires=["evidence_chunks"]` and `input_contract.accepted_context.evidence_chunks.mode="required"`.
    - Optional consumers set `mode="optional_when_scoped"` and include `use_when`, `avoid_when`, `preferred_sources`, `max_items`, `max_tokens`, `min_items`, `requires_citations`, and `on_insufficient`.
    - Do not add document filename fields just to make retrieval work; filenames are labels. Business Service must resolve UX scope to `document_id`, `document_ids`, or `project_id`.
+   - Do not put evidence-routing intelligence in MCP resolvers. CE plans required/optional evidence; MCP executes provider tools and validates mechanical schemas.
 6. Run:
 
 ```bash

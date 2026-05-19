@@ -184,7 +184,7 @@ Owned MCP stores stay in their owning domains for now:
 | New retrieval runtime helper | `retrieval/` |
 | New template-tool helper | `executor/template_tools/` |
 | New input reference resolver | `executor/resolvers/` plus `ResolverContainer` |
-| New external API provider | `adapters/{provider}/` plus future external executor |
+| New external evidence provider | provider adapter under `adapters/{provider}/`, provider tool metadata in `scripts/tool_catalog/tools/*.json`, and CE evidence-planning support; keep source choice in CE, not resolvers |
 | New tool implementation type | `models/tool.py`, executor implementation, DI wiring, seed validation, tests |
 | New catalog/cache/analytics behavior | `catalog/` and bootstrap/catalog tests |
 

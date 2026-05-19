@@ -112,7 +112,7 @@ This protects retries from creating duplicate external side effects. Read-only t
 Check:
 - The user request included valid `business_id`.
 - Business Service has documents/chunks for that business.
-- Document scope values are actual IDs or filenames that resolvers can map.
+- Evidence-planned document scope values are actual `document_id`, `document_ids`, or `project_id` values. Filename matching is only a mechanical resolver path for tools that explicitly request it, not CE evidence-graph scope.
 - Text/vector indexes exist for `business-service.document_chunks`.
 
 Useful probes:
