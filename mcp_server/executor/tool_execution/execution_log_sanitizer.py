@@ -25,6 +25,7 @@ class ToolExecutionLogSanitizer:
 		safe_keys = {
 			"tool_slug", "business_id", "user_id", "session_id", "trace_id",
 			"limit", "page", "response_mode", "data_type",
+			"analysis_type", "max_length",
 			"domain", "tier", "idempotency_key",
 		}
 		for key in safe_keys:

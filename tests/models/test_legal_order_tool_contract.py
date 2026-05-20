@@ -7,8 +7,11 @@ def test_legal_order_obligation_tool_declares_structured_output_contract():
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
 	assert "token_budget" in tool["input_schema"]["properties"]
-	assert "document_ids" in tool["input_schema"]["required"]
+	assert tool["input_schema"]["required"] == ["query"]
+	assert "document_ids" in tool["input_schema"]["properties"]
 	assert "coverage_estimate" in tool["output_schema"]["properties"]
+	assert tool["output_schema"]["properties"]["degradation_level"]["default"] == "none"
+	assert tool["implementation"]["output_normalization"]["candidate_collection"] == "candidates"
 	assert "document_texts" in tool["implementation"]["prompt_template"]
 	assert "candidates" in tool["output_schema"]["properties"]
 	candidate_schema = tool["output_schema"]["properties"]["candidates"]["items"]
@@ -40,8 +43,11 @@ def test_legal_readiness_augmentation_tool_declares_v1_contract():
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
 	assert tool["implementation"]["max_tokens"] == 3000
-	assert "document_ids" in tool["input_schema"]["required"]
+	assert tool["input_schema"]["required"] == ["query"]
+	assert "document_ids" in tool["input_schema"]["properties"]
 	assert "matter_context" in tool["input_schema"]["properties"]
+	assert tool["output_schema"]["properties"]["degradation_level"]["default"] == "none"
+	assert tool["implementation"]["output_normalization"]["legacy_sections_from_schema"] is True
 	assert "readiness score" in tool["implementation"]["system_prompt"].lower()
 	assert "client messages" in tool["implementation"]["system_prompt"].lower()
 

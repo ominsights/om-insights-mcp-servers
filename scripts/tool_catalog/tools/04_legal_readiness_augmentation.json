@@ -17,13 +17,17 @@
     "indian_law"
   ],
   "usage_examples": [
+    "What do we need before the next hearing?",
+    "Assess whether we are ready for the next hearing in this matter",
     "Augment this readiness packet with sourced missing inputs",
     "Summarize the last order using only linked order PDFs",
     "Prepare a source-cited checklist for the next hearing",
-    "Identify missing or untrusted matter inputs before court"
+    "Identify missing or untrusted matter inputs before court",
+    "What documents are missing before plaintiff evidence?",
+    "What should we collect before the next evidence date?"
   ],
-  "selection_hint": "Use only for Business Service readiness augmentation workflows where BS has already assembled a bounded MatterReadinessContext and exact matter-linked document_ids.",
-  "similar_tools_note": "legal_order_obligation_extraction extracts obligation candidates from orders; legal_readiness_augmentation adds reviewable packet sections from already-scoped matter context.",
+  "selection_hint": "Use for scoped Indian legal matter-readiness questions when exact document_ids or project_id are provided, especially next-hearing preparation, evidence-date preparation, missing-input checks, readiness assessment, document collection needs, or source-cited action checklists. Also use for Business Service readiness augmentation workflows with bounded MatterReadinessContext. Do not use for unscoped generic legal advice.",
+  "similar_tools_note": "document_analyzer gives generic summaries; legal_readiness_augmentation is preferred for scoped readiness and next-hearing preparation. legal_order_obligation_extraction extracts court directions from orders; legal_readiness_augmentation turns scoped evidence into missing-input and preparation sections.",
   "output_format_hint": "Returns three or fewer structured readiness sections with source refs and cannot-determine notes.",
   "success_criteria": "Every factual statement is backed by source_refs or marked cannot_determine. No readiness percentage, legal strategy, client draft, or speculative next-step advice.",
   "timeout_class": "slow",
@@ -61,8 +65,7 @@
       }
     },
     "required": [
-      "query",
-      "document_ids"
+      "query"
     ]
   },
   "output_schema": {
@@ -78,6 +81,7 @@
       },
       "degradation_level": {
         "type": "string",
+        "default": "none",
         "enum": [
           "none",
           "partial",
@@ -251,7 +255,10 @@
     "prompt_template": "{query}\n\nScoped document excerpts:\n{evidence_chunks:}\n\nResolved scoped document text:\n{document_texts:}\n\n{document_text:}\n\nOptional structured matter context:\n{matter_context:}\n\nIf scoped document text is unavailable, still use the bounded matter context for missing_untrusted_inputs and mark document-based conclusions as cannot_determine.",
     "model": "gpt-4.1",
     "max_tokens": 3000,
-    "temperature": 0.1
+    "temperature": 0.1,
+    "output_normalization": {
+      "legacy_sections_from_schema": true
+    }
   },
   "requires": [
     "evidence_chunks"

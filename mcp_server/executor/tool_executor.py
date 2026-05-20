@@ -19,7 +19,7 @@ from mcp_server.executor.tool_execution.catalog_lookup import ToolExecutionCatal
 from mcp_server.executor.tool_execution.execution_recorder import ToolExecutionRecorder
 from mcp_server.executor.tool_execution.execution_runner import ToolExecutionRunner
 from mcp_server.executor.tool_execution.idempotency_guard import ToolExecutionIdempotencyGuard
-from mcp_server.executor.tool_execution.input_normalization import strip_null_inputs
+from mcp_server.executor.tool_execution.input_normalization import apply_schema_defaults, strip_null_inputs
 from mcp_server.executor.tool_execution.execution_log_writer import ToolExecutionLogWriter
 from mcp_server.executor.tool_execution.implementation_router import ToolImplementationRouter
 from mcp_server.executor.tool_execution.timeout_policy import ToolExecutionTimeoutPolicy
@@ -125,6 +125,7 @@ class ToolExecutor(ToolExecutorProtocol):
 		try:
 			# 1. Load executable tool definition.
 			tool=await self._catalog_lookup.load_enabled_tool(tool_slug, business_id)
+			input_data=apply_schema_defaults(input_data, tool.input_schema)
 
 			# 2. Block duplicate successful write/external-write retries.
 			if await self._idempotency_guard.is_duplicate(

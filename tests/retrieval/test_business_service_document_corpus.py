@@ -1,6 +1,7 @@
 import pytest
 
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
+from mcp_server.adapters.business_service.document_metadata_reader import BusinessServiceDocumentMetadataReader
 
 
 class _AsyncCursor:
@@ -71,6 +72,18 @@ def _matches(doc, key, expected):
 	if isinstance(expected, dict) and "$regex" in expected:
 		return True
 	return doc.get(key) == expected
+
+
+def test_metadata_reader_numeric_alias_regex_stays_vertical_agnostic():
+	pattern = BusinessServiceDocumentMetadataReader._alias_regex(
+		identifier="document 02",
+		query_hint="vendor agreement 02",
+	)
+
+	assert pattern == r"^0*2(?=[_ .-]|$)"
+	assert not any(term in pattern.lower() for term in ("vendor", "agreement", "contract", "case", "financial", "hr"))
+	assert BusinessServiceDocumentMetadataReader._alias_regex(identifier="2", query_hint="vendor agreement 02") is None
+	assert BusinessServiceDocumentMetadataReader._alias_regex(identifier="2", query_hint="document 02") == r"^0*2(?=[_ .-]|$)"
 
 
 @pytest.mark.asyncio

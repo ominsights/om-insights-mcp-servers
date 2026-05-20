@@ -22,8 +22,8 @@
     "Show me the indemnity provisions",
     "Find all references to the defendant in the order"
   ],
-  "selection_hint": "Use when the user wants to find, locate, or retrieve specific information from their uploaded documents. This is the foundational search tool — other tools depend on its output for analysis.",
-  "similar_tools_note": "document_analyzer builds on search results to provide summaries and analysis. Use document_search when the user wants raw passages; use document_analyzer when they want synthesized answers.",
+  "selection_hint": "Use when the user wants to find, locate, retrieve, or quote specific information from scoped or uploaded documents. Prefer this for direct passage lookup, clause lookup, exact terms, dates, amounts, names, or source evidence. Other scoped analysis tools may depend on its output, but select the more specific analysis/extraction tool when the user asks for synthesized assessment rather than passages.",
+  "similar_tools_note": "document_analyzer builds on search results to provide summaries and analysis. Use document_search when the user wants raw passages or exact source evidence; use document_analyzer or a specialized extraction tool when they want synthesized answers.",
   "output_format_hint": "Returns ranked text chunks with source document references and relevance scores.",
   "success_criteria": "Relevant passages returned that address the user's query.",
   "timeout_class": "standard",

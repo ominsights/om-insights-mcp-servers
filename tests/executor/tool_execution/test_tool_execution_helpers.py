@@ -1,5 +1,13 @@
+from mcp_server.executor.tool_execution.completion_logger import (
+	SLOW_EXECUTION_ERROR_MS,
+	SLOW_EXECUTION_WARNING_MS,
+)
+from mcp_server.executor.llm.constants import (
+	LLM_SLOW_ERROR_MS,
+	LLM_SLOW_WARNING_MS,
+)
 from mcp_server.executor.tool_execution.execution_log_sanitizer import ToolExecutionLogSanitizer
-from mcp_server.executor.tool_execution.input_normalization import strip_null_inputs
+from mcp_server.executor.tool_execution.input_normalization import apply_schema_defaults, strip_null_inputs
 from mcp_server.executor.tool_execution.timeout_policy import ToolExecutionTimeoutPolicy
 from mcp_server.models.tool import Tool
 
@@ -30,11 +38,35 @@ def test_strip_null_inputs_preserves_falsey_non_null_values():
 	assert strip_null_inputs(None) == {}
 
 
+def test_apply_schema_defaults_fills_only_missing_top_level_values():
+	schema = {
+		"type": "object",
+		"properties": {
+			"mode": {"type": "string", "default": "qa"},
+			"limit": {"type": "integer", "default": 10},
+			"query": {"type": "string"},
+		},
+	}
+
+	assert apply_schema_defaults({"query": "hello", "limit": 0}, schema) == {
+		"query": "hello",
+		"limit": 0,
+		"mode": "qa",
+	}
+
+
 def test_timeout_policy_uses_tool_timeout_class_and_falls_back_to_standard():
 	policy = ToolExecutionTimeoutPolicy({"fast": 1, "standard": 7, "slow": 30})
 
 	assert policy.timeout_for(_tool(timeout_class="fast")) == 1
 	assert policy.timeout_for(_tool(timeout_class="unknown")) == 7
+
+
+def test_slow_execution_thresholds_match_gateway_latency_budget():
+	assert SLOW_EXECUTION_WARNING_MS == 25000
+	assert SLOW_EXECUTION_ERROR_MS == 30000
+	assert LLM_SLOW_WARNING_MS == 25000
+	assert LLM_SLOW_ERROR_MS == 30000
 
 
 def test_log_sanitizer_hashes_raw_text_and_keeps_structural_metadata_only():
