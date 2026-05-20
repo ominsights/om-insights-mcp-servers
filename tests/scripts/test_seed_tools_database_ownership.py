@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.seed_tools import resolve_seed_database_name
+from scripts.seed_tools import _normalize_tool, resolve_seed_database_name
 
 
 def test_seed_tools_prefers_mcp_specific_database():
@@ -33,3 +33,79 @@ def test_seed_tools_allows_explicit_test_override_for_business_database():
         "BUSINESS_DATABASE": "business-service",
         "ALLOW_MCP_SEED_BUSINESS_DATABASE_FOR_TESTS": "true",
     }) == "business-service"
+
+
+def test_seed_tools_rejects_document_texts_without_small_document_cap():
+    tool = {
+        "slug": "bad_full_text_project_tool",
+        "name": "Bad Full Text Project Tool",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "document_ids": {"type": "array", "items": {"type": "string"}},
+                "project_id": {"type": "string"},
+            },
+        },
+        "implementation": {
+            "type": "template",
+            "prompt_template": "{query}\n{document_texts:}",
+            "output_normalization": {"source_document_ids_from_input": ["document_ids"]},
+        },
+    }
+
+    with pytest.raises(ValueError, match="document_ids.maxItems <= 3"):
+        _normalize_tool(tool)
+
+
+def test_seed_tools_allows_document_texts_for_small_explicit_document_lists():
+    tool = {
+        "slug": "small_full_text_tool",
+        "name": "Small Full Text Tool",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "document_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 3,
+                },
+                "project_id": {"type": "string"},
+            },
+        },
+        "implementation": {
+            "type": "template",
+            "prompt_template": "{query}\n{document_texts:}",
+            "output_normalization": {"source_document_ids_from_input": ["document_ids"]},
+        },
+    }
+
+    assert _normalize_tool(tool)["slug"] == "small_full_text_tool"
+
+
+def test_seed_tools_rejects_document_texts_hydrated_from_project_scope():
+    tool = {
+        "slug": "bad_project_full_text_tool",
+        "name": "Bad Project Full Text Tool",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "document_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 3,
+                },
+                "project_id": {"type": "string"},
+            },
+        },
+        "implementation": {
+            "type": "template",
+            "prompt_template": "{query}\n{document_texts:}",
+            "output_normalization": {"source_document_ids_from_input": ["project_id"]},
+        },
+    }
+
+    with pytest.raises(ValueError, match="must not hydrate document_texts from project_id"):
+        _normalize_tool(tool)
