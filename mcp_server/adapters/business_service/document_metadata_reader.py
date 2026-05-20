@@ -132,34 +132,32 @@ class BusinessServiceDocumentMetadataReader:
 
 	@staticmethod
 	def _alias_regex(*, identifier: str, query_hint: Optional[str]) -> Optional[str]:
-		"""Build a filename regex for numeric or numbered document aliases."""
+		"""Build a filename regex for explicit numeric document aliases.
+
+		This intentionally avoids domain vocabulary. MCP may hydrate explicit
+		identifiers, but it must not infer a business domain from query text.
+		"""
 		raw = (identifier or "").strip()
 		if not raw:
 			return None
 
 		query = (query_hint or "").lower()
 		number: Optional[int] = None
+		matched_reference = False
 		match = re.search(
-			r"\b(case\s+file|file|document|report|statement|packet|agreement|contract)\s+0*(\d{1,2})\b",
-			query,
+			r"\b(file|document|record|item|material|packet)\s+0*(\d{1,3})\b",
+			f"{raw} {query}",
 			flags=re.I,
 		)
 		if match:
 			number = int(match.group(2))
+			matched_reference = True
 		elif raw.isdigit():
 			number = int(raw)
 
 		if number is None:
 			return None
 
-		if "case file" in query:
-			return rf"^case[_ -]?file[_ -]?0*{number}(?=[_ .-]|$)"
-		if any(token in query for token in ("vendor", "agreement", "contract")):
-			return rf"^{number:02d}[_ -].*(vendor|agreement|contract)"
-		if any(token in query for token in ("financial", "statement")):
-			return rf"^{number:02d}[_ -].*(financial|statement)"
-		if any(token in query for token in ("policy", "incident", "hr")):
-			return rf"^{number:02d}[_ -].*(policy|incident|hr)"
-		if raw.isdigit():
+		if raw.isdigit() and not matched_reference:
 			return None
-		return rf"^0*{number}[_ -]"
+		return rf"^0*{number}(?=[_ .-]|$)"

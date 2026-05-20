@@ -128,3 +128,29 @@ class SearchStrategiesMixin:
 		except Exception as e:
 			current_logger().warning("Overview search failed", error=str(e))
 			return []
+
+	async def _coverage_search(self, query: str, business_id: str, missing_document_ids: List[str],
+			seen_ids: Optional[set] = None) -> List[Dict[str, Any]]:
+		"""Return one best-effort chunk for each missing scoped document."""
+		seen_ids = seen_ids or set()
+		results: List[Dict[str, Any]] = []
+		for document_id in missing_document_ids:
+			hits = await self._lexical_search(
+				query, business_id, 1, seen_ids=seen_ids, document_id=document_id
+			)
+			if not hits:
+				hits = await self._text_search(
+					query, business_id, 1, seen_ids=seen_ids, document_id=document_id
+				)
+			if not hits:
+				hits = await self._overview_search(
+					business_id, 1, document_id=document_id
+				)
+			for hit in hits[:1]:
+				chunk_key = hit.get("document_id", "") + str(hit.get("chunk_index", 0))
+				if chunk_key in seen_ids:
+					continue
+				hit["source"] = f"{hit.get('source') or 'unknown'}_coverage"
+				seen_ids.add(chunk_key)
+				results.append(hit)
+		return results

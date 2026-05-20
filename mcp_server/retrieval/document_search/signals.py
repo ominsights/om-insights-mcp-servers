@@ -8,6 +8,9 @@ from typing import List, Optional
 OVERVIEW_SIGNALS = {"all", "everything", "list", "overview", "every", "each", "documents", "docs", "files", "matters"}
 SCOPED_OVERVIEW_ACTIONS = {"summarize", "summary", "overview", "explain", "describe"}
 SCOPED_OVERVIEW_REFERENTS = {"all", "each", "every", "other", "them", "these", "those", "documents", "docs", "files"}
+SCOPED_OVERVIEW_PLURAL_REFERENTS = {"all", "each", "every", "documents", "docs", "files"}
+SCOPED_COVERAGE_ACTIONS = {"compare", "contrast", "list", "map", "inventory", "extract"}
+SCOPED_COVERAGE_REFERENTS = {"across", "between", "all", "each", "every", "documents", "docs", "files"}
 
 
 def is_overview_query(query: str) -> bool:
@@ -30,5 +33,13 @@ def is_scoped_multi_document_overview(query: str, document_ids: Optional[List[st
 		word.startswith("doc") for word in words
 	)
 	has_overview_action = bool(words & SCOPED_OVERVIEW_ACTIONS)
-	has_plural_reference = bool(words & SCOPED_OVERVIEW_REFERENTS)
+	has_plural_reference = bool(words & SCOPED_OVERVIEW_PLURAL_REFERENTS)
 	return has_document_reference and (has_overview_action or has_plural_reference)
+
+
+def is_scoped_multi_document_coverage_query(query: str, document_ids: Optional[List[str]]) -> bool:
+	"""Detect requests that need at least one evidence hit per selected document."""
+	if not document_ids or len(document_ids) <= 1:
+		return False
+	words = set(re.findall(r"\w+", query.lower()))
+	return bool(words & SCOPED_COVERAGE_ACTIONS) and bool(words & SCOPED_COVERAGE_REFERENTS)

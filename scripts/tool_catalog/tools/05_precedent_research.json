@@ -27,7 +27,7 @@
   "similar_tools_note": "document_search finds passages in uploaded documents; precedent_research provides external legal authority and case law analysis. Use legal_risk_analyzer to assess how adverse precedent affects the client's position.",
   "output_format_hint": "Returns structured research with citations in Indian format (Party v Party, (Year) Volume Reporter Page), ratio decidendi, and practical implications.",
   "success_criteria": "Relevant, verifiable Indian precedents cited with correct format. Clear ratio decidendi and application to the matter.",
-  "timeout_class": "standard",
+  "timeout_class": "slow",
   "side_effect": "read",
   "icon": "book-open",
   "display_order": 5,
@@ -58,9 +58,9 @@
   "implementation": {
     "type": "template",
     "system_prompt": "You are a senior Indian legal researcher with 20 years of experience across the Supreme Court of India, High Courts, and various tribunals. You cite using Indian citation format (AIR, SCC, SCR). You distinguish ratio decidendi from obiter dicta. You reference specific paragraphs of judgments. You cover Supreme Court, High Courts, and tribunals as appropriate. You always note if a judgment has been overruled, distinguished, or doubted by a later bench. You are rigorous about citation accuracy — cite only real, verifiable judgments.",
-    "prompt_template": "{query}\n\nOptional scoped context from user-selected documents:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nProvide your research analysis with:\n1. Most relevant precedents (with full Indian citation: Party v Party, (Year) Volume Reporter Page)\n2. Ratio decidendi of each cited case\n3. How it applies to the issue or scoped matter, if scoped context was provided\n4. Any distinguishing factors\n5. Relevant statutory provisions (with section numbers)\n6. Practical implications for the advocate\n\nCite only real, verifiable Indian judgments. If no scoped context was provided, answer the legal research question generally and do not imply that uploaded documents were reviewed. If you cannot find a directly applicable precedent, say so clearly rather than inventing citations.",
+    "prompt_template": "{query}\n\nOptional scoped context from user-selected documents:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nProvide a concise research note with:\n1. 3-5 most relevant precedents (with full Indian citation: Party v Party, (Year) Volume Reporter Page)\n2. One-sentence ratio decidendi for each cited case\n3. How it applies to the issue or scoped matter, if scoped context was provided\n4. Key distinguishing factors\n5. Relevant statutory provisions (with section numbers)\n6. Practical implications for the advocate\n\nCite only real, verifiable Indian judgments. If no scoped context was provided, answer the legal research question generally and do not imply that uploaded documents were reviewed. If you cannot find a directly applicable precedent, say so clearly rather than inventing citations.",
     "model": "gpt-4.1-mini",
-    "max_tokens": 4000,
+    "max_tokens": 1600,
     "temperature": 0.3
   },
   "requires": [],

@@ -14,6 +14,7 @@ def _tool(
 	*,
 	side_effect: Literal["none", "read", "write", "external_read", "external_write"] = "read",
 	timeout_class: str = "standard",
+	input_schema: dict | None = None,
 ) -> Tool:
 	return Tool(
 		tool_id="tool_1",
@@ -22,7 +23,7 @@ def _tool(
 		description="A test tool",
 		short_description="Test",
 		category="analysis",
-		input_schema={"type": "object", "properties": {}},
+		input_schema=input_schema or {"type": "object", "properties": {}},
 		output_schema=None,
 		implementation={"type": "native", "handler": "test_handler"},
 		selection_hint=None,
@@ -88,6 +89,15 @@ class _RecordingExecutor:
 		raise AssertionError("duplicate write should not execute")
 
 
+class _CapturingExecutor:
+	def __init__(self):
+		self.input_data = None
+
+	async def execute(self, tool, context, input_data) -> ExecutionResult:
+		self.input_data = input_data
+		return ExecutionResult.success_result({})
+
+
 @pytest.mark.asyncio
 async def test_tool_executor_enforces_timeout_class():
 	executions = _ExecutionsCollection()
@@ -139,3 +149,31 @@ async def test_tool_executor_blocks_duplicate_write_with_idempotency_key():
 	assert result.error_code == "DUPLICATE_IDEMPOTENCY_KEY"
 	assert impl.called is False
 	assert executions.inserted == []
+
+
+@pytest.mark.asyncio
+async def test_tool_executor_applies_schema_defaults_before_execution():
+	executions = _ExecutionsCollection()
+	db = _DB(executions)
+	tool = _tool(input_schema={
+		"type": "object",
+		"properties": {
+			"query": {"type": "string"},
+			"analysis_type": {"type": "string", "default": "qa"},
+		},
+	})
+	catalog = _Catalog(tool)
+	impl = _CapturingExecutor()
+
+	executor = ToolExecutor(
+		db=cast(Any, db),
+		native_executor=cast(ToolImplementationExecutorProtocol, impl),
+		tool_catalog=cast(ToolCatalogProtocol, catalog),
+		analytics_recorder=cast(Any, _AnalyticsRecorder()),
+	)
+
+	result = await executor.execute("test_tool", business_id="biz-1", input_data={"query": "hello"})
+
+	assert result.success is True
+	assert impl.input_data == {"query": "hello", "analysis_type": "qa"}
+	assert executions.inserted[0]["input"]["analysis_type"] == "qa"

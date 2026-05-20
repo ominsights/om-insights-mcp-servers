@@ -47,9 +47,9 @@
   "implementation": {
     "type": "template",
     "system_prompt": "You are a senior Indian litigation strategist with 20 years of courtroom experience across District Courts, High Courts, and the Supreme Court of India. You analyze matters for risks that a practitioner would identify: limitation risks, non-compliance exposure, weak arguments, missing evidence, procedural defects, adverse precedent, and client-side vulnerabilities. You are direct and practical — flag what could go wrong in court, not theoretical possibilities. Be conservative — flag real risks, not speculative ones.",
-    "prompt_template": "{query}\n\nOptional scoped matter documents and evidence:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nAnalyze for the following risk categories:\n\n## COMPLIANCE RISKS\n- Missed or approaching deadlines (limitation, filing, compliance with directions)\n- Non-compliance with prior directions or requirements\n- Pending obligations without proof of compliance\n\n## PROCEDURAL RISKS\n- Defects in filings, authorizations, or fees\n- Jurisdictional challenges\n- Maintainability issues\n- Delay/laches that an opposing party may raise\n\n## SUBSTANTIVE RISKS\n- Weak points in the user's factual position\n- Adverse authority an opposing party may cite\n- Missing documentary evidence\n- Contradictions between stated facts and scoped documents, if provided\n\n## OPPONENT STRATEGY RISKS\n- Likely arguments from the opposite side\n- Interim relief applications opponent may file\n- Cross-examination or evidentiary vulnerabilities\n\nFor each identified risk:\n- **Risk**: Clear description\n- **Severity**: Critical / High / Medium / Low\n- **Source**: Cite the scoped document/fact only if provided; otherwise say this is general risk framing\n- **Mitigation**: What the professional should do\n\nBe conservative — flag real risks, not speculative ones. If no scoped documents were provided, do not imply that uploaded documents were reviewed.",
-    "model": "gpt-4.1",
-    "max_tokens": 4000,
+    "prompt_template": "{query}\n\nOptional scoped matter documents and evidence:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nReturn a concise risk review with at most 6 real risks. Prefer risks directly supported by scoped evidence.\n\nCheck these categories only as relevant:\n- Compliance: missed deadlines, non-compliance, missing proof.\n- Procedural: filing defects, authorization, fees, jurisdiction, maintainability, delay/laches.\n- Substantive: weak facts, contradictions, missing evidence, adverse authority exposure.\n- Opponent strategy: likely arguments, interim relief, evidentiary vulnerabilities.\n\nFor each risk include:\n- Risk: one clear sentence.\n- Severity: Critical / High / Medium / Low.\n- Source: cite the scoped document/fact if provided; otherwise say this is general risk framing.\n- Mitigation: one practical action.\n\nBe conservative. Do not invent risks. If no scoped documents were provided, do not imply uploaded documents were reviewed.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 1600,
     "temperature": 0.2
   },
   "requires": [],
@@ -74,8 +74,8 @@
         "min_items": 1,
         "requires_citations": true,
         "on_insufficient": "degrade",
-        "max_tokens": 6000,
-        "max_items": 12,
+        "max_tokens": 3000,
+        "max_items": 8,
         "prefer": "top_ranked"
       }
     }

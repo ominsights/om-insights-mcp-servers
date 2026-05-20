@@ -21,10 +21,12 @@
     "What are the compliance deadlines in this order?",
     "List the obligations imposed on the petitioner",
     "What did the court direct regarding costs?",
-    "Identify the operative portion of this judgment"
+    "Identify the operative portion of this judgment",
+    "What must we do before the next date under this order?",
+    "List any filing, service, production, payment, appearance, or compliance tasks from the selected order"
   ],
-  "selection_hint": "Use when the user has uploaded an Indian court order (interim or final) and wants to extract specific directions, obligations, timelines, or compliance requirements. Best for orders from District Courts, High Courts, Supreme Court, or tribunals.",
-  "similar_tools_note": "document_analyzer provides general summaries; this tool specifically extracts actionable obligations and directions from court orders with legal precision. Use legal_risk_analyzer to assess risks arising from these obligations.",
+  "selection_hint": "Use when the user has uploaded or selected an Indian court/tribunal order and asks what must be done, filed, served, produced, paid, complied with, or attended to under that order. Prefer this over generic document analysis for operative directions, party obligations, timelines, conditions, and consequences of non-compliance. Do not use for unscoped general legal research.",
+  "similar_tools_note": "document_analyzer provides general summaries; this tool specifically extracts actionable obligations and directions from court orders with legal precision. legal_readiness_augmentation is preferred when the user asks for an overall hearing-readiness or missing-input checklist across matter documents.",
   "output_format_hint": "Returns structured list of obligations with party, direction, timeline, source paragraph, and compliance status.",
   "success_criteria": "All operative directions accurately extracted with correct attribution to source paragraphs. No invented directions.",
   "timeout_class": "slow",
@@ -58,8 +60,7 @@
       }
     },
     "required": [
-      "query",
-      "document_ids"
+      "query"
     ]
   },
   "output_schema": {
@@ -75,6 +76,7 @@
       },
       "degradation_level": {
         "type": "string",
+        "default": "none",
         "enum": [
           "none",
           "partial",
@@ -284,7 +286,46 @@
     "prompt_template": "{query}\n\nDocument excerpts from the scoped order PDFs:\n{evidence_chunks:}\n\nResolved order document text:\n{document_texts:}\n\n{document_text:}\n\nIf the resolved document text contains only errors or no order content, return valid JSON with status \"failed\", degradation_level \"full\", degraded_reason explaining that no document content was available, and candidates [].",
     "model": "gpt-4.1",
     "max_tokens": 4000,
-    "temperature": 0.1
+    "temperature": 0.1,
+    "output_normalization": {
+      "candidate_collection": "candidates",
+      "source_document_ids_from_input": ["document_ids", "document_id"],
+      "list_fields": ["source_refs", "source_document_ids"],
+      "field_aliases": {
+        "description": ["direction", "obligation", "lawyer_action"],
+        "source_refs": ["source_paragraph", "source_ref", "source"],
+        "responsible_party": ["party"],
+        "relevance": ["client_role"]
+      },
+      "default_fields": {
+        "confidence": 0.6,
+        "reasoning_summary": "Extracted from the scoped source text."
+      },
+      "enum_defaults": {
+        "obligation_kind": "other",
+        "priority": "normal"
+      },
+      "enum_keyword_rules": {
+        "obligation_kind": [
+          {"value": "filing", "terms": ["file", "affidavit", "reply", "written statement"], "source_fields": ["obligation_kind", "description", "direction", "lawyer_action", "non_compliance_risk"]},
+          {"value": "costs_payment", "terms": ["cost"], "source_fields": ["obligation_kind", "description", "direction", "lawyer_action", "non_compliance_risk"]},
+          {"value": "payment", "terms": ["pay", "payment"], "source_fields": ["obligation_kind", "description", "direction", "lawyer_action", "non_compliance_risk"]},
+          {"value": "appearance", "terms": ["appear", "attendance", "investigating officer"], "source_fields": ["obligation_kind", "description", "direction", "lawyer_action", "non_compliance_risk"]},
+          {"value": "production", "terms": ["produce", "bring", "document", "invoice"], "source_fields": ["obligation_kind", "description", "direction", "lawyer_action", "non_compliance_risk"]},
+          {"value": "deposit", "terms": ["deposit", "bond", "surety"], "source_fields": ["obligation_kind", "description", "direction", "lawyer_action", "non_compliance_risk"]},
+          {"value": "compliance", "terms": ["comply", "status quo", "condition"], "source_fields": ["obligation_kind", "description", "direction", "lawyer_action", "non_compliance_risk"]}
+        ]
+      },
+      "truncate_fields": {
+        "description": 1000,
+        "lawyer_action": 80,
+        "urgency_reason": 300,
+        "non_compliance_risk": 300,
+        "reasoning_summary": 300,
+        "condition": 300,
+        "proof_required": 300
+      }
+    }
   },
   "requires": [
     "evidence_chunks"

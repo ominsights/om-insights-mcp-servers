@@ -161,6 +161,111 @@ def create_structured_tool() -> Tool:
     return tool
 
 
+def create_readiness_tool() -> Tool:
+    tool = create_test_tool(prompt_template="{query}", system_prompt="Return JSON")
+    tool.slug = "structured_section_tool"
+    tool.name = "structured_section_tool"
+    tool.input_schema = {
+        "type": "object",
+        "properties": {"query": {"type": "string"}},
+        "required": ["query"],
+    }
+    tool.output_schema = {
+        "type": "object",
+        "properties": {
+            "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+            "degradation_level": {"type": "string", "enum": ["none", "partial", "full"]},
+            "sections": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "section_key": {"type": "string", "enum": ["next_hearing_preparation"]},
+                        "title": {"type": "string"},
+                        "content": {"type": "string", "minLength": 1},
+                        "source_refs": {"type": "array", "items": {"type": "string"}},
+                        "trust_state": {"type": "string"},
+                        "confidence": {"type": "string"},
+                    },
+                    "required": ["section_key", "title", "content", "source_refs", "trust_state", "confidence"],
+                },
+            },
+        },
+        "required": ["status", "degradation_level", "sections"],
+    }
+    tool.implementation = {
+        "type": "template",
+        "prompt_template": "{query}",
+        "system_prompt": "Return JSON",
+        "enforce_output_schema": True,
+        "output_normalization": {"legacy_sections_from_schema": True},
+    }
+    return tool
+
+
+def create_order_obligation_tool() -> Tool:
+    tool = create_structured_tool()
+    tool.slug = "structured_candidate_tool"
+    tool.name = "structured_candidate_tool"
+    tool.output_schema = {
+        "type": "object",
+        "properties": {
+            "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+            "degradation_level": {"type": "string"},
+            "candidates": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "description": {"type": "string", "minLength": 1},
+                        "lawyer_action": {"type": ["string", "null"], "maxLength": 80},
+                        "obligation_kind": {
+                            "type": ["string", "null"],
+                            "enum": ["filing", "payment", "appearance", "production", "compliance", "deposit", "costs_payment", "other", None],
+                        },
+                        "responsible_party": {"type": ["string", "null"]},
+                        "relevance": {"type": ["string", "null"], "enum": ["our_side", "opponent_side", "both", "unclear", None]},
+                        "source_document_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                        "source_refs": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+                        "confidence": {"type": "number"},
+                        "reasoning_summary": {"type": "string", "minLength": 1},
+                    },
+                    "required": ["description", "source_document_ids", "source_refs", "confidence", "reasoning_summary"],
+                    "additionalProperties": True,
+                },
+            },
+        },
+        "required": ["status", "degradation_level", "candidates"],
+    }
+    tool.implementation["output_normalization"] = {
+        "candidate_collection": "candidates",
+        "source_document_ids_from_input": ["document_ids", "document_id"],
+        "list_fields": ["source_refs", "source_document_ids"],
+        "field_aliases": {
+            "description": ["direction", "obligation", "lawyer_action"],
+            "source_refs": ["source_paragraph", "source_ref", "source"],
+            "responsible_party": ["party"],
+            "relevance": ["client_role"],
+        },
+        "default_fields": {
+            "confidence": 0.6,
+            "reasoning_summary": "Extracted from the scoped source text.",
+        },
+        "enum_defaults": {"obligation_kind": "other"},
+        "enum_keyword_rules": {
+            "obligation_kind": [
+                {
+                    "value": "filing",
+                    "terms": ["file", "affidavit", "reply", "written statement"],
+                    "source_fields": ["obligation_kind", "description", "direction", "lawyer_action"],
+                }
+            ]
+        },
+        "truncate_fields": {"description": 1000, "lawyer_action": 80},
+    }
+    return tool
+
+
 @pytest.fixture
 def mock_llm_client():
     """Create mock LLM client."""
@@ -351,6 +456,90 @@ class TestTemplateExecutor:
             )
 
         assert exc_info.value.error_code == "OUTPUT_SCHEMA_VALIDATION_FAILED"
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_applies_declared_defaults(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema["properties"]["degradation_level"]["default"] = "none"
+        llm = MockLLMClient('{"status":"completed","candidates":[]}')
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Extract"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["degradation_level"] == "none"
+        assert '"degradation_level": "none"' in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_normalizes_status_alias(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema["properties"]["status"]["enum"] = ["completed", "partial", "failed"]
+        llm = MockLLMClient('{"status":"ok","degradation_level":"none","candidates":[]}')
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Extract"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["status"] == "completed"
+        assert '"status": "completed"' in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_readiness_legacy_section_output_is_wrapped_in_schema_envelope(self, input_resolver_registry):
+        llm = MockLLMClient(
+            '{"next_hearing_preparation":{"required_to_bring":["Original invoices","Board authorization"],'
+            '"hearing_date":"2026-07-05","source_refs":["order.pdf page 2"]}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            create_readiness_tool(),
+            {"business_id": "test_business"},
+            {"query": "Prepare readiness"},
+        )
+
+        structured = result.data["structured_data"]
+        assert structured["status"] == "completed"
+        assert structured["degradation_level"] == "none"
+        assert structured["sections"][0]["section_key"] == "next_hearing_preparation"
+        assert structured["sections"][0]["source_refs"] == ["order.pdf page 2"]
+        assert "Original invoices" in structured["sections"][0]["content"]
+        assert '"sections"' in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_order_obligation_legacy_candidate_fields_are_normalized(self, input_resolver_registry):
+        llm = MockLLMClient(
+            '{"status":"ok","degradation_level":"none","candidates":[{'
+            '"direction":"Affidavit in reply shall be filed within ten days.",'
+            '"lawyer_action":"File affidavit in reply to I.A. No. 2 within 10 days from order date",'
+            '"party":"defendant","client_role":"opponent_side","obligation_kind":"file_affidavit",'
+            '"source":"Page 2, para 7"}]}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            create_order_obligation_tool(),
+            {"business_id": "test_business"},
+            {"query": "Extract obligations", "document_ids": ["order-1"]},
+        )
+
+        candidate = result.data["structured_data"]["candidates"][0]
+        assert result.data["structured_data"]["status"] == "completed"
+        assert candidate["description"] == "Affidavit in reply shall be filed within ten days."
+        assert candidate["source_document_ids"] == ["order-1"]
+        assert candidate["source_refs"] == ["Page 2, para 7"]
+        assert candidate["responsible_party"] == "defendant"
+        assert candidate["relevance"] == "opponent_side"
+        assert candidate["obligation_kind"] == "filing"
+        assert candidate["confidence"] == 0.6
+        assert '"description": "Affidavit in reply shall be filed within ten days."' in result.data["response"]
 
 
 class TestInputResolverRegistry:

@@ -11,7 +11,11 @@ from .observability import current_logger, logger, query_log_meta
 from .scoring import normalize_limit, optional_text, optional_text_list
 from .scope_resolver import ScopeResolverMixin
 from .search_strategies import SearchStrategiesMixin
-from .signals import is_overview_query, is_scoped_multi_document_overview
+from .signals import (
+	is_overview_query,
+	is_scoped_multi_document_coverage_query,
+	is_scoped_multi_document_overview,
+)
 
 
 class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToolHandlerBase):
@@ -99,6 +103,7 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 			scoped_document_ids = project_document_ids
 
 		is_overview = is_overview_query(query) or is_scoped_multi_document_overview(query, scoped_document_ids)
+		coverage_requested = is_scoped_multi_document_coverage_query(query, scoped_document_ids)
 		results: List[Dict[str, Any]] = []
 		strategy_used = "none"
 		search_metrics = {
@@ -106,10 +111,12 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 			"text_hit_count": 0,
 			"lexical_hit_count": 0,
 			"overview_hit_count": 0,
+			"coverage_hit_count": 0,
 			"vector_top_score": None,
 			"text_top_score": None,
 			"lexical_top_score": None,
 			"overview_requested": is_overview,
+			"coverage_requested": coverage_requested,
 		}
 
 		if document_id:
@@ -189,6 +196,28 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 					strategy_used = "overview"
 					current_logger().info("Overview fallback returned results", count=len(overview_results))
 
+			if coverage_requested and scoped_document_ids:
+				covered_document_ids = {str(result.get("document_id") or "").strip() for result in results}
+				missing_document_ids = [
+					doc_id for doc_id in scoped_document_ids
+					if str(doc_id or "").strip() and doc_id not in covered_document_ids
+				]
+				if missing_document_ids:
+					seen_ids = {r["document_id"] + str(r["chunk_index"]) for r in results}
+					coverage_results = await self._coverage_search(
+						query, business_id, missing_document_ids, seen_ids=seen_ids
+					)
+					search_metrics["coverage_hit_count"] = len(coverage_results)
+					if coverage_results:
+						results = _merge_coverage_results(results, coverage_results, limit)
+						strategy_used = "hybrid_coverage" if strategy_used != "none" else "coverage"
+						current_logger().info(
+							"Coverage search topped up scoped documents",
+							count=len(coverage_results),
+							missing_document_count=len(missing_document_ids),
+							**query_log_meta(query),
+						)
+
 		results = results[:limit]
 		current_logger().info("Document search complete", strategy=strategy_used, total=len(results), **query_log_meta(query),
 					business_id=business_id, document_id=document_id, project_id=project_id,
@@ -209,3 +238,41 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 								   "project_document_count": len(project_document_ids or [])})
 		return {"results": results, "total": len(results), **query_log_meta(query), "search_strategy": strategy_used,
 				**scope_metadata}
+
+
+def _merge_coverage_results(
+	results: List[Dict[str, Any]],
+	coverage_results: List[Dict[str, Any]],
+	limit: int,
+) -> List[Dict[str, Any]]:
+	"""Preserve targeted ranking while guaranteeing coverage top-ups fit."""
+	if not coverage_results:
+		return results[:limit]
+	coverage_keys = {
+		(result.get("document_id", ""), result.get("chunk_index", 0))
+		for result in coverage_results
+	}
+	base_limit = max(0, limit - len(coverage_keys))
+	merged: List[Dict[str, Any]] = []
+	seen_keys: set[tuple[Any, Any]] = set()
+	for result in results[:base_limit]:
+		key = (result.get("document_id", ""), result.get("chunk_index", 0))
+		if key in seen_keys:
+			continue
+		seen_keys.add(key)
+		merged.append(result)
+	for result in coverage_results:
+		key = (result.get("document_id", ""), result.get("chunk_index", 0))
+		if key in seen_keys:
+			continue
+		seen_keys.add(key)
+		merged.append(result)
+	for result in results[base_limit:]:
+		if len(merged) >= limit:
+			break
+		key = (result.get("document_id", ""), result.get("chunk_index", 0))
+		if key in seen_keys or key in coverage_keys:
+			continue
+		seen_keys.add(key)
+		merged.append(result)
+	return merged[:limit]
