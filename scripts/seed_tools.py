@@ -130,7 +130,31 @@ def _normalize_tool(tool: dict) -> dict:
 	normalized.setdefault("created_at", _NOW)
 	normalized.setdefault("updated_at", _NOW)
 	normalized.setdefault("created_by", "system")
+	_validate_tool_scope_contract(normalized)
 	return normalized
+
+
+def _validate_tool_scope_contract(tool: dict) -> None:
+	"""Reject seeded tools that could full-text hydrate broad project scope."""
+	implementation = tool.get("implementation") or {}
+	prompt_template = str(implementation.get("prompt_template") or "")
+	if "{document_texts" not in prompt_template:
+		return
+	properties = ((tool.get("input_schema") or {}).get("properties") or {})
+	document_ids_schema = properties.get("document_ids") or {}
+	max_items = document_ids_schema.get("maxItems")
+	output_normalization = implementation.get("output_normalization") or {}
+	full_text_input_sources = set(output_normalization.get("source_document_ids_from_input") or [])
+	if max_items is None or int(max_items or 0) > 3:
+		raise ValueError(
+			f"Tool '{tool.get('slug')}' uses document_texts and must cap document_ids.maxItems <= 3. "
+			"Project/matter-scale tools should use evidence_chunks instead of full document text."
+		)
+	if "project_id" in full_text_input_sources:
+		raise ValueError(
+			f"Tool '{tool.get('slug')}' must not hydrate document_texts from project_id. "
+			"Project scope belongs on evidence_chunks provider calls."
+		)
 
 
 TOOLS: list[dict] = load_tool_catalog()

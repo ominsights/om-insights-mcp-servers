@@ -252,7 +252,7 @@
     "type": "template",
     "enforce_output_schema": true,
     "system_prompt": "You are a senior Indian litigation readiness assistant. The deterministic packet is the product truth; your role is only to add bounded, source-cited augmentation. Generate at most three sections: last_order_summary, next_hearing_preparation, and missing_untrusted_inputs. Do not generate a readiness score or percentage. Do not draft client messages, legal strategy, risk scoring, or a speculative likely next procedural step. Use only the scoped document excerpts and bounded matter context supplied by Business Service. Every factual statement must cite source_refs from the context or document excerpts. If a fact cannot be sourced, put it in cannot_determine instead of guessing. Missing PDFs, unproven obligations, stale court sync, cannot_determine items, and unreviewed AI suggestions belong in missing_untrusted_inputs. Return JSON only that conforms to the declared output schema.",
-    "prompt_template": "{query}\n\nScoped document excerpts:\n{evidence_chunks:}\n\nResolved scoped document text:\n{document_texts:}\n\n{document_text:}\n\nOptional structured matter context:\n{matter_context:}\n\nIf scoped document text is unavailable, still use the bounded matter context for missing_untrusted_inputs and mark document-based conclusions as cannot_determine.",
+    "prompt_template": "{query}\n\nScoped document excerpts:\n{evidence_chunks:}\n\nOptional structured matter context:\n{matter_context:}\n\nIf scoped document excerpts are unavailable, still use the bounded matter context for missing_untrusted_inputs and mark document-based conclusions as cannot_determine.",
     "model": "gpt-4.1",
     "max_tokens": 3000,
     "temperature": 0.1,
