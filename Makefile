@@ -39,6 +39,12 @@ test: ## Run the MCP test suite
 verify: ## Verify core app helpers import without starting the server
 	@bash -lc '$(LOAD_ENV); $(PYTHON) -c "from mcp_server.app import normalize_transport; assert normalize_transport('\''http'\'') == '\''streamable-http'\''; print('\''mcp-server import smoke passed'\'')"'
 
+docker-build: ## Build the MCP Server container image
+	@./scripts/build_image.sh
+
+release-check: test verify docker-build ## Run the local pre-deploy release gate
+	@echo '$(GREEN)[✓] Release gate passed$(RESET)'
+
 seed-tools: ## Seed local MCP tool definitions into MongoDB
 	@bash -lc '$(LOAD_ENV); $(PYTHON) -m scripts.seed_tools'
 
@@ -47,4 +53,4 @@ clean: ## Remove local caches and build artifacts
 	@find . -type d -name "__pycache__" -prune -exec rm -rf {} + 2>/dev/null || true
 	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
-.PHONY: help setup-codeartifact install install-local-shared run test verify seed-tools clean
+.PHONY: help setup-codeartifact install install-local-shared run test verify docker-build release-check seed-tools clean
