@@ -16,6 +16,9 @@ For full local startup, prefer the workspace-root launcher:
 
 Local secrets are loaded from the workspace-root `.env.local` by `start_all.sh`. This repo's `.env.example` is reference-only for standalone or CI setup.
 
+Before a container release, run `make setup-codeartifact` and `make release-check`.
+The image build uses the configured pip index as a Docker BuildKit secret.
+
 ## Documentation
 
 - Architecture: [docs/MCP_SERVER_ARCHITECTURE.md](docs/MCP_SERVER_ARCHITECTURE.md)
