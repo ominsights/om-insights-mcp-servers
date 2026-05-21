@@ -4,11 +4,13 @@ version = "0.1.0"
 description = "MCP servers for OM Insights"
 requires-python = ">=3.11"
 dependencies = [
+    "ominsights-shared==0.6.7",
     "python-dotenv==1.2.2",
     "mcp==1.27.0",
     "starlette==0.49.3",
     "uvicorn==0.46.0",
     "httpx==0.28.1",
+    "idna==3.15",
     "pydantic==2.13.3",
     "pydantic-settings==2.14.0",
     "PyYAML==6.0.3",
