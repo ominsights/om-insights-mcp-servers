@@ -16,6 +16,10 @@ For full local startup, prefer the workspace-root launcher:
 
 Local secrets are loaded from the workspace-root `.env.local` by `start_all.sh`. This repo's `.env.example` is reference-only for standalone or CI setup.
 
+Runtime installs use `requirements.txt`. Keep `pyproject.toml` dependency
+metadata aligned for editable/package consumers; do not reintroduce a second
+lockfile unless the repo moves to a `uv sync` workflow.
+
 Before a container release, run `make setup-codeartifact` and `make release-check`.
 The image build uses the configured pip index as a Docker BuildKit secret.
 
