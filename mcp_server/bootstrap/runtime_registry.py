@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from mcp_server.bootstrap.state import runtime_state
-from mcp_server.catalog.protocols import ToolCatalogProtocol
+from mcp_server.tool_catalog.protocols import ToolCatalogProtocol
 from mcp_server.executor.protocols import ToolExecutorProtocol
 
 

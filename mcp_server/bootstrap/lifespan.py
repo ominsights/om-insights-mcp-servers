@@ -68,11 +68,13 @@ async def server_lifespan(server: FastMCP):
 			startup_probe_enabled=settings.retrieval.embedding.startup_probe_enabled,
 		)
 
-		from mcp_server.catalog.analytics import ToolAnalyticsRecorder
-		from mcp_server.catalog.tool_catalog import ToolCatalog
+		from mcp_server.tool_catalog.analytics import ToolAnalyticsRecorder
+		from mcp_server.tool_catalog.facade import ToolCatalog
+		from mcp_server.tool_catalog.repository import MongoToolCatalogRepository
 
+		tool_catalog_repository = MongoToolCatalogRepository(mcp_db)
 		tool_catalog = ToolCatalog(
-			mcp_db,
+			tool_catalog_repository,
 			redis_client=runtime_state.redis_client,
 			cache_ttl_seconds=settings.catalog.cache_ttl_seconds,
 		)
@@ -89,7 +91,7 @@ async def server_lifespan(server: FastMCP):
 			native_executor=native_executor,
 			template_executor=template_executor,
 			tool_catalog=tool_catalog,
-			analytics_recorder=ToolAnalyticsRecorder(tool_catalog.collection),
+			analytics_recorder=ToolAnalyticsRecorder(tool_catalog_repository),
 			timeout_seconds_by_class=settings.execution.timeouts_seconds,
 		)
 		set_tool_executor(tool_executor)

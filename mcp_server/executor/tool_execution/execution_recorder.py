@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from mcp_server.catalog.analytics import ToolAnalyticsRecorder
+from mcp_server.tool_catalog.analytics import ToolAnalyticsRecorder
 from mcp_server.executor.tool_execution.completion_logger import ToolExecutionCompletionLogger
 from mcp_server.executor.tool_execution.execution_log_writer import ToolExecutionLogWriter
 from mcp_server.models.execution_result import ExecutionResult

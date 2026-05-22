@@ -48,9 +48,10 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Mongo target selection | `mcp_server/bootstrap/database.py` |
 | Tool catalog Redis setup | `mcp_server/bootstrap/redis.py` |
 | CLI/import entrypoint | `mcp_server/app.py` |
-| Tool catalog | `mcp-server.tools` via `ToolCatalog` |
-| Tool catalog process/Redis cache coordination | `catalog/cache.py` |
-| Tool analytics counters | `catalog/analytics.py` through `ToolAnalyticsRecorder` |
+| Tool catalog read/filter facade | `tool_catalog/facade.py` |
+| Tool catalog storage and analytics counter store | `tool_catalog/repository.py` over `mcp-server.tools` |
+| Tool catalog process/Redis cache coordination | `tool_catalog/cache.py` |
+| Tool analytics counters | `tool_catalog/analytics.py` through `ToolAnalyticsRecorder` |
 | Tool execution logs | `mcp-server.tool_executions` via `executor/tool_execution/execution_log_writer.py` |
 | Current document corpus | `BusinessServiceDocumentCorpus` method adapter over Business Service Mongo collections |
 | Tool execution gateway | `executor/tool_executor.py` |
@@ -83,7 +84,7 @@ Protocols live beside their domain:
 
 | Domain | Protocol Module |
 |---|---|
-| Tool catalog | `catalog/protocols.py` |
+| Tool catalog | `tool_catalog/protocols.py` |
 | Tool executor facades | `executor/protocols.py` |
 | Input resolvers | `executor/resolvers/protocols.py` |
 | Native handlers | `executor/handlers/protocols.py` |
@@ -166,7 +167,7 @@ Owned MCP stores stay in their owning domains for now:
 
 | Store | Current owner | Extract only when |
 |---|---|---|
-| `mcp-server.tools` | `catalog/` | A second storage backend appears, catalog persistence duplicates outside `catalog/`, or evidence graph/tool families need a dedicated catalog repository boundary. |
+| `mcp-server.tools` | `tool_catalog/repository.py` behind `ToolCatalogRepositoryProtocol` / `ToolAnalyticsStoreProtocol` | A second storage backend appears or the catalog becomes a separate service. Do not expose raw collection handles from the facade/protocol. |
 | `mcp-server.tool_executions` | `executor/tool_execution/` | Execution-log retention/indexing rules duplicate across domains, or evidence graph adds 2+ MCP-owned execution/evidence collections. |
 
 ## Horizontal Scaling Rules
@@ -189,7 +190,7 @@ Owned MCP stores stay in their owning domains for now:
 | New input reference resolver | `executor/resolvers/` plus `ResolverContainer` |
 | New external evidence provider | provider adapter under `adapters/{provider}/`, provider tool metadata in `scripts/tool_catalog/tools/*.json`, and CE evidence-planning support; keep source choice in CE, not resolvers |
 | New tool implementation type | `models/tool.py`, executor implementation, DI wiring, seed validation, tests |
-| New catalog/cache/analytics behavior | `catalog/` and bootstrap/catalog tests |
+| New tool-catalog read/cache/analytics behavior | `tool_catalog/` plus bootstrap/tool-catalog tests |
 
 ## Verification
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from mcp_server.catalog.protocols import ToolCatalogProtocol
+from mcp_server.tool_catalog.protocols import ToolCatalogProtocol
 from mcp_server.exceptions import ToolDisabledError, ToolNotFoundError
 from mcp_server.models.tool import Tool
 
