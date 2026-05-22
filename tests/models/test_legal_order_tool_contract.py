@@ -95,6 +95,36 @@ def test_precedent_research_requires_provider_backed_authorities_and_optionally_
 	assert evidence_contract["on_insufficient"] == "degrade"
 
 
+def test_legal_research_query_builder_bounds_provider_result_limit():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_research_query_builder")
+	result_limit_schema = tool["output_schema"]["properties"]["result_limit"]
+	assert result_limit_schema["maximum"] == 8
+	assert "result_limit must be between 1 and 8" in tool["implementation"]["prompt_template"]
+	assert tool["implementation"]["output_normalization"]["numeric_bounds"]["result_limit"] == {
+		"minimum": 1,
+		"maximum": 8,
+		"integer": True,
+	}
+	assert tool["implementation"]["output_normalization"]["enum_aliases"]["court_level"]["supreme court"] == "supreme_court"
+	assert tool["implementation"]["output_normalization"]["array_limits"] == {
+		"alternative_queries": 3,
+		"legal_issues": 8,
+		"acts_sections": 12,
+	}
+
+
+def test_precedent_research_declares_strict_research_results_envelope_normalization():
+	tool = next(item for item in TOOLS if item["slug"] == "precedent_research")
+	normalization = tool["implementation"]["output_normalization"]["wrap_root_fields_under"]
+	assert normalization["target"] == "research_results"
+	assert "key_precedents" in normalization["fields"]
+	assert "authority_refs" in normalization["fields"]
+	assert normalization["drop_fields"] == ["query", "legal_analysis"]
+	warning_normalization = tool["implementation"]["output_normalization"]["list_item_objects"]["research_results.warnings"]
+	assert warning_normalization["field"] == "message"
+	assert warning_normalization["extra"] == {"code": "LEGAL_RESEARCH_WARNING"}
+
+
 def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_summary_generation")
 	assert tool["requires"] == ["research_results"]
@@ -104,6 +134,44 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 	assert context["matter_brief"]["target_arg"] == "matter_brief"
 	assert context["research_results"]["target_arg"] == "research_results"
 	assert context["research_results"]["item_count_path"] == "key_precedents"
+	normalization = tool["implementation"]["output_normalization"]
+	assert normalization["drop_fields_at_paths"]["matter_ai_summary"] == [
+		"case_title",
+		"case_type",
+		"court",
+		"jurisdiction",
+		"procedural_stage",
+		"version",
+	]
+	warning_normalization = normalization["list_item_objects"]["matter_ai_summary.warnings"]
+	assert warning_normalization["field"] == "message"
+	assert warning_normalization["extra"] == {"code": "LEGAL_MATTER_SUMMARY_WARNING"}
+	section_normalization = normalization["titled_items_to_object"]["matter_ai_summary.summary_sections"]
+	assert section_normalization["mappings"]["case overview"] == {"target": "case_overview", "kind": "string"}
+	assert section_normalization["mappings"]["procedural status"] == {"target": "current_status", "kind": "string"}
+	assert section_normalization["mappings"]["legal issues"] == {"target": "key_issues", "kind": "array"}
+	assert section_normalization["mappings"]["relevant case law"] == {"target": "precedent_summary", "kind": "string"}
+	assert section_normalization["mappings"]["risks and attention points"]["target"] == "risk_flags"
+	assert section_normalization["mappings"]["lawyer next steps"] == {
+		"target": "lawyer_attention_points",
+		"kind": "array",
+	}
+	assert section_normalization["required_defaults"]["source_refs"] == []
+	field_coercions = normalization["field_coercions"]
+	assert field_coercions["matter_ai_summary.summary_sections.case_overview"] == {
+		"kind": "string",
+		"max_length": 1800,
+	}
+	assert field_coercions["matter_ai_summary.summary_sections.key_issues"] == {
+		"kind": "string_list",
+		"max_items": 8,
+		"max_length": 300,
+	}
+	assert field_coercions["matter_ai_summary.summary_sections.risk_flags"]["kind"] == "object_array_from_string"
+	assert field_coercions["matter_ai_summary.summary_sections.risk_flags"]["truncate_fields"] == {
+		"label": 120,
+		"detail": 500,
+	}
 	summary_schema = tool["output_schema"]["properties"]["matter_ai_summary"]
 	assert "summary_sections" in summary_schema["required"]
 	sections = summary_schema["properties"]["summary_sections"]

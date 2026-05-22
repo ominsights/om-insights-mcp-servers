@@ -15,6 +15,7 @@ class LLMClientProtocol(Protocol):
 		model: str,
 		max_tokens: int,
 		temperature: float,
+		response_format: Optional[str] = None,
 	) -> tuple[str, int]:
 		"""Invoke an LLM and return response text plus token count."""
 		...

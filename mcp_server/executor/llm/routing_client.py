@@ -48,6 +48,7 @@ class RoutingLLMClient(LLMClientProtocol):
 		model: str,
 		max_tokens: int,
 		temperature: float,
+		response_format: Optional[str] = None,
 	) -> tuple[str, int]:
 		provider = self._select_provider(model)
 
@@ -65,6 +66,7 @@ class RoutingLLMClient(LLMClientProtocol):
 				model=model,
 				max_tokens=max_tokens,
 				temperature=temperature,
+				response_format=response_format,
 			)
 
 		if self._bedrock_client is None:
@@ -80,6 +82,7 @@ class RoutingLLMClient(LLMClientProtocol):
 			model=model,
 			max_tokens=max_tokens,
 			temperature=temperature,
+			response_format=response_format,
 		)
 
 	async def close(self) -> None:

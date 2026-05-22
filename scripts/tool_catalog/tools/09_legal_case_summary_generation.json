@@ -124,12 +124,144 @@
   },
   "implementation": {
     "type": "template",
-    "system_prompt": "You generate lawyer-facing Legal matter summaries from bounded Business Service matter briefs and provider-backed research results. Return strict JSON only. Do not invent provider authorities or matter facts.",
-    "prompt_template": "Generate a Legal matter AI summary.\n\nRequest:\n{query}\n\nMatter brief from Business Service:\n{matter_brief}\n\nProvider-backed research results:\n{research_results}\n\nReturn strict JSON matching the schema. Put the lawyer-facing content inside matter_ai_summary.summary_sections. Keep the summary practical for an advocate: what the case is about, current status, legal issues, precedents, risks, and attention points. Use only facts from matter_brief and authorities from research_results. If evidence is thin, set status to partial and include warnings.",
+    "system_prompt": "You generate lawyer-facing Legal matter summaries from bounded Business Service matter briefs and provider-backed research results. Return strict JSON only. Do not invent provider authorities or matter facts. matter_ai_summary must contain only the schema fields: schema_version, headline, summary_sections, warnings, model_metadata, and the allowed optional mirrored section fields. Do not add case_title, case_type, court, jurisdiction, procedural_stage, or version at the matter_ai_summary root.",
+    "prompt_template": "Generate a Legal matter AI summary.\n\nRequest:\n{query}\n\nMatter brief from Business Service:\n{matter_brief}\n\nProvider-backed research results:\n{research_results}\n\nReturn strict JSON matching the schema. Put the lawyer-facing content inside matter_ai_summary.summary_sections as an object with exactly these keys: case_overview, current_status, key_issues, precedent_summary, risk_flags, lawyer_attention_points, source_refs. Do not return summary_sections as an array. Keep the summary practical for an advocate: what the case is about, current status, legal issues, precedents, risks, and attention points. Use only facts from matter_brief and authorities from research_results. If evidence is thin, set status to partial and include warnings. Do not add extra top-level fields inside matter_ai_summary beyond the schema.",
     "model": "gpt-4.1-mini",
     "max_tokens": 2200,
     "temperature": 0.2,
-    "enforce_output_schema": true
+    "enforce_output_schema": true,
+    "output_normalization": {
+      "drop_fields_at_paths": {
+        "matter_ai_summary": [
+          "case_title",
+          "case_type",
+          "court",
+          "jurisdiction",
+          "procedural_stage",
+          "version"
+        ]
+      },
+      "list_item_objects": {
+        "matter_ai_summary.warnings": {
+          "field": "message",
+          "extra": {"code": "LEGAL_MATTER_SUMMARY_WARNING"}
+        }
+      },
+      "titled_items_to_object": {
+        "matter_ai_summary.summary_sections": {
+          "title_field": "title",
+          "content_field": "content",
+          "required_defaults": {
+            "case_overview": "Could not determine a case overview from the provided matter brief.",
+            "current_status": "Could not determine the current status from the provided matter brief.",
+            "key_issues": [],
+            "precedent_summary": "No provider-backed precedent summary was produced.",
+            "risk_flags": [],
+            "lawyer_attention_points": [],
+            "source_refs": []
+          },
+          "mappings": {
+            "case overview": {"target": "case_overview", "kind": "string"},
+            "matter overview": {"target": "case_overview", "kind": "string"},
+            "current status": {"target": "current_status", "kind": "string"},
+            "procedural status": {"target": "current_status", "kind": "string"},
+            "matter status": {"target": "current_status", "kind": "string"},
+            "status": {"target": "current_status", "kind": "string"},
+            "legal issues": {"target": "key_issues", "kind": "array"},
+            "key issues": {"target": "key_issues", "kind": "array"},
+            "relevant precedents and statutory provisions": {"target": "precedent_summary", "kind": "string"},
+            "relevant precedents": {"target": "precedent_summary", "kind": "string"},
+            "precedents": {"target": "precedent_summary", "kind": "string"},
+            "precedent summary": {"target": "precedent_summary", "kind": "string"},
+            "authority summary": {"target": "precedent_summary", "kind": "string"},
+            "relevant authorities": {"target": "precedent_summary", "kind": "string"},
+            "case law": {"target": "precedent_summary", "kind": "string"},
+            "relevant case law": {"target": "precedent_summary", "kind": "string"},
+            "practical implications for this matter": {"target": "lawyer_attention_points", "kind": "array"},
+            "practical implications": {"target": "lawyer_attention_points", "kind": "array"},
+            "lawyer attention points": {"target": "lawyer_attention_points", "kind": "array"},
+            "lawyer next steps": {"target": "lawyer_attention_points", "kind": "array"},
+            "next steps": {"target": "lawyer_attention_points", "kind": "array"},
+            "recommendations": {"target": "lawyer_attention_points", "kind": "array"},
+            "attention points": {"target": "lawyer_attention_points", "kind": "array"},
+            "risks and attention points": {
+              "target": "risk_flags",
+              "kind": "object_array",
+              "object_template": {
+                "label": "Model-identified risk or attention point",
+                "detail": "$content",
+                "severity": "cannot_determine",
+                "source_refs": []
+              }
+            },
+            "risks": {
+              "target": "risk_flags",
+              "kind": "object_array",
+              "object_template": {
+                "label": "Model-identified risk or attention point",
+                "detail": "$content",
+                "severity": "cannot_determine",
+                "source_refs": []
+              }
+            },
+            "risk flags": {
+              "target": "risk_flags",
+              "kind": "object_array",
+              "object_template": {
+                "label": "Model-identified risk or attention point",
+                "detail": "$content",
+                "severity": "cannot_determine",
+                "source_refs": []
+              }
+            },
+            "risks and lawyer attention points": {
+              "target": "risk_flags",
+              "kind": "object_array",
+              "object_template": {
+                "label": "Model-identified risk or attention point",
+                "detail": "$content",
+                "severity": "cannot_determine",
+                "source_refs": []
+              }
+            }
+          }
+        }
+      },
+      "field_coercions": {
+        "matter_ai_summary.summary_sections.case_overview": {"kind": "string", "max_length": 1800},
+        "matter_ai_summary.summary_sections.current_status": {"kind": "string", "max_length": 1000},
+        "matter_ai_summary.summary_sections.key_issues": {
+          "kind": "string_list",
+          "max_items": 8,
+          "max_length": 300
+        },
+        "matter_ai_summary.summary_sections.precedent_summary": {"kind": "string", "max_length": 1800},
+        "matter_ai_summary.summary_sections.lawyer_attention_points": {
+          "kind": "string_list",
+          "max_items": 8,
+          "max_length": 400
+        },
+        "matter_ai_summary.summary_sections.source_refs": {
+          "kind": "string_list",
+          "max_items": 20,
+          "max_length": 240
+        },
+        "matter_ai_summary.summary_sections.risk_flags": {
+          "kind": "object_array_from_string",
+          "max_items": 8,
+          "truncate_fields": {
+            "label": 120,
+            "detail": 500
+          },
+          "object_template": {
+            "label": "Model-identified risk or attention point",
+            "detail": "$content",
+            "severity": "cannot_determine",
+            "source_refs": []
+          }
+        }
+      }
+    }
   },
   "requires": ["research_results"],
   "provides": ["matter_ai_summary"],

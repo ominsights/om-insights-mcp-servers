@@ -46,7 +46,7 @@ class BedrockLLMClient(LLMClientProtocol):
 		self._client_context: Any | None = None
 
 	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
-					 temperature: float) -> tuple[str, int]:
+					 temperature: float, response_format: Optional[str] = None) -> tuple[str, int]:
 		"""
 		Invoke LLM and return response.
 

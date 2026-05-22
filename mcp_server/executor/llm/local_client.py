@@ -18,6 +18,7 @@ class LocalDeterministicLLMClient(LLMClientProtocol):
 		model: str,
 		max_tokens: int,
 		temperature: float,
+		response_format: Optional[str] = None,
 	) -> tuple[str, int]:
 		prompt_text=(prompt or "").strip()
 		system_text=(system_prompt or "").strip()
