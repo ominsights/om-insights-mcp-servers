@@ -95,9 +95,13 @@ def test_load_config_applies_llm_timeout_env_overrides(monkeypatch):
 def test_load_config_applies_legal_authority_env_overrides(monkeypatch):
 	monkeypatch.setattr(config_loader, "_loaded_config", {})
 	monkeypatch.setenv("MCP_INDIAN_KANOON_BASE_URL", "https://authority.example")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_PUBLIC_BASE_URL", "https://authority-public.example")
 	monkeypatch.setenv("MCP_INDIAN_KANOON_API_TOKEN", "test-token")
 	monkeypatch.setenv("MCP_INDIAN_KANOON_TIMEOUT_SECONDS", "3.5")
 	monkeypatch.setenv("MCP_INDIAN_KANOON_RESULT_LIMIT", "5")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_SEARCH_MAX_CITES", "7")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_FRAGMENT_HYDRATION_LIMIT", "2")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_FRAGMENT_MAX_CHARS", "900")
 	monkeypatch.setenv("MCP_INDIAN_KANOON_MAX_RETRIES", "1")
 
 	config = config_loader.load_config()
@@ -105,9 +109,13 @@ def test_load_config_applies_legal_authority_env_overrides(monkeypatch):
 
 	provider = settings.legal_authority.indian_kanoon
 	assert provider.base_url == "https://authority.example"
+	assert provider.public_base_url == "https://authority-public.example"
 	assert provider.api_token == "test-token"
 	assert provider.timeout_seconds == 3.5
 	assert provider.result_limit == 5
+	assert provider.search_max_cites == 7
+	assert provider.fragment_hydration_limit == 2
+	assert provider.fragment_max_chars == 900
 	assert provider.max_retries == 1
 
 

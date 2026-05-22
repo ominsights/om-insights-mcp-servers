@@ -92,8 +92,12 @@ legal_authority:
   provider: "indian_kanoon"
   indian_kanoon:
     base_url: "https://api.indiankanoon.org"
+    public_base_url: "https://indiankanoon.org"
     api_token: ""
     timeout_seconds: 12.0
     result_limit: 8
+    search_max_cites: 5
+    fragment_hydration_limit: 3
+    fragment_max_chars: 1800
     max_retries: 2
     retry_base_delay_seconds: 0.25
