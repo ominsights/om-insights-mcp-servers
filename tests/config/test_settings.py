@@ -102,6 +102,11 @@ def test_load_config_applies_legal_authority_env_overrides(monkeypatch):
 	monkeypatch.setenv("MCP_INDIAN_KANOON_SEARCH_MAX_CITES", "7")
 	monkeypatch.setenv("MCP_INDIAN_KANOON_FRAGMENT_HYDRATION_LIMIT", "2")
 	monkeypatch.setenv("MCP_INDIAN_KANOON_FRAGMENT_MAX_CHARS", "900")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_DOCUMENT_HYDRATION_LIMIT", "2")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_DOCUMENT_HYDRATION_MAX_DOCSIZE_CHARS", "123456")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_DOCUMENT_EXCERPT_MAX_CHARS", "1200")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_DOCUMENT_MAX_CITES", "9")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_DOCUMENT_MAX_CITED_BY", "11")
 	monkeypatch.setenv("MCP_INDIAN_KANOON_MAX_RETRIES", "1")
 
 	config = config_loader.load_config()
@@ -116,6 +121,11 @@ def test_load_config_applies_legal_authority_env_overrides(monkeypatch):
 	assert provider.search_max_cites == 7
 	assert provider.fragment_hydration_limit == 2
 	assert provider.fragment_max_chars == 900
+	assert provider.document_hydration_limit == 2
+	assert provider.document_hydration_max_docsize_chars == 123456
+	assert provider.document_excerpt_max_chars == 1200
+	assert provider.document_max_cites == 9
+	assert provider.document_max_cited_by == 11
 	assert provider.max_retries == 1
 
 

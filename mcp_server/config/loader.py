@@ -79,6 +79,24 @@ def load_config() -> dict:
 		)
 	if os.getenv("MCP_INDIAN_KANOON_FRAGMENT_MAX_CHARS"):
 		authority_config["fragment_max_chars"] = int(os.getenv("MCP_INDIAN_KANOON_FRAGMENT_MAX_CHARS") or "1800")
+	if os.getenv("MCP_INDIAN_KANOON_DOCUMENT_HYDRATION_LIMIT"):
+		authority_config["document_hydration_limit"] = int(
+			os.getenv("MCP_INDIAN_KANOON_DOCUMENT_HYDRATION_LIMIT") or "3"
+		)
+	if os.getenv("MCP_INDIAN_KANOON_DOCUMENT_HYDRATION_MAX_DOCSIZE_CHARS"):
+		authority_config["document_hydration_max_docsize_chars"] = int(
+			os.getenv("MCP_INDIAN_KANOON_DOCUMENT_HYDRATION_MAX_DOCSIZE_CHARS") or "300000"
+		)
+	if os.getenv("MCP_INDIAN_KANOON_DOCUMENT_EXCERPT_MAX_CHARS"):
+		authority_config["document_excerpt_max_chars"] = int(
+			os.getenv("MCP_INDIAN_KANOON_DOCUMENT_EXCERPT_MAX_CHARS") or "2600"
+		)
+	if os.getenv("MCP_INDIAN_KANOON_DOCUMENT_MAX_CITES"):
+		authority_config["document_max_cites"] = int(os.getenv("MCP_INDIAN_KANOON_DOCUMENT_MAX_CITES") or "10")
+	if os.getenv("MCP_INDIAN_KANOON_DOCUMENT_MAX_CITED_BY"):
+		authority_config["document_max_cited_by"] = int(
+			os.getenv("MCP_INDIAN_KANOON_DOCUMENT_MAX_CITED_BY") or "10"
+		)
 	if os.getenv("MCP_INDIAN_KANOON_MAX_RETRIES"):
 		authority_config["max_retries"] = int(os.getenv("MCP_INDIAN_KANOON_MAX_RETRIES") or "2")
 

@@ -134,6 +134,11 @@ class IndianKanoonAuthoritySettings(_StrictSettings):
 	search_max_cites: int = Field(default=5, ge=0, le=25)
 	fragment_hydration_limit: int = Field(default=3, ge=0, le=10)
 	fragment_max_chars: int = Field(default=1800, ge=200, le=6000)
+	document_hydration_limit: int = Field(default=3, ge=0, le=5)
+	document_hydration_max_docsize_chars: int = Field(default=300000, ge=10000, le=2000000)
+	document_excerpt_max_chars: int = Field(default=2600, ge=500, le=8000)
+	document_max_cites: int = Field(default=10, ge=0, le=50)
+	document_max_cited_by: int = Field(default=10, ge=0, le=50)
 	max_retries: int = Field(default=2, ge=0, le=5)
 	retry_base_delay_seconds: float = Field(default=0.25, ge=0.0)
 

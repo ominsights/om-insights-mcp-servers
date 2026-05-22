@@ -99,5 +99,10 @@ legal_authority:
     search_max_cites: 5
     fragment_hydration_limit: 3
     fragment_max_chars: 1800
+    document_hydration_limit: 3
+    document_hydration_max_docsize_chars: 300000
+    document_excerpt_max_chars: 2600
+    document_max_cites: 10
+    document_max_cited_by: 10
     max_retries: 2
     retry_base_delay_seconds: 0.25

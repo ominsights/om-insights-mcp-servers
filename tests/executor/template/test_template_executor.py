@@ -645,6 +645,61 @@ class TestTemplateExecutor:
         assert '"query"' not in result.data["response"]
 
     @pytest.mark.asyncio
+    async def test_enforced_output_schema_applies_configured_path_defaults(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "research_results": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "summary": {"type": "string"},
+                        "key_precedents": {"type": "array"},
+                        "source_quality_summary": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "best_source_quality": {"type": "string"},
+                                "manual_verification_needed": {"type": "boolean"},
+                            },
+                            "required": ["best_source_quality", "manual_verification_needed"],
+                        },
+                        "warnings": {"type": "array", "items": {"type": "object"}},
+                    },
+                    "required": ["summary", "key_precedents", "source_quality_summary", "warnings"],
+                },
+            },
+            "required": ["status", "research_results"],
+        }
+        tool.implementation["output_normalization"] = {
+            "path_defaults": {
+                "research_results.source_quality_summary": {
+                    "best_source_quality": "unknown",
+                    "manual_verification_needed": True,
+                },
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"partial","research_results":{"summary":"S","key_precedents":[],"warnings":[]}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Research precedent"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["research_results"]["source_quality_summary"] == {
+            "best_source_quality": "unknown",
+            "manual_verification_needed": True,
+        }
+
+    @pytest.mark.asyncio
     async def test_enforced_output_schema_drops_configured_nested_extra_fields(self, input_resolver_registry):
         tool = create_structured_tool()
         tool.output_schema = {

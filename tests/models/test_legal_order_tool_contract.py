@@ -98,8 +98,14 @@ def test_precedent_research_requires_provider_backed_authorities_and_optionally_
 def test_legal_research_query_builder_bounds_provider_result_limit():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_research_query_builder")
 	result_limit_schema = tool["output_schema"]["properties"]["result_limit"]
+	prompt = tool["implementation"]["prompt_template"]
 	assert result_limit_schema["maximum"] == 8
-	assert "result_limit must be between 1 and 8" in tool["implementation"]["prompt_template"]
+	assert "result_limit must be between 1 and 8" in prompt
+	assert "Indian Kanoon formInput is keyword/Boolean search" in prompt
+	assert "ANDD, ORR, NOTT" in prompt
+	assert "doctypes:supremecourt" in prompt
+	assert '\\"specific performance\\"' in prompt
+	assert '\\"section 5\\"' in prompt
 	assert tool["implementation"]["output_normalization"]["numeric_bounds"]["result_limit"] == {
 		"minimum": 1,
 		"maximum": 8,
@@ -115,18 +121,65 @@ def test_legal_research_query_builder_bounds_provider_result_limit():
 
 def test_precedent_research_declares_strict_research_results_envelope_normalization():
 	tool = next(item for item in TOOLS if item["slug"] == "precedent_research")
+	prompt = tool["implementation"]["prompt_template"]
+	assert tool["version"] == "1.1.0"
+	assert "source_excerpt, document_excerpt, fragments" in prompt
+	assert "Do not state a ratio that is not supported" in prompt
+	assert "source_quality=document_excerpt" in prompt
+	assert "headline_only" in prompt
+	assert "jurisdictional_note must explain court hierarchy conservatively" in prompt
+	key_precedent_schema = tool["output_schema"]["properties"]["research_results"]["properties"]["key_precedents"]["items"]
+	assert key_precedent_schema["properties"]["source_quality"]["enum"] == [
+		"document_excerpt",
+		"fragment",
+		"headline_only",
+		"metadata_only",
+		"unknown",
+	]
+	assert key_precedent_schema["properties"]["support_level"]["enum"] == [
+		"strong",
+		"moderate",
+		"thin",
+		"metadata_only",
+	]
+	assert "source_quality_summary" in tool["output_schema"]["properties"]["research_results"]["required"]
 	normalization = tool["implementation"]["output_normalization"]["wrap_root_fields_under"]
 	assert normalization["target"] == "research_results"
 	assert "key_precedents" in normalization["fields"]
+	assert "source_quality_summary" in normalization["fields"]
 	assert "authority_refs" in normalization["fields"]
 	assert normalization["drop_fields"] == ["query", "legal_analysis"]
 	warning_normalization = tool["implementation"]["output_normalization"]["list_item_objects"]["research_results.warnings"]
 	assert warning_normalization["field"] == "message"
 	assert warning_normalization["extra"] == {"code": "LEGAL_RESEARCH_WARNING"}
+	path_defaults = tool["implementation"]["output_normalization"]["path_defaults"]
+	assert path_defaults["research_results.source_quality_summary"] == {
+		"best_source_quality": "unknown",
+		"document_excerpt_count": 0,
+		"fragment_count": 0,
+		"headline_only_count": 0,
+		"metadata_only_count": 0,
+		"manual_verification_needed": True,
+	}
+
+
+def test_legal_authority_search_declares_document_excerpt_enrichment_contract():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_authority_search")
+	assert tool["version"] == "1.1.0"
+	assert "bounded document excerpts" in tool["description"]
+	assert "document_excerpt" in tool["output_format_hint"]
+	assert tool["output_artifacts"]["authority_results"]["cacheable"] is True
 
 
 def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_summary_generation")
+	assert tool["version"] == "1.1.0"
+	assert tool["implementation"]["max_tokens"] == 3000
+	prompt = tool["implementation"]["prompt_template"]
+	assert "Preserve risk_flags and lawyer_attention_points first" in prompt
+	assert "source_quality, support_level, verification_note" in prompt
+	assert "manual_verification_needed is true" in prompt
+	assert "risk_flags must be sourced" in prompt
 	assert tool["requires"] == ["research_results"]
 	context = tool["input_contract"]["accepted_context"]
 	assert context["matter_brief"]["source"] == "request_metadata"

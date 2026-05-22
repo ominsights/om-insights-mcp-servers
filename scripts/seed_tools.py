@@ -7,12 +7,16 @@ definitions live in scripts/tool_catalog/tools/*.json so catalog changes are
 data diffs, not thousand-line Python edits.
 
 Run: python -m scripts.seed_tools
+Validate only: python -m scripts.seed_tools --validate-only
 """
 
+import argparse
 import asyncio
 import os
+import sys
 from copy import deepcopy
 from datetime import datetime, timezone
+from typing import Sequence
 
 from motor.motor_asyncio import AsyncIOMotorClient
 
@@ -160,6 +164,16 @@ def _validate_tool_scope_contract(tool: dict) -> None:
 TOOLS: list[dict] = load_tool_catalog()
 
 
+def validate_tool_catalog() -> list[dict]:
+	"""Normalize and validate seed tools without connecting to MongoDB."""
+	normalized_tools: list[dict] = []
+	for tool in TOOLS:
+		normalized = _normalize_tool(tool)
+		Tool.from_mongo_dict(normalized)
+		normalized_tools.append(normalized)
+	return normalized_tools
+
+
 async def seed_tools() -> None:
 	"""Seed the MCP tool catalog into MongoDB."""
 	mongo_uri = os.environ.get("MONGODB_URI", "mongodb://localhost:27017")
@@ -173,10 +187,10 @@ async def seed_tools() -> None:
 	collection = db["tools"]
 
 	# Normalize and upsert all tools
+	normalized_tools = validate_tool_catalog()
 	current_slugs: list[str] = []
-	for tool in TOOLS:
-		normalized = _normalize_tool(tool)
-		Tool.from_mongo_dict(normalized)
+	for normalized_tool in normalized_tools:
+		normalized = deepcopy(normalized_tool)
 		slug = normalized["slug"]
 		current_slugs.append(slug)
 
@@ -222,5 +236,25 @@ async def seed_tools() -> None:
 	client.close()
 
 
-if __name__ == "__main__":
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+	parser = argparse.ArgumentParser(description="Seed MCP platform tool catalog into MongoDB.")
+	parser.add_argument(
+		"--validate-only",
+		action="store_true",
+		help="Validate tool seed files and contracts without connecting to MongoDB.",
+	)
+	return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+	args = parse_args(argv)
+	if args.validate_only:
+		validated = validate_tool_catalog()
+		print(f"Validated {len(validated)} MCP tool seed definition(s)")
+		return 0
 	asyncio.run(seed_tools())
+	return 0
+
+
+if __name__ == "__main__":
+	raise SystemExit(main(sys.argv[1:]))
