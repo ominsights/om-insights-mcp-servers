@@ -84,3 +84,16 @@ execution:
     fast: 10
     standard: 30
     slow: 60
+
+# Provider-backed legal authority search.
+# Tokens must be supplied through environment variables or Secrets Manager wiring,
+# never committed in this file.
+legal_authority:
+  provider: "indian_kanoon"
+  indian_kanoon:
+    base_url: "https://api.indiankanoon.org"
+    api_token: ""
+    timeout_seconds: 12.0
+    result_limit: 8
+    max_retries: 2
+    retry_base_delay_seconds: 0.25

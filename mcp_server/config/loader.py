@@ -58,6 +58,20 @@ def load_config() -> dict:
 	if os.getenv("MCP_LLM_MAX_RETRIES"):
 		config.setdefault("llm", {})["max_retries"] = int(os.getenv("MCP_LLM_MAX_RETRIES") or "3")
 
+	authority_config = config.setdefault("legal_authority", {}).setdefault("indian_kanoon", {})
+	if os.getenv("MCP_LEGAL_AUTHORITY_PROVIDER"):
+		config.setdefault("legal_authority", {})["provider"] = os.getenv("MCP_LEGAL_AUTHORITY_PROVIDER")
+	if os.getenv("MCP_INDIAN_KANOON_BASE_URL"):
+		authority_config["base_url"] = os.getenv("MCP_INDIAN_KANOON_BASE_URL")
+	if os.getenv("MCP_INDIAN_KANOON_API_TOKEN"):
+		authority_config["api_token"] = os.getenv("MCP_INDIAN_KANOON_API_TOKEN")
+	if os.getenv("MCP_INDIAN_KANOON_TIMEOUT_SECONDS"):
+		authority_config["timeout_seconds"] = float(os.getenv("MCP_INDIAN_KANOON_TIMEOUT_SECONDS") or "12")
+	if os.getenv("MCP_INDIAN_KANOON_RESULT_LIMIT"):
+		authority_config["result_limit"] = int(os.getenv("MCP_INDIAN_KANOON_RESULT_LIMIT") or "8")
+	if os.getenv("MCP_INDIAN_KANOON_MAX_RETRIES"):
+		authority_config["max_retries"] = int(os.getenv("MCP_INDIAN_KANOON_MAX_RETRIES") or "2")
+
 	vector_index_name = os.getenv("MCP_VECTOR_INDEX_NAME") or os.getenv("VECTOR_INDEX_NAME")
 	if vector_index_name:
 		config.setdefault("retrieval", {})["vector_index_name"] = vector_index_name
