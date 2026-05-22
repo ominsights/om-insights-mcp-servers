@@ -6,6 +6,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def test_removed_compatibility_modules_do_not_return():
 	assert not (REPO_ROOT / "mcp_server/core").exists()
+	assert not (REPO_ROOT / "mcp_server/catalog").exists()
 	assert not (REPO_ROOT / "mcp_server/executor/llm_client.py").exists()
 	assert not (REPO_ROOT / "mcp_server/executor/retrieval").exists()
 	assert not (REPO_ROOT / "mcp_server/executor/handlers/core").exists()
@@ -17,10 +18,20 @@ def test_removed_compatibility_modules_do_not_return():
 	assert not (REPO_ROOT / "mcp_server/legal_authority").exists()
 	assert not (REPO_ROOT / "mcp_server/retrieval/embeddings/openai_provider.py").exists()
 	assert not (REPO_ROOT / "mcp_server/retrieval/embeddings/bedrock_provider.py").exists()
+	assert not (REPO_ROOT / "mcp_server/tool_catalog/tool_catalog.py").exists()
+
+
+def test_tool_catalog_facade_does_not_expose_raw_storage_handles():
+	protocol_text = (REPO_ROOT / "mcp_server/tool_catalog/protocols.py").read_text()
+	facade_text = (REPO_ROOT / "mcp_server/tool_catalog/facade.py").read_text()
+
+	assert "def collection" not in protocol_text
+	assert "self._collection" not in facade_text
+	assert "db[\"tools\"]" not in facade_text
 
 
 def test_fastmcp_runtime_services_stay_in_runtime_registry():
-	catalog_text = (REPO_ROOT / "mcp_server/catalog/tool_catalog.py").read_text()
+	catalog_text = (REPO_ROOT / "mcp_server/tool_catalog/facade.py").read_text()
 	executor_text = (REPO_ROOT / "mcp_server/executor/tool_executor.py").read_text()
 	registry_text = (REPO_ROOT / "mcp_server/bootstrap/runtime_registry.py").read_text()
 

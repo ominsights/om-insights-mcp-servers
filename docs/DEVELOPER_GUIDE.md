@@ -146,7 +146,7 @@ Focused suites:
 | Input resolvers | `pytest tests/executor/resolvers -q` |
 | Document search | `pytest tests/retrieval/document_search -q` |
 | Template execution | `pytest tests/executor/template -q` |
-| Catalog cache/analytics | `pytest tests/catalog -q` |
+| Catalog cache/analytics | `pytest tests/tool_catalog -q` |
 | Internal routes | `pytest tests/api/internal -q` |
 
 ## Common Mistakes

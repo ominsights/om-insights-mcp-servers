@@ -1,8 +1,8 @@
 import pytest
 
 from mcp_server.models.tool import Tool
-from mcp_server.catalog.cache import ToolCatalogCacheCoordinator
-from mcp_server.catalog.tool_catalog import ToolCatalog
+from mcp_server.tool_catalog.cache import ToolCatalogCacheCoordinator
+from mcp_server.tool_catalog.facade import ToolCatalog
 
 
 class FakeRedis:
@@ -25,37 +25,18 @@ class FakeRedis:
 		return True
 
 
-class FakeCursor:
-	def __init__(self, docs):
-		self._docs=list(docs)
+class FakeToolCatalogRepository:
+	def __init__(self, tools):
+		self._tools=list(tools)
 
-	def __aiter__(self):
-		self._iter=iter(self._docs)
-		return self
+	async def load_all_tools(self):
+		return self._tools
 
-	async def __anext__(self):
-		try:
-			return next(self._iter)
-		except StopIteration as exc:
-			raise StopAsyncIteration from exc
-
-
-class FakeToolsCollection:
-	def __init__(self, docs):
-		self._docs=list(docs)
-
-	def find(self, query):
-		assert query == {}
-		return FakeCursor(self._docs)
-
-
-class FakeDb:
-	def __init__(self, docs):
-		self._collection=FakeToolsCollection(docs)
-
-	def __getitem__(self, name):
-		assert name == "tools"
-		return self._collection
+	async def find_tool(self, tool_id, business_id=None):
+		for tool in self._tools:
+			if tool.tool_id == tool_id or tool.slug == tool_id:
+				return tool
+		return None
 
 
 @pytest.mark.asyncio
@@ -101,7 +82,7 @@ async def test_catalog_reads_json_serialized_redis_tool_cache():
 	import json
 
 	redis.values["tools:all"]=json.dumps([tool.to_mongo_dict()], default=str)
-	catalog=ToolCatalog(db=None, redis_client=redis)
+	catalog=ToolCatalog(repository=FakeToolCatalogRepository([]), redis_client=redis)
 
 	tools=await catalog.get_all_tools()
 
@@ -132,7 +113,7 @@ async def test_enabled_only_catalog_read_does_not_poison_disabled_inclusive_cach
 		implementation={"type": "native", "handler": "disabled"},
 		enabled=False,
 	)
-	catalog=ToolCatalog(db=FakeDb([enabled_tool.to_mongo_dict(), disabled_tool.to_mongo_dict()]))
+	catalog=ToolCatalog(repository=FakeToolCatalogRepository([enabled_tool, disabled_tool]))
 
 	enabled_only=await catalog.get_all_tools(enabled_only=True)
 	including_disabled=await catalog.get_all_tools(enabled_only=False)

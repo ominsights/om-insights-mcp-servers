@@ -4,8 +4,13 @@ from typing import Any, get_type_hints
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
 from mcp_server.adapters.indian_kanoon.provider import IndianKanoonAuthorityProvider
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
-from mcp_server.catalog.protocols import ToolCatalogProtocol
-from mcp_server.catalog.tool_catalog import ToolCatalog
+from mcp_server.tool_catalog.protocols import (
+	ToolAnalyticsStoreProtocol,
+	ToolCatalogProtocol,
+	ToolCatalogRepositoryProtocol,
+)
+from mcp_server.tool_catalog.facade import ToolCatalog
+from mcp_server.tool_catalog.repository import MongoToolCatalogRepository
 from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
 from mcp_server.executor.handlers.protocols import NativeHandlerRegistryProtocol, NativeToolHandlerProtocol
 from mcp_server.executor.handlers.native_handler_registry import NativeHandlerRegistry
@@ -64,5 +69,7 @@ def test_provider_and_adapter_protocols_have_explicit_implementers_for_ide_navig
 	assert LLMClientProtocol in inspect.getmro(RoutingLLMClient)
 	assert DocumentCorpusProtocol in inspect.getmro(BusinessServiceDocumentCorpus)
 	assert ToolCatalogProtocol in inspect.getmro(ToolCatalog)
+	assert ToolCatalogRepositoryProtocol in inspect.getmro(MongoToolCatalogRepository)
+	assert ToolAnalyticsStoreProtocol in inspect.getmro(MongoToolCatalogRepository)
 	assert LegalAuthorityProviderProtocol in inspect.getmro(IndianKanoonAuthorityProvider)
 	assert LegalAuthoritySearchServiceProtocol in inspect.getmro(LegalAuthoritySearchService)

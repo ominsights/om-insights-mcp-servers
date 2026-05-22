@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from mcp_server.models.tool import Tool, ToolAnalytics
-from mcp_server.catalog.analytics import ToolAnalyticsRecorder
+from mcp_server.tool_catalog.analytics import ToolAnalyticsRecorder
+from mcp_server.tool_catalog.repository import MongoToolCatalogRepository
 
 
 class RecordingCollection:
@@ -66,7 +67,7 @@ def test_tool_mongo_serialization_omits_derived_analytics_fields() -> None:
 @pytest.mark.asyncio
 async def test_tool_analytics_recorder_uses_single_atomic_counter_update() -> None:
 	collection = RecordingCollection()
-	recorder = ToolAnalyticsRecorder(RecordingDb(collection)["tools"])
+	recorder = ToolAnalyticsRecorder(MongoToolCatalogRepository(RecordingDb(collection)))
 
 	await recorder.record("tool_test", success=False, latency_ms=123)
 

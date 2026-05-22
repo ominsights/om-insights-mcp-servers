@@ -3,7 +3,7 @@ from typing import Any, Literal, cast
 
 import pytest
 
-from mcp_server.catalog.protocols import ToolCatalogProtocol
+from mcp_server.tool_catalog.protocols import ToolCatalogProtocol
 from mcp_server.executor.protocols import ToolImplementationExecutorProtocol
 from mcp_server.executor.tool_executor import ToolExecutor
 from mcp_server.models.execution_result import ExecutionResult, ExecutionStatus

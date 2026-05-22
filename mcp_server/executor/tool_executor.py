@@ -12,7 +12,7 @@ from typing import Dict, Any, Mapping, Optional
 
 from motor.motor_asyncio import AsyncIOMotorDatabase
 
-from mcp_server.catalog.protocols import ToolCatalogProtocol
+from mcp_server.tool_catalog.protocols import ToolCatalogProtocol
 from mcp_server.executor.protocols import ToolExecutorProtocol, ToolImplementationExecutorProtocol
 from mcp_server.executor.tool_execution.completion_logger import ToolExecutionCompletionLogger
 from mcp_server.executor.tool_execution.catalog_lookup import ToolExecutionCatalogLookup
@@ -26,7 +26,8 @@ from mcp_server.executor.tool_execution.timeout_policy import ToolExecutionTimeo
 from mcp_server.exceptions import (ToolExecutionError, ToolNotFoundError, ToolDisabledError, )
 from mcp_server.models.execution_result import ExecutionResult
 from mcp_server.models.tool import ToolImplementationType
-from mcp_server.catalog.analytics import ToolAnalyticsRecorder
+from mcp_server.tool_catalog.analytics import ToolAnalyticsRecorder
+from mcp_server.tool_catalog.repository import MongoToolCatalogRepository
 from shared_layer.logging import StructuredLogger, log_operation, LogContext
 
 logger=StructuredLogger.get_logger("mcp-server.tool-executor")
@@ -61,7 +62,7 @@ class ToolExecutor(ToolExecutorProtocol):
 		self._execution_runner=ToolExecutionRunner(self._router, self._timeout_policy)
 		self._recorder=ToolExecutionRecorder(
 			log_writer=ToolExecutionLogWriter(db),
-			analytics_recorder=analytics_recorder or ToolAnalyticsRecorder(db["tools"]),
+			analytics_recorder=analytics_recorder or ToolAnalyticsRecorder(MongoToolCatalogRepository(db)),
 			completion_logger=ToolExecutionCompletionLogger(),
 		)
 		
