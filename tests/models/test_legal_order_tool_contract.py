@@ -239,6 +239,53 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 	]
 
 
+def test_legal_case_summary_enrichment_declares_append_only_patch_contract():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_case_summary_enrichment")
+	assert tool["selection_visibility"] == "explicit_only"
+	assert tool["requires"] == []
+	assert tool["provides"] == ["matter_ai_summary_patch"]
+	assert tool["implementation"]["type"] == "template"
+	assert tool["implementation"]["enforce_output_schema"] is True
+	assert tool["output_artifacts"]["matter_ai_summary_patch"]["cacheable"] is False
+
+	context = tool["input_contract"]["accepted_context"]
+	assert context["matter_source_packet"]["source"] == "request_metadata"
+	assert context["matter_source_packet"]["required"] is True
+	assert context["matter_source_packet"]["target_arg"] == "matter_source_packet"
+	assert context["evidence_chunks"]["mode"] == "optional_when_scoped"
+	assert context["evidence_chunks"]["on_insufficient"] == "degrade"
+
+	system_prompt = tool["implementation"]["system_prompt"].lower()
+	prompt = tool["implementation"]["prompt_template"].lower()
+	assert "do not rewrite completed summaries" in system_prompt
+	assert "append-only patches" in system_prompt
+	assert "do not create new precedent research" in system_prompt
+	assert "routing hints only" in system_prompt
+	assert "preserve all other sections" in prompt
+	assert "new_issue_candidates" in prompt
+	assert "every patch and hint must carry source_refs" in prompt
+
+	patch_schema = tool["output_schema"]["properties"]["matter_ai_summary_patch"]
+	assert patch_schema["additionalProperties"] is False
+	operations = patch_schema["properties"]["patch_operations"]
+	assert operations["maxItems"] == 12
+	operation_schema = operations["items"]["properties"]
+	assert operation_schema["operation"]["enum"] == ["append"]
+	assert operation_schema["section"]["enum"] == [
+		"risk_flags",
+		"lawyer_attention_points",
+		"source_refs",
+		"key_issues",
+	]
+
+	normalization = tool["implementation"]["output_normalization"]
+	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary_patch"
+	assert "matter_ai_summary" in normalization["wrap_root_fields_under"]["drop_fields"]
+	assert "summary_sections" in normalization["drop_fields_at_paths"]["matter_ai_summary_patch"]
+	assert "precedent_summary" in normalization["drop_fields_at_paths"]["matter_ai_summary_patch"]
+	assert normalization["array_limits"]["matter_ai_summary_patch.patch_operations"] == 12
+
+
 def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():
 	for slug in ["document_analyzer", "legal_order_obligation_extraction", "legal_readiness_augmentation"]:
 		tool = next(item for item in TOOLS if item["slug"] == slug)

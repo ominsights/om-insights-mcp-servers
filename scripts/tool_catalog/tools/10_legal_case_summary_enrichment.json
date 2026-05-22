@@ -1,0 +1,230 @@
+{
+  "_id": "tool_legal_case_summary_enrichment",
+  "name": "Legal Case Summary Enrichment",
+  "slug": "legal_case_summary_enrichment",
+  "description": "Proposes source-backed append-only patches for an existing Legal matter AI summary from new matter sources. It preserves core facts and precedent research by default and emits downstream source-signal hints for future obligations and readiness.",
+  "short_description": "Patch an existing matter summary from new sources.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "analysis",
+  "tier": "free",
+  "tags": ["legal", "matter_summary", "summary_enrichment", "source_delta", "readiness", "obligations"],
+  "usage_examples": [
+    "Enrich this existing matter summary from newly linked documents",
+    "Patch the summary with source-backed risks found in new notes",
+    "Identify new issue candidates without rerunning precedent research"
+  ],
+  "selection_hint": "Use only when Business Service explicitly supplies a matter_source_packet for summary enrichment. Do not use for initial CNR summary generation.",
+  "similar_tools_note": "legal_case_summary_generation creates the initial summary after provider-backed precedent research. This tool patches an existing summary from new sources and must not create new precedents.",
+  "output_format_hint": "JSON object containing matter_ai_summary_patch.v1 append-only patch operations.",
+  "success_criteria": "A schema-valid patch artifact with source refs, change log, optional downstream hints, and no full summary rewrite.",
+  "timeout_class": "slow",
+  "side_effect": "read",
+  "contract_role": "consumer",
+  "selection_visibility": "explicit_only",
+  "icon": "file-plus",
+  "display_order": 10,
+  "is_featured": false,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string"},
+      "matter_source_packet": {
+        "type": "object",
+        "description": "Legal-owned source packet containing base summary, source delta, manifest, coverage, and trust states."
+      },
+      "evidence_chunks": {
+        "type": "object",
+        "description": "Optional scoped evidence chunks from new or changed delta documents."
+      }
+    },
+    "required": ["query", "matter_source_packet"]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "status": {"type": "string", "enum": ["completed", "partial", "failed"], "default": "completed"},
+      "matter_ai_summary_patch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {"type": "string", "default": "matter_ai_summary_patch.v1"},
+          "base_summary_id": {"type": "string"},
+          "patch_operations": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "operation": {"type": "string", "enum": ["append"]},
+                "section": {
+                  "type": "string",
+                  "enum": ["risk_flags", "lawyer_attention_points", "source_refs", "key_issues"]
+                },
+                "value": {},
+                "reason": {"type": "string", "maxLength": 800},
+                "source_refs": {
+                  "type": "array",
+                  "maxItems": 8,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {"type": "string"},
+                      "source_id": {"type": "string"},
+                      "locator": {"type": ["string", "null"]},
+                      "label": {"type": ["string", "null"]},
+                      "url": {"type": ["string", "null"]}
+                    },
+                    "required": ["type", "source_id"]
+                  }
+                }
+              },
+              "required": ["operation", "section", "value", "reason", "source_refs"]
+            }
+          },
+          "preserved_sections": {"type": "array", "items": {"type": "string"}, "maxItems": 12},
+          "change_log": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "section": {"type": "string"},
+                "reason": {"type": "string", "maxLength": 800},
+                "source_refs": {"type": "array", "items": {"type": "object"}}
+              },
+              "required": ["section", "reason", "source_refs"]
+            }
+          },
+          "source_signal_hints": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "possible_obligations": {"type": "array", "items": {"type": "object"}, "default": []},
+              "readiness_flags": {"type": "array", "items": {"type": "object"}, "default": []},
+              "new_issue_candidates": {"type": "array", "items": {"type": "object"}, "default": []}
+            },
+            "required": ["possible_obligations", "readiness_flags", "new_issue_candidates"]
+          },
+          "warnings": {"type": "array", "items": {"type": "object"}, "default": []}
+        },
+        "required": [
+          "schema_version",
+          "base_summary_id",
+          "patch_operations",
+          "preserved_sections",
+          "change_log",
+          "source_signal_hints",
+          "warnings"
+        ]
+      }
+    },
+    "required": ["status", "matter_ai_summary_patch"]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You are a careful Indian legal matter summary enrichment assistant for lawyers. You do not rewrite completed summaries. You propose source-backed append-only patches only. Preserve the lawyer's existing mental model. Keep case_overview, current_status, precedent_summary, existing precedent order, and unchanged sections untouched. Use only the supplied matter_source_packet and evidence_chunks. Do not invent facts, citations, precedents, courts, dates, obligations, or document references. Do not create new precedent research. If new sources suggest a new legal issue, emit new_issue_candidates only. Obligation and readiness outputs are routing hints only. They are not final obligations or readiness decisions. Every patch operation must include a clear reason and at least one source_ref from the packet or evidence. If sources are weak, return partial with warnings. If there are no source-backed changes, return completed with an empty patch_operations list. Return strict JSON only. No markdown, no prose outside JSON.",
+    "prompt_template": "Matter source packet:\n{matter_source_packet}\n\nOptional delta document evidence:\n{evidence_chunks:}\n\nTask:\n1. Read base_summary.summary_sections and research_results as already accepted work.\n2. Read source_delta and evidence_chunks as the only new material.\n3. Propose append-only patches for these sections only: risk_flags, lawyer_attention_points, source_refs, key_issues.\n4. Preserve all other sections. Do not rewrite, reorder, delete, or refine existing content.\n5. Do not add new precedents or change precedent_summary. If a new legal issue deserves research, put it in source_signal_hints.new_issue_candidates.\n6. Emit source_signal_hints.possible_obligations only as candidate routing hints. The downstream obligation extractor must verify them from source text.\n7. Emit source_signal_hints.readiness_flags only as candidate routing hints for future readiness.\n8. Every patch and hint must carry source_refs.\n\nReturn exactly this JSON shape:\n{\n  \"status\": \"completed | partial | failed\",\n  \"matter_ai_summary_patch\": {\n    \"schema_version\": \"matter_ai_summary_patch.v1\",\n    \"base_summary_id\": \"<from matter_source_packet.base_summary.summary_id>\",\n    \"patch_operations\": [\n      {\n        \"operation\": \"append\",\n        \"section\": \"risk_flags | lawyer_attention_points | source_refs | key_issues\",\n        \"value\": {},\n        \"reason\": \"short source-backed reason\",\n        \"source_refs\": []\n      }\n    ],\n    \"preserved_sections\": [],\n    \"change_log\": [\n      {\n        \"section\": \"risk_flags | lawyer_attention_points | source_refs | key_issues\",\n        \"reason\": \"lawyer-readable change reason\",\n        \"source_refs\": []\n      }\n    ],\n    \"source_signal_hints\": {\n      \"possible_obligations\": [],\n      \"readiness_flags\": [],\n      \"new_issue_candidates\": []\n    },\n    \"warnings\": []\n  }\n}",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 2200,
+    "temperature": 0.1,
+    "enforce_output_schema": true,
+    "output_normalization": {
+      "wrap_root_fields_under": {
+        "target": "matter_ai_summary_patch",
+        "fields": [
+          "schema_version",
+          "base_summary_id",
+          "patch_operations",
+          "preserved_sections",
+          "change_log",
+          "source_signal_hints",
+          "warnings"
+        ],
+        "drop_fields": [
+          "matter_ai_summary",
+          "summary_sections",
+          "research_results",
+          "case_overview",
+          "precedent_summary"
+        ]
+      },
+      "drop_fields_at_paths": {
+        "matter_ai_summary_patch": [
+          "matter_ai_summary",
+          "summary_sections",
+          "research_results",
+          "case_overview",
+          "current_status",
+          "precedent_summary"
+        ]
+      },
+      "path_defaults": {
+        "matter_ai_summary_patch.schema_version": "matter_ai_summary_patch.v1",
+        "matter_ai_summary_patch.preserved_sections": [],
+        "matter_ai_summary_patch.change_log": [],
+        "matter_ai_summary_patch.source_signal_hints": {
+          "possible_obligations": [],
+          "readiness_flags": [],
+          "new_issue_candidates": []
+        },
+        "matter_ai_summary_patch.warnings": []
+      },
+      "list_item_objects": {
+        "matter_ai_summary_patch.warnings": {
+          "field": "message",
+          "extra": {"code": "LEGAL_SUMMARY_ENRICHMENT_WARNING"}
+        }
+      },
+      "field_coercions": {
+        "matter_ai_summary_patch.preserved_sections": {
+          "kind": "string_list",
+          "max_items": 12,
+          "max_length": 80
+        }
+      },
+      "array_limits": {
+        "matter_ai_summary_patch.patch_operations": 12,
+        "matter_ai_summary_patch.change_log": 12
+      }
+    }
+  },
+  "requires": [],
+  "provides": ["matter_ai_summary_patch"],
+  "input_contract": {
+    "accepted_context": {
+      "matter_source_packet": {
+        "source": "request_metadata",
+        "target_arg": "matter_source_packet",
+        "required": true,
+        "on_insufficient": "block",
+        "max_tokens": 9000
+      },
+      "evidence_chunks": {
+        "mode": "optional_when_scoped",
+        "accepted_scopes": ["document", "project"],
+        "target_arg": "evidence_chunks",
+        "on_insufficient": "degrade",
+        "max_items": 10,
+        "max_tokens": 5000
+      }
+    }
+  },
+  "output_artifacts": {
+    "matter_ai_summary_patch": {
+      "source_path": "data.structured_data.matter_ai_summary_patch",
+      "schema_version": "matter_ai_summary_patch.v1",
+      "source_id": "legal_case_summary_enrichment",
+      "source_type": "summary_patch",
+      "supports_citations": true,
+      "promptable": true,
+      "cacheable": false
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}
