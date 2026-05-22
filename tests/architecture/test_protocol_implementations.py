@@ -2,6 +2,7 @@ import inspect
 from typing import Any, get_type_hints
 
 from mcp_server.adapters.business_service.document_corpus import BusinessServiceDocumentCorpus
+from mcp_server.adapters.indian_kanoon.provider import IndianKanoonAuthorityProvider
 from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.catalog.protocols import ToolCatalogProtocol
 from mcp_server.catalog.tool_catalog import ToolCatalog
@@ -24,6 +25,11 @@ from mcp_server.executor.resolvers.protocols import InputResolverProtocol, Input
 from mcp_server.executor.template_executor import TemplateExecutor
 from mcp_server.executor.tool_executor import ToolExecutor
 from mcp_server.models.execution_result import ExecutionResult
+from mcp_server.services.legal_authority.protocols import (
+	LegalAuthorityProviderProtocol,
+	LegalAuthoritySearchServiceProtocol,
+)
+from mcp_server.services.legal_authority.service import LegalAuthoritySearchService
 
 
 def test_executor_protocols_have_explicit_implementers_for_ide_navigation():
@@ -58,3 +64,5 @@ def test_provider_and_adapter_protocols_have_explicit_implementers_for_ide_navig
 	assert LLMClientProtocol in inspect.getmro(RoutingLLMClient)
 	assert DocumentCorpusProtocol in inspect.getmro(BusinessServiceDocumentCorpus)
 	assert ToolCatalogProtocol in inspect.getmro(ToolCatalog)
+	assert LegalAuthorityProviderProtocol in inspect.getmro(IndianKanoonAuthorityProvider)
+	assert LegalAuthoritySearchServiceProtocol in inspect.getmro(LegalAuthoritySearchService)

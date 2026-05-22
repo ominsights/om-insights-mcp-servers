@@ -2,7 +2,7 @@ import pytest
 
 from mcp_server.config.settings import EmbeddingSettings
 from mcp_server.retrieval.embeddings.errors import EmbeddingProviderUnavailable
-from mcp_server.retrieval.embeddings.openai_provider import OpenAIEmbeddingProvider
+from mcp_server.adapters.embedding_providers.openai.provider import OpenAIEmbeddingProvider
 
 
 class _FakeResponse:

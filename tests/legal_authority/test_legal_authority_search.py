@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 
 from mcp_server.config.settings import IndianKanoonAuthoritySettings
-from mcp_server.legal_authority.handler import LegalAuthoritySearchHandler
-from mcp_server.legal_authority.indian_kanoon import IndianKanoonAuthorityProvider
-from mcp_server.legal_authority.models import LegalAuthorityProviderResponse
+from mcp_server.adapters.indian_kanoon.provider import IndianKanoonAuthorityProvider
+from mcp_server.services.legal_authority.handler import LegalAuthoritySearchHandler
+from mcp_server.services.legal_authority.models import LegalAuthorityProviderResponse
 
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -32,8 +32,8 @@ class _FakeAuthorityProvider:
 
 @pytest.mark.asyncio
 async def test_legal_authority_handler_returns_authority_results_artifact_shape():
-	provider = _FakeAuthorityProvider()
-	handler = LegalAuthoritySearchHandler(provider=provider)
+	service = _FakeAuthorityProvider()
+	handler = LegalAuthoritySearchHandler(service=service)
 
 	result = await handler.execute(
 		{"trace_id": "trace-1"},
@@ -50,8 +50,8 @@ async def test_legal_authority_handler_returns_authority_results_artifact_shape(
 	assert result["status"] == "completed"
 	assert result["authority_results"]["schema_version"] == "authority_results.v1"
 	assert result["authority_results"]["results"][0]["document_id"] == "123"
-	assert provider.queries[0][0].primary_query == "specific performance limitation"
-	assert provider.queries[0][0].result_limit == 5
+	assert service.queries[0][0].primary_query == "specific performance limitation"
+	assert service.queries[0][0].result_limit == 5
 
 
 @pytest.mark.asyncio
@@ -113,7 +113,7 @@ async def test_indian_kanoon_provider_normalizes_search_results(monkeypatch):
 			calls.append({"url": url, "headers": headers, "params": params})
 			return _Response(params["formInput"], fragment="/docfragment/" in url)
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(IndianKanoonAuthoritySettings(api_token="secret-token"))
 
 	result = await provider.search(
@@ -174,7 +174,7 @@ async def test_indian_kanoon_provider_normalizes_real_shape_fixture_with_fragmen
 			calls.append(url)
 			return _Response(fragment_payload if "/docfragment/" in url else search_payload)
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(
 		IndianKanoonAuthoritySettings(api_token="secret-token", fragment_hydration_limit=1)
 	)
@@ -228,7 +228,7 @@ async def test_indian_kanoon_provider_normalizes_malformed_search_result_without
 			calls.append({"url": url, "headers": headers, "params": params})
 			return _Response()
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(IndianKanoonAuthoritySettings(api_token="secret-token"))
 
 	result = await provider.search(query=_query("delay condonation"), request_id="trace-1")
@@ -268,7 +268,7 @@ async def test_indian_kanoon_provider_does_not_dedupe_distinct_unknown_document_
 		async def post(self, url, *, headers, params):
 			return _Response()
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(
 		IndianKanoonAuthoritySettings(api_token="secret-token", fragment_hydration_limit=0)
 	)
@@ -311,7 +311,7 @@ async def test_indian_kanoon_provider_respects_structured_query_result_limit(mon
 		async def post(self, url, *, headers, params):
 			return _Response()
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(IndianKanoonAuthoritySettings(api_token="secret-token", result_limit=8))
 
 	result = await provider.search(
@@ -345,7 +345,7 @@ async def test_indian_kanoon_provider_returns_no_results_without_provider_failur
 		async def post(self, url, *, headers, params):
 			return _Response()
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(IndianKanoonAuthoritySettings(api_token="secret-token"))
 
 	result = await provider.search(query=_query("rare issue"), request_id="trace-1")
@@ -392,7 +392,7 @@ async def test_indian_kanoon_provider_ranks_authorities_by_relevance_signals(mon
 		async def post(self, url, *, headers, params):
 			return _Response()
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(
 		IndianKanoonAuthoritySettings(api_token="secret-token", fragment_hydration_limit=0)
 	)
@@ -439,7 +439,7 @@ async def test_indian_kanoon_provider_retries_rate_limit_then_succeeds_with_reco
 			calls.append({"url": url, "headers": headers, "params": params})
 			return _Response(status_codes.pop(0))
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(
 		IndianKanoonAuthoritySettings(
 			api_token="secret-token",
@@ -488,7 +488,7 @@ async def test_indian_kanoon_provider_returns_structured_failure_when_retries_ex
 			calls.append({"url": url, "headers": headers, "params": params})
 			return _Response()
 
-	monkeypatch.setattr("mcp_server.legal_authority.indian_kanoon.httpx.AsyncClient", _Client)
+	monkeypatch.setattr("mcp_server.adapters.indian_kanoon.provider.httpx.AsyncClient", _Client)
 	provider = IndianKanoonAuthorityProvider(
 		IndianKanoonAuthoritySettings(api_token="secret-token", max_retries=1, retry_base_delay_seconds=0)
 	)
@@ -523,6 +523,6 @@ def test_indian_kanoon_provider_deduplicates_queries_case_insensitively():
 
 
 def _query(text: str, *, alternative_queries: list[str] | None = None, result_limit: int | None = None):
-	from mcp_server.legal_authority.models import LegalAuthorityQuery
+	from mcp_server.services.legal_authority.models import LegalAuthorityQuery
 
 	return LegalAuthorityQuery(primary_query=text, alternative_queries=alternative_queries or [], result_limit=result_limit)

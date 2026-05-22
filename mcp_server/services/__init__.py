@@ -1,0 +1,2 @@
+"""MCP-exposed service capabilities."""
+

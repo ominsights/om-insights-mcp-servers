@@ -2,10 +2,11 @@
 
 from dependency_injector import containers, providers
 
+from mcp_server.adapters.indian_kanoon import IndianKanoonAuthorityProvider
 from mcp_server.config.settings import LegalAuthoritySettings
 from mcp_server.executor.handlers.native_handler_registry import NativeHandlerRegistry
-from mcp_server.legal_authority import IndianKanoonAuthorityProvider, LegalAuthoritySearchHandler
 from mcp_server.retrieval.document_search import DocumentSearchHandler
+from mcp_server.services.legal_authority import LegalAuthoritySearchHandler, LegalAuthoritySearchService
 from shared_layer.logging import StructuredLogger
 
 logger = StructuredLogger.get_logger("mcp-server.di.handlers")
@@ -43,9 +44,14 @@ class HandlerContainer(containers.DeclarativeContainer):
 		settings=legal_authority_settings.provided.indian_kanoon,
 	)
 
+	legal_authority_search_service = providers.Singleton(
+		LegalAuthoritySearchService,
+		provider=indian_kanoon_authority_provider,
+	)
+
 	legal_authority_search_handler = providers.Singleton(
 		LegalAuthoritySearchHandler,
-		provider=indian_kanoon_authority_provider,
+		service=legal_authority_search_service,
 	)
 
 	native_handler_registry = providers.Singleton(
