@@ -63,7 +63,7 @@ def test_legal_readiness_augmentation_tool_declares_v1_contract():
 
 
 def test_general_tools_accept_scoped_evidence_without_requiring_it():
-	for slug in ["precedent_research", "legal_risk_analyzer"]:
+	for slug in ["legal_risk_analyzer"]:
 		tool = next(item for item in TOOLS if item["slug"] == slug)
 		assert tool["requires"] == []
 		evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
@@ -77,6 +77,45 @@ def test_general_tools_accept_scoped_evidence_without_requiring_it():
 		assert evidence_contract["on_insufficient"] == "degrade"
 		assert "document_ids" not in tool["input_schema"]["properties"]
 		assert "project_id" not in tool["input_schema"]["properties"]
+
+
+def test_precedent_research_requires_provider_backed_authorities_and_optionally_accepts_scope():
+	tool = next(item for item in TOOLS if item["slug"] == "precedent_research")
+	assert tool["requires"] == ["legal_research_query", "authority_results"]
+	query_contract = tool["input_contract"]["accepted_context"]["legal_research_query"]
+	assert query_contract["target_arg"] == "legal_research_query"
+	authority_contract = tool["input_contract"]["accepted_context"]["authority_results"]
+	assert authority_contract["target_arg"] == "authority_results"
+	assert authority_contract["min_items"] == 1
+	assert authority_contract["item_count_path"] == "results"
+	assert authority_contract["on_insufficient"] == "block"
+	evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
+	assert evidence_contract["mode"] == "optional_when_scoped"
+	assert evidence_contract["accepted_scopes"] == ["document", "project"]
+	assert evidence_contract["on_insufficient"] == "degrade"
+
+
+def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_case_summary_generation")
+	assert tool["requires"] == ["research_results"]
+	context = tool["input_contract"]["accepted_context"]
+	assert context["matter_brief"]["source"] == "request_metadata"
+	assert context["matter_brief"]["required"] is True
+	assert context["matter_brief"]["target_arg"] == "matter_brief"
+	assert context["research_results"]["target_arg"] == "research_results"
+	assert context["research_results"]["item_count_path"] == "key_precedents"
+	summary_schema = tool["output_schema"]["properties"]["matter_ai_summary"]
+	assert "summary_sections" in summary_schema["required"]
+	sections = summary_schema["properties"]["summary_sections"]
+	assert sections["required"] == [
+		"case_overview",
+		"current_status",
+		"key_issues",
+		"precedent_summary",
+		"risk_flags",
+		"lawyer_attention_points",
+		"source_refs",
+	]
 
 
 def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():

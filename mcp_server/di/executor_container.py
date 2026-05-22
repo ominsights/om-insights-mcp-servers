@@ -58,6 +58,7 @@ class ExecutorContainer(containers.DeclarativeContainer):
 		document_corpus=corpus.document_corpus,
 		embedding_provider=embeddings.embedding_provider,
 		vector_store=vector_store,
+		legal_authority_settings=settings.provided.legal_authority,
 	)
 
 	# Implementation-specific executors.
@@ -78,6 +79,7 @@ class ExecutorContainer(containers.DeclarativeContainer):
 	input_resolver_registry = resolvers.input_resolver_registry
 	llm_client = llm.llm_client
 	document_search_handler = handlers.document_search_handler
+	legal_authority_search_handler = handlers.legal_authority_search_handler
 	native_handler_registry = handlers.native_handler_registry
 	template_executor = execution.template_executor
 	native_executor = execution.native_executor

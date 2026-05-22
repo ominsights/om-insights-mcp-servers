@@ -37,7 +37,22 @@
     "properties": {
       "query": {
         "type": "string",
-        "description": "The legal research question or issue to find precedents for."
+        "description": "Optional fallback legal research question. Prefer legal_research_query when present."
+      },
+      "legal_research_query": {
+        "type": "object",
+        "description": "Structured legal_research_query artifact that was used for provider-backed authority search."
+      },
+      "authority_results": {
+        "type": "object",
+        "description": "Provider-backed authority_results artifact from legal_authority_search."
+      },
+      "evidence_chunks": {
+        "type": "array",
+        "description": "Optional scoped uploaded-document evidence chunks.",
+        "items": {
+          "type": "object"
+        }
       },
       "jurisdiction": {
         "type": "string",
@@ -52,23 +67,87 @@
       }
     },
     "required": [
-      "query"
+      "legal_research_query",
+      "authority_results"
     ]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": ["completed", "partial", "failed"],
+        "default": "completed"
+      },
+      "research_results": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "summary": {"type": "string", "maxLength": 1800},
+          "key_precedents": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "title": {"type": "string", "maxLength": 500},
+                "citation": {"type": "string", "maxLength": 240},
+                "court": {"type": ["string", "null"], "maxLength": 240},
+                "date": {"type": ["string", "null"], "maxLength": 40},
+                "ratio": {"type": "string", "maxLength": 700},
+                "application": {"type": "string", "maxLength": 700},
+                "provider": {"type": "string", "maxLength": 80},
+                "document_id": {"type": ["string", "null"], "maxLength": 120},
+                "url": {"type": ["string", "null"], "maxLength": 2000}
+              },
+              "required": ["title", "citation", "court", "date", "ratio", "application", "provider", "document_id", "url"]
+            }
+          },
+          "distinguishing_factors": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 8},
+          "statutory_provisions": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 12},
+          "practical_implications": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 8},
+          "authority_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 12},
+          "warnings": {"type": "array", "items": {"type": "object"}, "default": []}
+        },
+        "required": ["summary", "key_precedents", "distinguishing_factors", "statutory_provisions", "practical_implications", "authority_refs", "warnings"]
+      }
+    },
+    "required": ["status", "research_results"]
   },
   "implementation": {
     "type": "template",
-    "system_prompt": "You are a senior Indian legal researcher with 20 years of experience across the Supreme Court of India, High Courts, and various tribunals. You cite using Indian citation format (AIR, SCC, SCR). You distinguish ratio decidendi from obiter dicta. You reference specific paragraphs of judgments. You cover Supreme Court, High Courts, and tribunals as appropriate. You always note if a judgment has been overruled, distinguished, or doubted by a later bench. You are rigorous about citation accuracy — cite only real, verifiable judgments.",
-    "prompt_template": "{query}\n\nOptional scoped context from user-selected documents:\n{evidence_chunks:}\n\n{document_text:}\n\n---\n\nProvide a concise research note with:\n1. 3-5 most relevant precedents (with full Indian citation: Party v Party, (Year) Volume Reporter Page)\n2. One-sentence ratio decidendi for each cited case\n3. How it applies to the issue or scoped matter, if scoped context was provided\n4. Key distinguishing factors\n5. Relevant statutory provisions (with section numbers)\n6. Practical implications for the advocate\n\nCite only real, verifiable Indian judgments. If no scoped context was provided, answer the legal research question generally and do not imply that uploaded documents were reviewed. If you cannot find a directly applicable precedent, say so clearly rather than inventing citations.",
+    "system_prompt": "You are a senior Indian legal researcher. Use only the provided provider-backed authority_results as case-law sources. Return strict JSON only. Do not invent citations, cases, courts, dates, or document IDs.",
+    "prompt_template": "Structured legal research query:\n{legal_research_query}\n\nFallback request text, if needed:\n{query:}\n\nProvider-backed authority results:\n{authority_results}\n\nOptional scoped context from user-selected uploaded documents:\n{evidence_chunks:}\n\n---\n\nSynthesize the provider-backed authorities into the required JSON schema. Use only authorities present in authority_results for key_precedents and authority_refs. If authority_results is partial or thin, set status to partial and explain gaps in warnings. If optional evidence was provided, explain how the authorities apply to the scoped matter facts; otherwise answer as general legal research.",
     "model": "gpt-4.1-mini",
     "max_tokens": 1600,
-    "temperature": 0.3
+    "temperature": 0.2,
+    "enforce_output_schema": true
   },
-  "requires": [],
+  "requires": [
+    "legal_research_query",
+    "authority_results"
+  ],
   "provides": [
     "research_results"
   ],
   "input_contract": {
     "accepted_context": {
+      "legal_research_query": {
+        "target_arg": "legal_research_query",
+        "max_tokens": 1500,
+        "on_insufficient": "block"
+      },
+      "authority_results": {
+        "target_arg": "authority_results",
+        "min_items": 1,
+        "item_count_path": "results",
+        "on_insufficient": "block",
+        "max_tokens": 6000,
+        "max_items": 8,
+        "prefer": "top_ranked"
+      },
       "evidence_chunks": {
         "mode": "optional_when_scoped",
         "scope_required": false,
@@ -89,6 +168,17 @@
         "max_items": 10,
         "prefer": "top_ranked"
       }
+    }
+  },
+  "output_artifacts": {
+    "research_results": {
+      "source_path": "data.structured_data.research_results",
+      "schema_version": "research_results.v1",
+      "source_id": "precedent_research",
+      "source_type": "provider_backed_analysis",
+      "supports_citations": true,
+      "promptable": true,
+      "cacheable": false
     }
   },
   "enabled": true,

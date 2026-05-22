@@ -125,6 +125,20 @@ class ExecutionSettings(_StrictSettings):
 		return self
 
 
+class IndianKanoonAuthoritySettings(_StrictSettings):
+	base_url: str = "https://api.indiankanoon.org"
+	api_token: str = ""
+	timeout_seconds: float = Field(default=12.0, gt=0.0)
+	result_limit: int = Field(default=8, gt=0, le=25)
+	max_retries: int = Field(default=2, ge=0, le=5)
+	retry_base_delay_seconds: float = Field(default=0.25, ge=0.0)
+
+
+class LegalAuthoritySettings(_StrictSettings):
+	provider: Literal["indian_kanoon"] = "indian_kanoon"
+	indian_kanoon: IndianKanoonAuthoritySettings = Field(default_factory=IndianKanoonAuthoritySettings)
+
+
 class MCPServerSettings(_StrictSettings):
 	server: ServerSettings = Field(default_factory=ServerSettings)
 	llm: LLMSettings = Field(default_factory=LLMSettings)
@@ -134,6 +148,7 @@ class MCPServerSettings(_StrictSettings):
 	redis: RedisSettings = Field(default_factory=RedisSettings)
 	catalog: CatalogSettings = Field(default_factory=CatalogSettings)
 	execution: ExecutionSettings = Field(default_factory=ExecutionSettings)
+	legal_authority: LegalAuthoritySettings = Field(default_factory=LegalAuthoritySettings)
 
 	def to_runtime_config(self) -> dict:
 		"""Return the plain dict shape consumed by legacy libraries/factories."""

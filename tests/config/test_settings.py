@@ -29,6 +29,8 @@ def test_load_settings_validates_yaml_shape():
 	assert settings.retrieval.embedding.timeout_seconds == 8.0
 	assert settings.retrieval.embedding.max_retries == 2
 	assert settings.execution.timeouts_seconds["standard"] == 2
+	assert settings.legal_authority.provider == "indian_kanoon"
+	assert settings.legal_authority.indian_kanoon.result_limit == 8
 
 
 def test_load_settings_fails_fast_on_unknown_config_key():
@@ -88,6 +90,34 @@ def test_load_config_applies_llm_timeout_env_overrides(monkeypatch):
 
 	assert settings.llm.request_timeout_seconds == 12.5
 	assert settings.llm.max_retries == 5
+
+
+def test_load_config_applies_legal_authority_env_overrides(monkeypatch):
+	monkeypatch.setattr(config_loader, "_loaded_config", {})
+	monkeypatch.setenv("MCP_INDIAN_KANOON_BASE_URL", "https://authority.example")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_API_TOKEN", "test-token")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_TIMEOUT_SECONDS", "3.5")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_RESULT_LIMIT", "5")
+	monkeypatch.setenv("MCP_INDIAN_KANOON_MAX_RETRIES", "1")
+
+	config = config_loader.load_config()
+	settings = load_settings(config)
+
+	provider = settings.legal_authority.indian_kanoon
+	assert provider.base_url == "https://authority.example"
+	assert provider.api_token == "test-token"
+	assert provider.timeout_seconds == 3.5
+	assert provider.result_limit == 5
+	assert provider.max_retries == 1
+
+
+def test_load_config_leaves_legal_authority_token_empty_without_canonical_env(monkeypatch):
+	monkeypatch.setattr(config_loader, "_loaded_config", {})
+
+	config = config_loader.load_config()
+	settings = load_settings(config)
+
+	assert settings.legal_authority.indian_kanoon.api_token == ""
 
 
 def test_load_config_applies_server_environment_env_overrides(monkeypatch):

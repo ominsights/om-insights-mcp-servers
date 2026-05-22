@@ -1,0 +1,78 @@
+{
+  "_id": "tool_legal_authority_search",
+  "name": "Legal Authority Search",
+  "slug": "legal_authority_search",
+  "description": "Provider-backed Indian legal authority search. Calls the configured authority provider and returns normalized authority_results with provider attribution, citations, source links, warnings, and provider metadata.",
+  "short_description": "Search legal authority providers for Indian case law.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "research",
+  "tier": "free",
+  "tags": ["legal", "authority", "provider_search", "indian_kanoon", "case_law"],
+  "usage_examples": [
+    "Search authorities for Section 5 Limitation Act delay condonation",
+    "Find Indian precedents for specific performance of immovable property",
+    "Search provider-backed authorities for cheque dishonour under Section 138"
+  ],
+  "selection_hint": "Use as an artifact provider when a downstream legal research tool requires authority_results. It requires a legal_research_query artifact and does not analyze uploaded documents.",
+  "similar_tools_note": "precedent_research synthesizes authority_results. This native tool only searches external authority providers and normalizes the raw results.",
+  "output_format_hint": "Returns normalized authority_results.v1 with provider attribution and warnings.",
+  "success_criteria": "Returns relevant authority results with stable provider/document identifiers and no raw secret-bearing payload.",
+  "timeout_class": "standard",
+  "side_effect": "read",
+  "contract_role": "producer",
+  "selection_visibility": "query_scoped",
+  "icon": "scale",
+  "display_order": 8,
+  "is_featured": false,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "legal_research_query": {
+        "type": ["object", "string"],
+        "description": "Structured legal_research_query artifact or a fallback search string."
+      },
+      "query": {
+        "type": "string",
+        "description": "Fallback search query if no structured artifact is present."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 15,
+        "default": 8
+      }
+    },
+    "required": ["legal_research_query"]
+  },
+  "implementation": {
+    "type": "native",
+    "handler": "legal_authority_search"
+  },
+  "requires": ["legal_research_query"],
+  "provides": ["authority_results"],
+  "input_contract": {
+    "accepted_context": {
+      "legal_research_query": {
+        "target_arg": "legal_research_query",
+        "min_items": 1,
+        "on_insufficient": "block"
+      }
+    }
+  },
+  "output_artifacts": {
+    "authority_results": {
+      "source_path": "data.authority_results",
+      "schema_version": "authority_results.v1",
+      "source_id": "legal_authority_provider",
+      "source_type": "external_legal_authority",
+      "authority": "provider_backed",
+      "supports_citations": true,
+      "rank_by": "score",
+      "promptable": true,
+      "cacheable": true
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}

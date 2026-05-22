@@ -1,0 +1,89 @@
+{
+  "_id": "tool_legal_research_query_builder",
+  "name": "Legal Research Query Builder",
+  "slug": "legal_research_query_builder",
+  "description": "Builds a compact, provider-search-friendly Indian legal research query from a user question or a bounded matter brief. Produces structured legal_research_query artifacts for provider-backed authority search.",
+  "short_description": "Build provider-search-friendly legal research queries.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "research",
+  "tier": "free",
+  "tags": ["legal", "research", "query_builder", "case_law", "indian_law"],
+  "usage_examples": [
+    "Build research queries for a specific performance matter",
+    "Prepare case law search terms from this imported matter brief",
+    "Turn this Section 138 issue into authority search queries"
+  ],
+  "selection_hint": "Use as an artifact provider when legal authority search needs a structured legal_research_query. It can use a matter_brief from request metadata or a natural-language legal research question.",
+  "similar_tools_note": "legal_authority_search calls external authority providers; precedent_research analyzes provider results. This tool only builds the search query artifact.",
+  "output_format_hint": "JSON object matching legal_research_query.v1.",
+  "success_criteria": "Produces a concise primary query plus useful alternatives, issue labels, acts/sections, and search scope.",
+  "timeout_class": "fast",
+  "side_effect": "read",
+  "contract_role": "producer",
+  "selection_visibility": "query_scoped",
+  "icon": "search-code",
+  "display_order": 7,
+  "is_featured": false,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "description": "The user's legal research question or enrichment instruction."
+      },
+      "matter_brief": {
+        "type": "object",
+        "description": "Optional bounded matter brief supplied by Business Service request metadata."
+      }
+    },
+    "required": ["query"]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "primary_query": {"type": "string", "minLength": 1, "maxLength": 500},
+      "alternative_queries": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 3, "default": []},
+      "legal_issues": {"type": "array", "items": {"type": "string", "maxLength": 160}, "maxItems": 8, "default": []},
+      "acts_sections": {"type": "array", "items": {"type": "string", "maxLength": 160}, "maxItems": 12, "default": []},
+      "jurisdiction": {"type": "string", "default": "india", "maxLength": 80},
+      "court_level": {"type": "string", "enum": ["supreme_court", "high_court", "district_court", "tribunal", "all"], "default": "all"},
+      "result_limit": {"type": "integer", "minimum": 1, "maximum": 15, "default": 8}
+    },
+    "required": ["primary_query", "alternative_queries", "legal_issues", "acts_sections", "jurisdiction", "court_level", "result_limit"]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You build compact Indian legal authority search queries. Return strict JSON only. Do not invent facts beyond the provided question or matter brief.",
+    "prompt_template": "Build an Indian legal authority search query from the input.\n\nUser/request query:\n{query}\n\nOptional bounded matter brief:\n{matter_brief:}\n\nReturn strict JSON with primary_query, alternative_queries, legal_issues, acts_sections, jurisdiction, court_level, and result_limit. Keep queries provider-search-friendly: party names only when legally useful, include statutes/sections and legal issue words, avoid long narrative.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 700,
+    "temperature": 0.1,
+    "enforce_output_schema": true
+  },
+  "requires": [],
+  "provides": ["legal_research_query"],
+  "input_contract": {
+    "accepted_context": {
+      "matter_brief": {
+        "source": "request_metadata",
+        "target_arg": "matter_brief",
+        "max_tokens": 2000,
+        "required": false
+      }
+    }
+  },
+  "output_artifacts": {
+    "legal_research_query": {
+      "source_path": "data.structured_data",
+      "schema_version": "legal_research_query.v1",
+      "source_id": "llm_query_builder",
+      "source_type": "derived_search_query",
+      "promptable": true,
+      "cacheable": false
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}

@@ -1,0 +1,167 @@
+{
+  "_id": "tool_legal_case_summary_generation",
+  "name": "Legal Case Summary Generation",
+  "slug": "legal_case_summary_generation",
+  "description": "Generates a structured Legal matter AI summary from a bounded matter_brief and provider-backed research_results. Intended for post-import matter enrichment and future matter-scoped workflows.",
+  "short_description": "Generate matter AI summary from matter brief and research.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "analysis",
+  "tier": "free",
+  "tags": ["legal", "matter_summary", "case_summary", "precedent", "risk"],
+  "usage_examples": [
+    "Generate an AI summary for this imported CNR matter",
+    "Summarize the case, precedents, risks, and lawyer next steps",
+    "Create a matter overview from provider-backed case law research"
+  ],
+  "selection_hint": "Use for Legal matter summary enrichment when Business Service supplies a bounded matter_brief. CE should auto-materialize research_results through the artifact chain.",
+  "similar_tools_note": "precedent_research returns authority analysis only. This tool combines matter context and research_results into a durable matter_ai_summary artifact for BS storage.",
+  "output_format_hint": "JSON object matching matter_ai_summary.v1.",
+  "success_criteria": "A concise, reviewable matter summary with source-aware precedent and risk sections, warnings, and model metadata.",
+  "timeout_class": "slow",
+  "side_effect": "read",
+  "contract_role": "consumer",
+  "selection_visibility": "explicit_only",
+  "icon": "file-text",
+  "display_order": 9,
+  "is_featured": false,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string"},
+      "matter_brief": {
+        "type": "object",
+        "description": "Bounded Legal matter brief from Business Service request metadata."
+      },
+      "research_results": {
+        "type": "object",
+        "description": "Provider-backed research_results artifact from precedent_research."
+      }
+    },
+    "required": ["query", "matter_brief", "research_results"]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "status": {"type": "string", "enum": ["completed", "partial", "failed"], "default": "completed"},
+      "matter_ai_summary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schema_version": {"type": "string", "default": "matter_ai_summary.v1"},
+          "headline": {"type": "string", "maxLength": 240},
+          "summary_sections": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "case_overview": {"type": "string", "maxLength": 1800},
+              "current_status": {"type": "string", "maxLength": 1000},
+              "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 300}, "maxItems": 8},
+              "precedent_summary": {"type": "string", "maxLength": 1800},
+              "risk_flags": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {"type": "string", "maxLength": 120},
+                    "detail": {"type": "string", "maxLength": 500},
+                    "severity": {"type": "string", "enum": ["low", "medium", "high", "cannot_determine"]},
+                    "source_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 8}
+                  },
+                  "required": ["label", "detail", "severity", "source_refs"]
+                }
+              },
+              "lawyer_attention_points": {"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 8},
+              "source_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 20}
+            },
+            "required": [
+              "case_overview",
+              "current_status",
+              "key_issues",
+              "precedent_summary",
+              "risk_flags",
+              "lawyer_attention_points",
+              "source_refs"
+            ]
+          },
+          "case_overview": {"type": "string", "maxLength": 1800},
+          "current_status": {"type": "string", "maxLength": 1000},
+          "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 300}, "maxItems": 8},
+          "precedent_summary": {"type": "string", "maxLength": 1800},
+          "risk_flags": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "label": {"type": "string", "maxLength": 120},
+                "detail": {"type": "string", "maxLength": 500},
+                "severity": {"type": "string", "enum": ["low", "medium", "high", "cannot_determine"]},
+                "source_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 8}
+              },
+              "required": ["label", "detail", "severity", "source_refs"]
+            }
+          },
+          "lawyer_attention_points": {"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 8},
+          "source_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 20},
+          "warnings": {"type": "array", "items": {"type": "object"}, "default": []},
+          "model_metadata": {"type": "object", "additionalProperties": true, "default": {}}
+        },
+        "required": [
+          "schema_version",
+          "headline",
+          "summary_sections",
+          "warnings",
+          "model_metadata"
+        ]
+      }
+    },
+    "required": ["status", "matter_ai_summary"]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You generate lawyer-facing Legal matter summaries from bounded Business Service matter briefs and provider-backed research results. Return strict JSON only. Do not invent provider authorities or matter facts.",
+    "prompt_template": "Generate a Legal matter AI summary.\n\nRequest:\n{query}\n\nMatter brief from Business Service:\n{matter_brief}\n\nProvider-backed research results:\n{research_results}\n\nReturn strict JSON matching the schema. Put the lawyer-facing content inside matter_ai_summary.summary_sections. Keep the summary practical for an advocate: what the case is about, current status, legal issues, precedents, risks, and attention points. Use only facts from matter_brief and authorities from research_results. If evidence is thin, set status to partial and include warnings.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 2200,
+    "temperature": 0.2,
+    "enforce_output_schema": true
+  },
+  "requires": ["research_results"],
+  "provides": ["matter_ai_summary"],
+  "input_contract": {
+    "accepted_context": {
+      "matter_brief": {
+        "source": "request_metadata",
+        "target_arg": "matter_brief",
+        "required": true,
+        "max_tokens": 2000,
+        "on_insufficient": "block"
+      },
+      "research_results": {
+        "target_arg": "research_results",
+        "min_items": 1,
+        "item_count_path": "key_precedents",
+        "on_insufficient": "block",
+        "max_tokens": 7000
+      }
+    }
+  },
+  "output_artifacts": {
+    "matter_ai_summary": {
+      "source_path": "data.structured_data.matter_ai_summary",
+      "schema_version": "matter_ai_summary.v1",
+      "source_id": "legal_case_summary_generation",
+      "source_type": "matter_summary",
+      "supports_citations": true,
+      "promptable": true,
+      "cacheable": false
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}
