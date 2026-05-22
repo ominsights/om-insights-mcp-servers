@@ -29,10 +29,17 @@ class MockLLMClient:
         system_prompt=None,
         model: str,
         max_tokens: int,
-        temperature: float
+        temperature: float,
+        response_format: str | None = None,
     ) -> tuple[str, int]:
         """Return mock response based on prompt content."""
-        self.calls.append({"prompt": prompt, "model": model, "max_tokens": max_tokens, "temperature": temperature})
+        self.calls.append({
+            "prompt": prompt,
+            "model": model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "response_format": response_format,
+        })
         if self.response is not None:
             return self.response, max_tokens
         prompt_lower = prompt.lower()
@@ -473,6 +480,7 @@ class TestTemplateExecutor:
         assert result.success is True
         assert result.data["structured_data"]["degradation_level"] == "none"
         assert '"degradation_level": "none"' in result.data["response"]
+        assert llm.calls[0]["response_format"] == "json_object"
 
     @pytest.mark.asyncio
     async def test_enforced_output_schema_normalizes_status_alias(self, input_resolver_registry):
@@ -490,6 +498,401 @@ class TestTemplateExecutor:
         assert result.success is True
         assert result.data["structured_data"]["status"] == "completed"
         assert '"status": "completed"' in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_clamps_configured_numeric_bounds(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "properties": {
+                "result_limit": {"type": "integer", "minimum": 1, "maximum": 15},
+            },
+            "required": ["result_limit"],
+        }
+        tool.implementation["output_normalization"] = {
+            "numeric_bounds": {
+                "result_limit": {"minimum": 1, "maximum": 15, "integer": True},
+            },
+        }
+        llm = MockLLMClient('{"result_limit":20}')
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Build a legal authority query"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["result_limit"] == 15
+        assert '"result_limit": 15' in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_normalizes_configured_enum_aliases(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "properties": {
+                "court_level": {
+                    "type": "string",
+                    "enum": ["supreme_court", "high_court", "district_court", "tribunal", "all"],
+                },
+            },
+            "required": ["court_level"],
+        }
+        tool.implementation["output_normalization"] = {
+            "enum_aliases": {
+                "court_level": {"supreme court": "supreme_court"},
+            },
+        }
+        llm = MockLLMClient('{"court_level":"Supreme Court"}')
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Build a legal authority query"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["court_level"] == "supreme_court"
+        assert '"court_level": "supreme_court"' in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_applies_configured_array_limits(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "properties": {
+                "alternative_queries": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 3,
+                },
+            },
+            "required": ["alternative_queries"],
+        }
+        tool.implementation["output_normalization"] = {
+            "array_limits": {"alternative_queries": 3},
+        }
+        llm = MockLLMClient('{"alternative_queries":["a","b","c","d"]}')
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Build a legal authority query"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["alternative_queries"] == ["a", "b", "c"]
+        assert '"alternative_queries": ["a", "b", "c"]' in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_wraps_configured_root_fields_under_target(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "research_results": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "summary": {"type": "string"},
+                        "key_precedents": {"type": "array"},
+                        "warnings": {"type": "array", "items": {"type": "object"}},
+                    },
+                    "required": ["summary", "key_precedents", "warnings"],
+                },
+            },
+            "required": ["status", "research_results"],
+        }
+        tool.implementation["output_normalization"] = {
+            "wrap_root_fields_under": {
+                "target": "research_results",
+                "fields": ["summary", "key_precedents", "warnings"],
+                "drop_fields": ["query"],
+            },
+            "list_item_objects": {
+                "research_results.warnings": {
+                    "field": "message",
+                    "extra": {"code": "LEGAL_RESEARCH_WARNING"},
+                },
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"partial","query":{"primary_query":"x"},"summary":"S","key_precedents":[],"warnings":["thin results"]}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Research precedent"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"] == {
+            "status": "partial",
+            "research_results": {
+                "summary": "S",
+                "key_precedents": [],
+                "warnings": [{"message": "thin results", "code": "LEGAL_RESEARCH_WARNING"}],
+            },
+        }
+        assert '"query"' not in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_drops_configured_nested_extra_fields(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "matter_ai_summary": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "headline": {"type": "string"},
+                        "warnings": {"type": "array", "items": {"type": "object"}},
+                    },
+                    "required": ["headline", "warnings"],
+                },
+            },
+            "required": ["status", "matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "drop_fields_at_paths": {
+                "matter_ai_summary": ["case_title", "court", "jurisdiction"],
+            },
+            "list_item_objects": {
+                "matter_ai_summary.warnings": {
+                    "field": "message",
+                    "extra": {"code": "LEGAL_MATTER_SUMMARY_WARNING"},
+                },
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"completed","matter_ai_summary":{"headline":"Delay condonation matter",'
+            '"case_title":"ABC v XYZ","court":"District Court","jurisdiction":"Karnataka",'
+            '"warnings":["limited source facts"]}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate matter summary"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"] == {
+            "status": "completed",
+            "matter_ai_summary": {
+                "headline": "Delay condonation matter",
+                "warnings": [
+                    {"message": "limited source facts", "code": "LEGAL_MATTER_SUMMARY_WARNING"},
+                ],
+            },
+        }
+        assert "case_title" not in result.data["response"]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_maps_titled_items_to_object(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "matter_ai_summary": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "summary_sections": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "case_overview": {"type": "string"},
+                                "current_status": {"type": "string"},
+                                "key_issues": {"type": "array", "items": {"type": "string"}},
+                                "precedent_summary": {"type": "string"},
+                                "risk_flags": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "properties": {
+                                            "label": {"type": "string"},
+                                            "detail": {"type": "string"},
+                                            "severity": {"type": "string"},
+                                            "source_refs": {"type": "array"},
+                                        },
+                                        "required": ["label", "detail", "severity", "source_refs"],
+                                    },
+                                },
+                                "lawyer_attention_points": {"type": "array", "items": {"type": "string"}},
+                                "source_refs": {"type": "array"},
+                            },
+                            "required": [
+                                "case_overview",
+                                "current_status",
+                                "key_issues",
+                                "precedent_summary",
+                                "risk_flags",
+                                "lawyer_attention_points",
+                                "source_refs",
+                            ],
+                        },
+                    },
+                    "required": ["summary_sections"],
+                },
+            },
+            "required": ["status", "matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "titled_items_to_object": {
+                "matter_ai_summary.summary_sections": {
+                    "title_field": "title",
+                    "content_field": "content",
+                    "required_defaults": {
+                        "case_overview": "Could not determine.",
+                        "current_status": "Could not determine.",
+                        "key_issues": [],
+                        "precedent_summary": "No precedents produced.",
+                        "risk_flags": [],
+                        "lawyer_attention_points": [],
+                        "source_refs": [],
+                    },
+                    "mappings": {
+                        "case overview": {"target": "case_overview", "kind": "string"},
+                        "legal issues": {"target": "key_issues", "kind": "array"},
+                        "risks and attention points": {
+                            "target": "risk_flags",
+                            "kind": "object_array",
+                            "object_template": {
+                                "label": "Model-identified risk",
+                                "detail": "$content",
+                                "severity": "cannot_determine",
+                                "source_refs": [],
+                            },
+                        },
+                    },
+                },
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"completed","matter_ai_summary":{"summary_sections":['
+            '{"title":"Case Overview","content":"Commercial recovery dispute."},'
+            '{"title":"Legal Issues","content":"Delay condonation."},'
+            '{"title":"Risks and Attention Points","content":"Costs risk remains unclear."}'
+            ']}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate matter summary"},
+        )
+
+        sections = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]
+        assert result.success is True
+        assert sections["case_overview"] == "Commercial recovery dispute."
+        assert sections["current_status"] == "Could not determine."
+        assert sections["key_issues"] == ["Delay condonation."]
+        assert sections["risk_flags"] == [
+            {
+                "label": "Model-identified risk",
+                "detail": "Costs risk remains unclear.",
+                "severity": "cannot_determine",
+                "source_refs": [],
+            },
+        ]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_coerces_configured_nested_fields(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "matter_ai_summary": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "summary_sections": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "key_issues": {"type": "array", "items": {"type": "string"}},
+                                "risk_flags": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "properties": {
+                                            "label": {"type": "string"},
+                                            "detail": {"type": "string"},
+                                            "severity": {"type": "string"},
+                                            "source_refs": {"type": "array"},
+                                        },
+                                        "required": ["label", "detail", "severity", "source_refs"],
+                                    },
+                                },
+                            },
+                            "required": ["key_issues", "risk_flags"],
+                        },
+                    },
+                    "required": ["summary_sections"],
+                },
+            },
+            "required": ["status", "matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "field_coercions": {
+                "matter_ai_summary.summary_sections.key_issues": {"kind": "string_list", "max_length": 12},
+                "matter_ai_summary.summary_sections.risk_flags": {
+                    "kind": "object_array_from_string",
+                    "truncate_fields": {"detail": 10},
+                    "object_template": {
+                        "label": "Model-identified risk",
+                        "detail": "$content",
+                        "severity": "cannot_determine",
+                        "source_refs": [],
+                    },
+                },
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"completed","matter_ai_summary":{"summary_sections":{'
+            '"key_issues":"Delay condonation.",'
+            '"risk_flags":"Costs risk remains unclear."'
+            '}}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate matter summary"},
+        )
+
+        sections = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]
+        assert result.success is True
+        assert sections["key_issues"] == ["Delay con..."]
+        assert sections["risk_flags"] == [
+            {
+                "label": "Model-identified risk",
+                "detail": "Costs r...",
+                "severity": "cannot_determine",
+                "source_refs": [],
+            },
+        ]
 
     @pytest.mark.asyncio
     async def test_readiness_legacy_section_output_is_wrapped_in_schema_envelope(self, input_resolver_registry):

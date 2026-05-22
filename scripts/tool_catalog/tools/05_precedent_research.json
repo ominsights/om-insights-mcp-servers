@@ -118,12 +118,33 @@
   },
   "implementation": {
     "type": "template",
-    "system_prompt": "You are a senior Indian legal researcher. Use only the provided provider-backed authority_results as case-law sources. Return strict JSON only. Do not invent citations, cases, courts, dates, or document IDs.",
-    "prompt_template": "Structured legal research query:\n{legal_research_query}\n\nFallback request text, if needed:\n{query:}\n\nProvider-backed authority results:\n{authority_results}\n\nOptional scoped context from user-selected uploaded documents:\n{evidence_chunks:}\n\n---\n\nSynthesize the provider-backed authorities into the required JSON schema. Use only authorities present in authority_results for key_precedents and authority_refs. If authority_results is partial or thin, set status to partial and explain gaps in warnings. If optional evidence was provided, explain how the authorities apply to the scoped matter facts; otherwise answer as general legal research.",
+    "system_prompt": "You are a senior Indian legal researcher. Use only the provided provider-backed authority_results as case-law sources. Return strict JSON only. The top-level JSON keys must be exactly status and research_results. Do not invent citations, cases, courts, dates, or document IDs.",
+    "prompt_template": "Structured legal research query:\n{legal_research_query}\n\nFallback request text, if needed:\n{query:}\n\nProvider-backed authority results:\n{authority_results}\n\nOptional scoped context from user-selected uploaded documents:\n{evidence_chunks:}\n\n---\n\nReturn one strict JSON object with exactly this shape:\n{\n  \"status\": \"completed\" | \"partial\" | \"failed\",\n  \"research_results\": {\n    \"summary\": \"short synthesis\",\n    \"key_precedents\": [\n      {\"title\": \"...\", \"citation\": \"...\", \"court\": \"...\", \"date\": \"...\", \"ratio\": \"...\", \"application\": \"...\", \"provider\": \"...\", \"document_id\": \"...\", \"url\": \"...\"}\n    ],\n    \"distinguishing_factors\": [\"...\"],\n    \"statutory_provisions\": [\"...\"],\n    \"practical_implications\": [\"...\"],\n    \"authority_refs\": [\"...\"],\n    \"warnings\": []\n  }\n}\n\nMap usable provider results into key_precedents. Do not put cases only in authority_refs. authority_refs must be strings, not objects. If provider results are weak or from an unexpected court, still include the usable results as key_precedents, set status to partial, and explain gaps in warnings. Use only authorities present in authority_results. If optional evidence was provided, explain how the authorities apply to the scoped matter facts; otherwise answer as general legal research.",
     "model": "gpt-4.1-mini",
     "max_tokens": 1600,
     "temperature": 0.2,
-    "enforce_output_schema": true
+    "enforce_output_schema": true,
+    "output_normalization": {
+      "wrap_root_fields_under": {
+        "target": "research_results",
+        "fields": [
+          "summary",
+          "key_precedents",
+          "distinguishing_factors",
+          "statutory_provisions",
+          "practical_implications",
+          "authority_refs",
+          "warnings"
+        ],
+        "drop_fields": ["query", "legal_analysis"]
+      },
+      "list_item_objects": {
+        "research_results.warnings": {
+          "field": "message",
+          "extra": {"code": "LEGAL_RESEARCH_WARNING"}
+        }
+      }
+    }
   },
   "requires": [
     "legal_research_query",

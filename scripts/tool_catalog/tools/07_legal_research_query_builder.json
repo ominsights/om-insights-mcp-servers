@@ -49,18 +49,40 @@
       "acts_sections": {"type": "array", "items": {"type": "string", "maxLength": 160}, "maxItems": 12, "default": []},
       "jurisdiction": {"type": "string", "default": "india", "maxLength": 80},
       "court_level": {"type": "string", "enum": ["supreme_court", "high_court", "district_court", "tribunal", "all"], "default": "all"},
-      "result_limit": {"type": "integer", "minimum": 1, "maximum": 15, "default": 8}
+      "result_limit": {"type": "integer", "minimum": 1, "maximum": 8, "default": 4}
     },
     "required": ["primary_query", "alternative_queries", "legal_issues", "acts_sections", "jurisdiction", "court_level", "result_limit"]
   },
   "implementation": {
     "type": "template",
-    "system_prompt": "You build compact Indian legal authority search queries. Return strict JSON only. Do not invent facts beyond the provided question or matter brief.",
-    "prompt_template": "Build an Indian legal authority search query from the input.\n\nUser/request query:\n{query}\n\nOptional bounded matter brief:\n{matter_brief:}\n\nReturn strict JSON with primary_query, alternative_queries, legal_issues, acts_sections, jurisdiction, court_level, and result_limit. Keep queries provider-search-friendly: party names only when legally useful, include statutes/sections and legal issue words, avoid long narrative.",
+    "system_prompt": "You build compact Indian legal authority search queries. Return strict JSON only. Do not invent facts beyond the provided question or matter brief. result_limit must be an integer from 1 to 8; use 4 unless the input explicitly asks for broader research. court_level must be exactly one of: supreme_court, high_court, district_court, tribunal, all.",
+    "prompt_template": "Build an Indian legal authority search query from the input.\n\nUser/request query:\n{query}\n\nOptional bounded matter brief:\n{matter_brief:}\n\nReturn strict JSON with primary_query, alternative_queries, legal_issues, acts_sections, jurisdiction, court_level, and result_limit. result_limit must be between 1 and 8, usually 4. court_level must be exactly one of supreme_court, high_court, district_court, tribunal, all. Keep queries provider-search-friendly: party names only when legally useful, include statutes/sections and legal issue words, avoid long narrative.",
     "model": "gpt-4.1-mini",
     "max_tokens": 700,
     "temperature": 0.1,
-    "enforce_output_schema": true
+    "enforce_output_schema": true,
+    "output_normalization": {
+      "numeric_bounds": {
+        "result_limit": {"minimum": 1, "maximum": 8, "integer": true}
+      },
+      "enum_aliases": {
+        "court_level": {
+          "supreme court": "supreme_court",
+          "supreme_court": "supreme_court",
+          "high court": "high_court",
+          "high_court": "high_court",
+          "district court": "district_court",
+          "district_court": "district_court",
+          "tribunal": "tribunal",
+          "all": "all"
+        }
+      },
+      "array_limits": {
+        "alternative_queries": 3,
+        "legal_issues": 8,
+        "acts_sections": 12
+      }
+    }
   },
   "requires": [],
   "provides": ["legal_research_query"],

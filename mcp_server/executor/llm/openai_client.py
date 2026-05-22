@@ -44,7 +44,7 @@ class OpenAILLMClient(LLMClientProtocol):
 		self._base_url="https://api.openai.com/v1/chat/completions"
 
 	async def invoke(self, prompt: str, *, system_prompt: Optional[str] = None, model: str, max_tokens: int,
-					 temperature: float) -> tuple[str, int]:
+					 temperature: float, response_format: Optional[str] = None) -> tuple[str, int]:
 		"""
 		Invoke OpenAI and return response.
 
@@ -82,6 +82,8 @@ class OpenAILLMClient(LLMClientProtocol):
 		# Build request
 		actual_model=model or self._default_model
 		payload={"model": actual_model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature, }
+		if response_format == "json_object":
+			payload["response_format"] = {"type": "json_object"}
 
 		headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json", }
 

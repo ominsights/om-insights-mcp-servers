@@ -147,12 +147,14 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 				filled_prompt += f"\n\nFormat your response as: {hint}"
 			
 			# 6. Call LLM
+			enforce_output_schema = self._enforces_output_schema(tool)
 			response_text, tokens_used=await self._invoke_llm(prompt=filled_prompt, system_prompt=system_prompt,
 															  model=model, max_tokens=max_tokens,
-															  temperature=temperature, tool_slug=tool.slug)
+															  temperature=temperature, tool_slug=tool.slug,
+															  response_format="json_object" if enforce_output_schema else None)
 			structured_data = (
 				self._parse_and_validate_output(tool, response_text, input_data=enriched_input)
-				if self._enforces_output_schema(tool)
+				if enforce_output_schema
 				else None
 			)
 			response_payload = (
@@ -233,11 +235,12 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 												})
 	
 	async def _invoke_llm(self, prompt: str, system_prompt: Optional[str], model: str, max_tokens: int,
-						  temperature: float, tool_slug: str) -> tuple[str, int]:
+						  temperature: float, tool_slug: str, response_format: Optional[str] = None) -> tuple[str, int]:
 		"""Invoke LLM with error handling."""
 		try:
 			return await self._llm_client.invoke(prompt=prompt, system_prompt=system_prompt, model=model,
-												 max_tokens=max_tokens, temperature=temperature)
+												 max_tokens=max_tokens, temperature=temperature,
+												 response_format=response_format)
 		except Exception as e:
 			raise LLMInvocationError(message=f"LLM invocation failed: {e}", model=model, tool_slug=tool_slug, cause=e)
 
@@ -307,6 +310,22 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			if isinstance(tool.implementation, dict)
 			else None
 		) or {}
+		if self._normalize_wrap_root_fields_under(normalized, output_normalization):
+			normalization_notes.append("wrap_root_fields_under")
+		if self._normalize_numeric_bounds(normalized, output_normalization):
+			normalization_notes.append("numeric_bounds")
+		if self._normalize_enum_aliases(normalized, output_normalization):
+			normalization_notes.append("enum_aliases")
+		if self._normalize_array_limits(normalized, output_normalization):
+			normalization_notes.append("array_limits")
+		if self._normalize_list_item_objects(normalized, output_normalization):
+			normalization_notes.append("list_item_objects")
+		if self._normalize_drop_fields_at_paths(normalized, output_normalization):
+			normalization_notes.append("drop_fields_at_paths")
+		if self._normalize_titled_items_to_object(normalized, output_normalization):
+			normalization_notes.append("titled_items_to_object")
+		if self._normalize_field_coercions(normalized, output_normalization):
+			normalization_notes.append("field_coercions")
 		if self._normalize_candidate_collection(
 			normalized,
 			input_data=input_data or {},
@@ -322,6 +341,291 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			if self._normalize_status_alias(normalized, tool.output_schema or {}):
 				normalization_notes.append("section_status_alias")
 		return normalized, normalization_notes
+
+	@classmethod
+	def _normalize_wrap_root_fields_under(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		wrap_config = config.get("wrap_root_fields_under") if isinstance(config, dict) else None
+		if not isinstance(wrap_config, dict):
+			return False
+		target = str(wrap_config.get("target") or "").strip()
+		if not target or isinstance(payload.get(target), dict):
+			return False
+		fields = [str(field) for field in (wrap_config.get("fields") or []) if str(field or "").strip()]
+		if not fields:
+			return False
+		child = {field: payload.pop(field) for field in fields if field in payload}
+		if not child:
+			return False
+		for field in wrap_config.get("drop_fields") or []:
+			payload.pop(str(field), None)
+		payload[target] = child
+		return True
+
+	@classmethod
+	def _normalize_numeric_bounds(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		bounds = config.get("numeric_bounds") if isinstance(config, dict) else None
+		if not isinstance(bounds, dict):
+			return False
+		changed = False
+		for field, rules in bounds.items():
+			if not isinstance(rules, dict) or field not in payload:
+				continue
+			value = payload.get(field)
+			try:
+				number = float(value)
+			except (TypeError, ValueError):
+				continue
+			minimum = rules.get("minimum")
+			maximum = rules.get("maximum")
+			if isinstance(minimum, (int, float)) and number < float(minimum):
+				number = float(minimum)
+			if isinstance(maximum, (int, float)) and number > float(maximum):
+				number = float(maximum)
+			normalized = int(number) if rules.get("integer", True) else number
+			if normalized != value:
+				payload[field] = normalized
+				changed = True
+		return changed
+
+	@classmethod
+	def _normalize_enum_aliases(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		aliases_by_field = config.get("enum_aliases") if isinstance(config, dict) else None
+		if not isinstance(aliases_by_field, dict):
+			return False
+		changed = False
+		for field, aliases in aliases_by_field.items():
+			if not isinstance(aliases, dict) or field not in payload:
+				continue
+			raw = payload.get(field)
+			key = " ".join(str(raw or "").strip().lower().replace("_", " ").split())
+			replacement = aliases.get(key)
+			if replacement is not None and replacement != raw:
+				payload[field] = replacement
+				changed = True
+		return changed
+
+	@classmethod
+	def _normalize_array_limits(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		limits = config.get("array_limits") if isinstance(config, dict) else None
+		if not isinstance(limits, dict):
+			return False
+		changed = False
+		for field, raw_limit in limits.items():
+			if field not in payload or not isinstance(payload.get(field), list):
+				continue
+			if isinstance(raw_limit, dict):
+				raw_limit = raw_limit.get("max_items")
+			try:
+				limit = int(raw_limit)
+			except (TypeError, ValueError):
+				continue
+			if limit < 0:
+				continue
+			value = payload[field]
+			if len(value) > limit:
+				payload[field] = value[:limit]
+				changed = True
+		return changed
+
+	@classmethod
+	def _normalize_list_item_objects(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		rules = config.get("list_item_objects") if isinstance(config, dict) else None
+		if not isinstance(rules, dict):
+			return False
+		changed = False
+		for path, raw_rule in rules.items():
+			rule = raw_rule if isinstance(raw_rule, dict) else {}
+			parent, key = cls._parent_for_path(payload, str(path))
+			if not isinstance(parent, dict) or not key:
+				continue
+			items = parent.get(key)
+			if not isinstance(items, list):
+				continue
+			field = str(rule.get("field") or "message")
+			extra = rule.get("extra") if isinstance(rule.get("extra"), dict) else {}
+			normalized_items = []
+			path_changed = False
+			for item in items:
+				if isinstance(item, dict):
+					normalized_items.append(item)
+					continue
+				wrapped = {field: str(item)}
+				wrapped.update(extra)
+				normalized_items.append(wrapped)
+				path_changed = True
+			if path_changed:
+				parent[key] = normalized_items
+				changed = True
+		return changed
+
+	@staticmethod
+	def _parent_for_path(payload: Dict[str, Any], path: str) -> tuple[Optional[Dict[str, Any]], str]:
+		parts = [part for part in path.split(".") if part]
+		if not parts:
+			return None, ""
+		current: Any = payload
+		for part in parts[:-1]:
+			if not isinstance(current, dict):
+				return None, ""
+			current = current.get(part)
+		return (current, parts[-1]) if isinstance(current, dict) else (None, "")
+
+	@classmethod
+	def _normalize_drop_fields_at_paths(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		rules = config.get("drop_fields_at_paths") if isinstance(config, dict) else None
+		if not isinstance(rules, dict):
+			return False
+		changed = False
+		for path, raw_fields in rules.items():
+			target = payload if str(path or "").strip() in {"", "$", "root"} else cls._value_for_path(payload, str(path))
+			if not isinstance(target, dict):
+				continue
+			for field in raw_fields or []:
+				if str(field) in target:
+					target.pop(str(field), None)
+					changed = True
+		return changed
+
+	@staticmethod
+	def _value_for_path(payload: Dict[str, Any], path: str) -> Any:
+		current: Any = payload
+		for part in [part for part in path.split(".") if part]:
+			if not isinstance(current, dict):
+				return None
+			current = current.get(part)
+		return current
+
+	@classmethod
+	def _normalize_titled_items_to_object(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		rules = config.get("titled_items_to_object") if isinstance(config, dict) else None
+		if not isinstance(rules, dict):
+			return False
+		changed = False
+		for path, raw_rule in rules.items():
+			rule = raw_rule if isinstance(raw_rule, dict) else {}
+			parent, key = cls._parent_for_path(payload, str(path))
+			if not isinstance(parent, dict) or not key:
+				continue
+			items = parent.get(key)
+			if not isinstance(items, list):
+				continue
+			mappings = rule.get("mappings") if isinstance(rule.get("mappings"), dict) else {}
+			defaults = rule.get("required_defaults") if isinstance(rule.get("required_defaults"), dict) else {}
+			title_field = str(rule.get("title_field") or "title")
+			content_field = str(rule.get("content_field") or "content")
+			converted: Dict[str, Any] = dict(defaults)
+			path_changed = False
+			for item in items:
+				if not isinstance(item, dict):
+					continue
+				title = " ".join(str(item.get(title_field) or "").strip().lower().split())
+				content = item.get(content_field)
+				mapping = mappings.get(title)
+				if not isinstance(mapping, dict):
+					continue
+				target = str(mapping.get("target") or "").strip()
+				if not target:
+					continue
+				kind = str(mapping.get("kind") or "string").strip()
+				if kind == "array":
+					values = converted.get(target)
+					if not isinstance(values, list):
+						values = []
+					values.extend(cls._string_list(content))
+					converted[target] = values
+				elif kind == "object_array":
+					values = converted.get(target)
+					if not isinstance(values, list):
+						values = []
+					object_template = mapping.get("object_template") if isinstance(mapping.get("object_template"), dict) else {}
+					values.append(cls._replace_template_content(object_template, content))
+					converted[target] = values
+				else:
+					converted[target] = cls._string_value(content)
+				path_changed = True
+			if path_changed:
+				parent[key] = converted
+				changed = True
+		return changed
+
+	@classmethod
+	def _replace_template_content(cls, template: Dict[str, Any], content: Any) -> Dict[str, Any]:
+		replacement: Dict[str, Any] = {}
+		for key, value in template.items():
+			if value == "$content":
+				replacement[key] = cls._string_value(content)
+			elif isinstance(value, list):
+				replacement[key] = list(value)
+			elif isinstance(value, dict):
+				replacement[key] = cls._replace_template_content(value, content)
+			else:
+				replacement[key] = value
+		return replacement
+
+	@classmethod
+	def _normalize_field_coercions(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		rules = config.get("field_coercions") if isinstance(config, dict) else None
+		if not isinstance(rules, dict):
+			return False
+		changed = False
+		for path, raw_rule in rules.items():
+			rule = raw_rule if isinstance(raw_rule, dict) else {}
+			parent, key = cls._parent_for_path(payload, str(path))
+			if not isinstance(parent, dict) or not key or key not in parent:
+				continue
+			value = parent.get(key)
+			kind = str(rule.get("kind") or "").strip()
+			max_length = cls._optional_int(rule.get("max_length"))
+			max_items = cls._optional_int(rule.get("max_items"))
+			if kind == "string":
+				normalized = cls._string_value(value)
+				if max_length:
+					normalized = cls._truncate(normalized, max_length)
+			elif kind == "string_list":
+				normalized = cls._string_list(value)
+				if max_length:
+					normalized = [cls._truncate(item, max_length) for item in normalized]
+				if max_items is not None:
+					normalized = normalized[:max_items]
+			elif kind == "object_array_from_string":
+				template = rule.get("object_template") if isinstance(rule.get("object_template"), dict) else {}
+				truncate_fields = rule.get("truncate_fields") if isinstance(rule.get("truncate_fields"), dict) else {}
+				normalized = []
+				items = value if isinstance(value, list) else [value]
+				for item in items:
+					if isinstance(item, dict):
+						obj = dict(item)
+					elif cls._is_present(item):
+						obj = cls._replace_template_content(template, item)
+					else:
+						continue
+					cls._truncate_object_fields(obj, truncate_fields)
+					normalized.append(obj)
+				if max_items is not None:
+					normalized = normalized[:max_items]
+			else:
+				continue
+			if normalized != value:
+				parent[key] = normalized
+				changed = True
+		return changed
+
+	@staticmethod
+	def _optional_int(value: Any) -> Optional[int]:
+		try:
+			return int(value) if value is not None else None
+		except (TypeError, ValueError):
+			return None
+
+	@classmethod
+	def _truncate_object_fields(cls, payload: Dict[str, Any], truncate_fields: Dict[str, Any]) -> None:
+		for field, raw_limit in truncate_fields.items():
+			if field not in payload:
+				continue
+			limit = cls._optional_int(raw_limit)
+			if limit is None or limit < 0:
+				continue
+			payload[field] = cls._truncate(str(payload[field]), limit)
 
 	@classmethod
 	def _normalize_candidate_collection(
