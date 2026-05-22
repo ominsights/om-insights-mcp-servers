@@ -49,6 +49,24 @@ class IndianKanoonClient:
 			document_id=document_id,
 		)
 
+	async def document_raw(
+		self,
+		client: httpx.AsyncClient,
+		document_id: str,
+		*,
+		request_id: str,
+	) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+		return await self._request_raw(
+			client,
+			path=f"/doc/{document_id}/",
+			params={
+				"maxcites": self._settings.document_max_cites,
+				"maxcitedby": self._settings.document_max_cited_by,
+			},
+			request_id=request_id,
+			document_id=document_id,
+		)
+
 	async def _request_raw(
 		self,
 		client: httpx.AsyncClient,
@@ -135,4 +153,3 @@ class IndianKanoonClient:
 		if not isinstance(payload, dict):
 			raise LegalAuthorityProviderError("PROVIDER_BAD_RESPONSE", "Legal authority provider returned an unexpected payload")
 		return payload
-

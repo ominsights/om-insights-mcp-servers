@@ -96,6 +96,15 @@ class IndianKanoonAuthorityProvider(LegalAuthorityProviderProtocol):
 					request_id=request_id,
 				)
 				results = rank_authority_results(results)
+			if results and self._settings.document_hydration_limit > 0:
+				await self._hydrate_documents(
+					http_client,
+					results=results,
+					queries=queries,
+					warnings=warnings,
+					request_id=request_id,
+				)
+				results = rank_authority_results(results)
 
 		status = self._status(results, warnings)
 		if not results and not warnings:
@@ -110,6 +119,11 @@ class IndianKanoonAuthorityProvider(LegalAuthorityProviderProtocol):
 				"result_limit": result_limit,
 				"search_max_cites": self._settings.search_max_cites,
 				"fragment_hydration_limit": self._settings.fragment_hydration_limit,
+				"document_hydration_limit": self._settings.document_hydration_limit,
+				"document_hydration_max_docsize_chars": self._settings.document_hydration_max_docsize_chars,
+				"document_excerpt_max_chars": self._settings.document_excerpt_max_chars,
+				"document_max_cites": self._settings.document_max_cites,
+				"document_max_cited_by": self._settings.document_max_cited_by,
 				"searches": search_diagnostics,
 				"source_endpoints": self._source_endpoints(results),
 				"attribution": {
@@ -153,6 +167,45 @@ class IndianKanoonAuthorityProvider(LegalAuthorityProviderProtocol):
 				continue
 			self._normalizer.apply_fragment(result, fragment_raw, query=search_text)
 
+	async def _hydrate_documents(
+		self,
+		http_client: httpx.AsyncClient,
+		*,
+		results: list[dict[str, Any]],
+		queries: list[str],
+		warnings: list[dict[str, Any]],
+		request_id: str,
+	) -> None:
+		hydration_count = min(len(results), self._settings.document_hydration_limit)
+		for result in results[:hydration_count]:
+			document_id = self._string(result.get("provider_document_id") or result.get("document_id"))
+			search_text = str((result.get("search") or {}).get("query") or queries[0])
+			if not document_id or document_id == "unknown":
+				continue
+			docsize = self._optional_int((result.get("document_metrics") or {}).get("docsize_chars"))
+			if docsize and docsize > self._settings.document_hydration_max_docsize_chars:
+				verification = result.setdefault("verification", {})
+				verification["document_hydration_skipped"] = True
+				verification["document_hydration_skip_reason"] = "docsize_exceeds_limit"
+				verification["document_hydration_max_docsize_chars"] = self._settings.document_hydration_max_docsize_chars
+				continue
+			try:
+				document_raw, retry_warnings = await self._client.document_raw(
+					http_client,
+					document_id,
+					request_id=request_id,
+				)
+				warnings.extend(retry_warnings)
+			except LegalAuthorityProviderError as exc:
+				warnings.append(provider_warning(
+					exc.code,
+					f"{exc.message} while hydrating authority document excerpt",
+					retryable=exc.retryable,
+					document_id=document_id,
+				))
+				continue
+			self._normalizer.apply_document(result, document_raw, query=search_text)
+
 	def _queries(self, query: LegalAuthorityQuery) -> list[str]:
 		queries = [query.primary_query, *query.alternative_queries]
 		normalized = []
@@ -187,9 +240,18 @@ class IndianKanoonAuthorityProvider(LegalAuthorityProviderProtocol):
 		endpoints = ["search"]
 		if any((item.get("verification") or {}).get("fragment_accessed") for item in results):
 			endpoints.append("docfragment")
+		if any((item.get("verification") or {}).get("full_document_accessed") for item in results):
+			endpoints.append("doc")
 		return endpoints
 
 	@staticmethod
 	def _string(value: Any) -> str | None:
 		text = str(value or "").strip()
 		return text or None
+
+	@staticmethod
+	def _optional_int(value: Any) -> int | None:
+		try:
+			return int(value)
+		except (TypeError, ValueError):
+			return None

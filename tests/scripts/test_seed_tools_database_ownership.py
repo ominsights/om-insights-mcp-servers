@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.seed_tools import _normalize_tool, resolve_seed_database_name
+from scripts.seed_tools import _normalize_tool, main, resolve_seed_database_name, validate_tool_catalog
 
 
 def test_seed_tools_prefers_mcp_specific_database():
@@ -33,6 +33,14 @@ def test_seed_tools_allows_explicit_test_override_for_business_database():
         "BUSINESS_DATABASE": "business-service",
         "ALLOW_MCP_SEED_BUSINESS_DATABASE_FOR_TESTS": "true",
     }) == "business-service"
+
+
+def test_seed_tools_validate_only_checks_catalog_without_mongo(capsys):
+    assert validate_tool_catalog()
+    assert main(["--validate-only"]) == 0
+
+    captured = capsys.readouterr()
+    assert "Validated" in captured.out
 
 
 def test_seed_tools_rejects_document_texts_without_small_document_cap():

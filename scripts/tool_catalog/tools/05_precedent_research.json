@@ -2,9 +2,9 @@
   "_id": "tool_precedent_research",
   "name": "Precedent Research",
   "slug": "precedent_research",
-  "description": "Indian legal authority search and precedent analysis. Identifies relevant Supreme Court, High Court, and tribunal judgments applicable to the matter. Provides full Indian citations (AIR, SCC, SCR), ratio decidendi, distinguishing factors, and practical implications for the advocate. Notes overruled or distinguished judgments.",
+  "description": "Indian legal authority search and precedent analysis. Synthesizes provider-backed authority_results into a source-grounded research note with ranked precedents, Indian citations, ratio/application, source quality, jurisdictional weight, and practical implications. It must stay cautious when authority records have only snippets or metadata.",
   "short_description": "Indian legal authority search and precedent analysis.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "vertical": "legal",
   "category": "research",
   "tier": "free",
@@ -25,8 +25,8 @@
   ],
   "selection_hint": "Use when the user needs case law research, precedent identification, or legal authority analysis for Indian courts. This tool can answer general legal research questions without uploaded documents; use scoped document context only when the user has explicitly selected a document, project, or matter.",
   "similar_tools_note": "document_search finds passages in uploaded documents; precedent_research provides external legal authority and case law analysis. Use legal_risk_analyzer to assess how adverse precedent affects the client's position.",
-  "output_format_hint": "Returns structured research with citations in Indian format (Party v Party, (Year) Volume Reporter Page), ratio decidendi, and practical implications.",
-  "success_criteria": "Relevant, verifiable Indian precedents cited with correct format. Clear ratio decidendi and application to the matter.",
+  "output_format_hint": "Returns structured research_results.v1 with ranked key_precedents, source quality, support level, jurisdictional notes, verification notes, Indian citation refs, and practical implications.",
+  "success_criteria": "Relevant, verifiable Indian precedents cited with source-checkable identifiers. Ratio/application must be grounded in provider excerpts; weak or headline-only sources must be marked partial with verification notes.",
   "timeout_class": "slow",
   "side_effect": "read",
   "icon": "book-open",
@@ -104,10 +104,51 @@
                 "relevance_score": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
                 "precedential_weight": {"type": ["string", "null"], "maxLength": 120},
                 "source_excerpt": {"type": ["string", "null"], "maxLength": 700},
-                "cited_by_count": {"type": ["integer", "null"], "minimum": 0}
+                "cited_by_count": {"type": ["integer", "null"], "minimum": 0},
+                "source_quality": {
+                  "type": "string",
+                  "enum": ["document_excerpt", "fragment", "headline_only", "metadata_only", "unknown"],
+                  "default": "unknown"
+                },
+                "support_level": {
+                  "type": "string",
+                  "enum": ["strong", "moderate", "thin", "metadata_only"],
+                  "default": "thin"
+                },
+                "jurisdictional_note": {"type": ["string", "null"], "maxLength": 400},
+                "treatment_status": {
+                  "type": "string",
+                  "enum": ["not_checked", "appears_followed", "appears_distinguished", "appears_overruled", "unclear"],
+                  "default": "not_checked"
+                },
+                "verification_note": {"type": ["string", "null"], "maxLength": 500},
+                "needs_manual_verification": {"type": "boolean", "default": false}
               },
               "required": ["title", "citation", "court", "date", "ratio", "application", "provider", "document_id", "url"]
             }
+          },
+          "source_quality_summary": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "best_source_quality": {
+                "type": "string",
+                "enum": ["document_excerpt", "fragment", "headline_only", "metadata_only", "unknown"]
+              },
+              "document_excerpt_count": {"type": "integer", "minimum": 0},
+              "fragment_count": {"type": "integer", "minimum": 0},
+              "headline_only_count": {"type": "integer", "minimum": 0},
+              "metadata_only_count": {"type": "integer", "minimum": 0},
+              "manual_verification_needed": {"type": "boolean"}
+            },
+            "required": [
+              "best_source_quality",
+              "document_excerpt_count",
+              "fragment_count",
+              "headline_only_count",
+              "metadata_only_count",
+              "manual_verification_needed"
+            ]
           },
           "distinguishing_factors": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 8},
           "statutory_provisions": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 12},
@@ -115,17 +156,17 @@
           "authority_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 12},
           "warnings": {"type": "array", "items": {"type": "object"}, "default": []}
         },
-        "required": ["summary", "key_precedents", "distinguishing_factors", "statutory_provisions", "practical_implications", "authority_refs", "warnings"]
+        "required": ["summary", "key_precedents", "source_quality_summary", "distinguishing_factors", "statutory_provisions", "practical_implications", "authority_refs", "warnings"]
       }
     },
     "required": ["status", "research_results"]
   },
   "implementation": {
     "type": "template",
-    "system_prompt": "You are a senior Indian legal researcher. Use only the provided provider-backed authority_results as case-law sources. Return strict JSON only. The top-level JSON keys must be exactly status and research_results. Do not invent citations, cases, courts, dates, or document IDs.",
-    "prompt_template": "Structured legal research query:\n{legal_research_query}\n\nFallback request text, if needed:\n{query:}\n\nProvider-backed authority results, already ranked by authority_signal.relevance_rank and authority_signal.relevance_score:\n{authority_results}\n\nOptional scoped context from user-selected uploaded documents:\n{evidence_chunks:}\n\n---\n\nReturn one strict JSON object with exactly this shape:\n{\n  \"status\": \"completed\" | \"partial\" | \"failed\",\n  \"research_results\": {\n    \"summary\": \"short synthesis\",\n    \"key_precedents\": [\n      {\"title\": \"...\", \"citation\": \"...\", \"court\": \"...\", \"date\": \"...\", \"ratio\": \"...\", \"application\": \"...\", \"provider\": \"...\", \"document_id\": \"...\", \"url\": \"...\", \"relevance_score\": 0.0, \"precedential_weight\": \"...\", \"source_excerpt\": \"...\", \"cited_by_count\": 0}\n    ],\n    \"distinguishing_factors\": [\"...\"],\n    \"statutory_provisions\": [\"...\"],\n    \"practical_implications\": [\"...\"],\n    \"authority_refs\": [\"...\"],\n    \"warnings\": []\n  }\n}\n\nMap usable provider results into key_precedents in ranked order. Do not put cases only in authority_refs. Use provider result citations, public URLs, fragments, citation_metrics, and authority_signal fields when present. source_excerpt should quote or summarize only the provider fragment/search headline for that authority. authority_refs must be strings that include title, citation or document_id, court, date when available, and URL. If provider results are weak, fragment hydration is missing, or courts are not directly binding, still include usable authorities as key_precedents, set status to partial, and explain gaps in warnings. Use only authorities present in authority_results. If optional evidence was provided, explain how the authorities apply to the scoped matter facts; otherwise answer as general legal research.",
+    "system_prompt": "You are a senior Indian legal researcher producing a source-grounded research note. Use only the provided provider-backed authority_results as case-law sources. Return strict JSON only. The top-level JSON keys must be exactly status and research_results. Do not invent citations, cases, courts, dates, document IDs, treatment history, or ratios unsupported by provider text.",
+    "prompt_template": "Structured legal research query:\n{legal_research_query}\n\nFallback request text, if needed:\n{query:}\n\nProvider-backed authority results, already ranked by authority_signal.relevance_rank and authority_signal.relevance_score:\n{authority_results}\n\nOptional scoped context from user-selected uploaded documents:\n{evidence_chunks:}\n\n---\n\nReturn one strict JSON object with exactly this shape:\n{\n  \"status\": \"completed\" | \"partial\" | \"failed\",\n  \"research_results\": {\n    \"summary\": \"short synthesis\",\n    \"key_precedents\": [\n      {\"title\": \"...\", \"citation\": \"...\", \"court\": \"...\", \"date\": \"...\", \"ratio\": \"...\", \"application\": \"...\", \"provider\": \"...\", \"document_id\": \"...\", \"url\": \"...\", \"relevance_score\": 0.0, \"precedential_weight\": \"...\", \"source_excerpt\": \"...\", \"cited_by_count\": 0, \"source_quality\": \"document_excerpt\" | \"fragment\" | \"headline_only\" | \"metadata_only\" | \"unknown\", \"support_level\": \"strong\" | \"moderate\" | \"thin\" | \"metadata_only\", \"jurisdictional_note\": \"...\", \"treatment_status\": \"not_checked\" | \"appears_followed\" | \"appears_distinguished\" | \"appears_overruled\" | \"unclear\", \"verification_note\": \"...\", \"needs_manual_verification\": false}\n    ],\n    \"source_quality_summary\": {\"best_source_quality\": \"document_excerpt\" | \"fragment\" | \"headline_only\" | \"metadata_only\" | \"unknown\", \"document_excerpt_count\": 0, \"fragment_count\": 0, \"headline_only_count\": 0, \"metadata_only_count\": 0, \"manual_verification_needed\": false},\n    \"distinguishing_factors\": [\"...\"],\n    \"statutory_provisions\": [\"...\"],\n    \"practical_implications\": [\"...\"],\n    \"authority_refs\": [\"...\"],\n    \"warnings\": []\n  }\n}\n\nSource-depth rules:\n1) source_quality=document_excerpt when provider result has document_excerpt.text or source_excerpt_source=doc; support_level=strong only when the ratio is directly supported by that text.\n2) source_quality=fragment when docfragment/fragments support the ratio; support_level=moderate unless the fragment is too short or vague.\n3) source_quality=headline_only when only headline/headline_text/search snippet exists; support_level=thin, status must be partial, needs_manual_verification=true, and ratio must be phrased as a limited visible proposition, not a full holding.\n4) source_quality=metadata_only when there is no usable source text; do not produce a substantive ratio. Use a verification warning and keep the item only if title/court/url make it useful.\n\nMap usable provider results into key_precedents in ranked order. Do not put cases only in authority_refs. Use provider result citations, public URLs, source_excerpt, document_excerpt, fragments, citation_graph, citation_metrics, and authority_signal fields when present. For source_excerpt, prefer normalized source_excerpt or document_excerpt text; fall back to docfragment fragments; use the search headline only if no deeper source text is available. cited_by_count must come only from citation_metrics.cited_by_count, citation_metrics.document_cited_by_count, or citation_graph.cited_by length; use null if absent. precedential_weight should copy authority_signal.precedential_weight when present. jurisdictional_note must explain court hierarchy conservatively: Supreme Court is binding nationally; a High Court is binding in its own state/territory and persuasive elsewhere unless the matter jurisdiction is known; tribunals/district courts are limited or persuasive. treatment_status must be not_checked unless the provider text itself shows followed, distinguished, or overruled treatment. Do not state a ratio that is not supported by the source excerpt, document excerpt, or fragment for that authority. authority_refs must be strings that include title, citation or document_id, court, date when available, provider, and URL. If provider results are weak, document/fragment hydration is missing, source_quality_summary.manual_verification_needed is true, or courts are not directly binding, set status to partial and explain gaps in warnings. Use only authorities present in authority_results. If optional evidence was provided, explain how the authorities apply to the scoped matter facts; otherwise answer as general legal research.",
     "model": "gpt-4.1-mini",
-    "max_tokens": 1600,
+    "max_tokens": 2100,
     "temperature": 0.2,
     "enforce_output_schema": true,
     "output_normalization": {
@@ -134,6 +175,7 @@
         "fields": [
           "summary",
           "key_precedents",
+          "source_quality_summary",
           "distinguishing_factors",
           "statutory_provisions",
           "practical_implications",
@@ -146,6 +188,16 @@
         "research_results.warnings": {
           "field": "message",
           "extra": {"code": "LEGAL_RESEARCH_WARNING"}
+        }
+      },
+      "path_defaults": {
+        "research_results.source_quality_summary": {
+          "best_source_quality": "unknown",
+          "document_excerpt_count": 0,
+          "fragment_count": 0,
+          "headline_only_count": 0,
+          "metadata_only_count": 0,
+          "manual_verification_needed": true
         }
       }
     }

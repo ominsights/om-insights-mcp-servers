@@ -322,6 +322,8 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			normalization_notes.append("list_item_objects")
 		if self._normalize_drop_fields_at_paths(normalized, output_normalization):
 			normalization_notes.append("drop_fields_at_paths")
+		if self._normalize_path_defaults(normalized, output_normalization):
+			normalization_notes.append("path_defaults")
 		if self._normalize_titled_items_to_object(normalized, output_normalization):
 			normalization_notes.append("titled_items_to_object")
 		if self._normalize_field_coercions(normalized, output_normalization):
@@ -494,6 +496,29 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 				return None
 			current = current.get(part)
 		return current
+
+	@classmethod
+	def _normalize_path_defaults(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		rules = config.get("path_defaults") if isinstance(config, dict) else None
+		if not isinstance(rules, dict):
+			return False
+		changed = False
+		for path, default_value in rules.items():
+			parent, key = cls._parent_for_path(payload, str(path))
+			if not isinstance(parent, dict) or not key:
+				continue
+			if cls._is_present(parent.get(key)):
+				continue
+			parent[key] = cls._deepcopy_json_value(default_value)
+			changed = True
+		return changed
+
+	@staticmethod
+	def _deepcopy_json_value(value: Any) -> Any:
+		try:
+			return json.loads(json.dumps(value))
+		except (TypeError, ValueError):
+			return value
 
 	@classmethod
 	def _normalize_titled_items_to_object(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
