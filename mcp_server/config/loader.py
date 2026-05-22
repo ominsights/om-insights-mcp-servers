@@ -63,12 +63,22 @@ def load_config() -> dict:
 		config.setdefault("legal_authority", {})["provider"] = os.getenv("MCP_LEGAL_AUTHORITY_PROVIDER")
 	if os.getenv("MCP_INDIAN_KANOON_BASE_URL"):
 		authority_config["base_url"] = os.getenv("MCP_INDIAN_KANOON_BASE_URL")
+	if os.getenv("MCP_INDIAN_KANOON_PUBLIC_BASE_URL"):
+		authority_config["public_base_url"] = os.getenv("MCP_INDIAN_KANOON_PUBLIC_BASE_URL")
 	if os.getenv("MCP_INDIAN_KANOON_API_TOKEN"):
 		authority_config["api_token"] = os.getenv("MCP_INDIAN_KANOON_API_TOKEN")
 	if os.getenv("MCP_INDIAN_KANOON_TIMEOUT_SECONDS"):
 		authority_config["timeout_seconds"] = float(os.getenv("MCP_INDIAN_KANOON_TIMEOUT_SECONDS") or "12")
 	if os.getenv("MCP_INDIAN_KANOON_RESULT_LIMIT"):
 		authority_config["result_limit"] = int(os.getenv("MCP_INDIAN_KANOON_RESULT_LIMIT") or "8")
+	if os.getenv("MCP_INDIAN_KANOON_SEARCH_MAX_CITES"):
+		authority_config["search_max_cites"] = int(os.getenv("MCP_INDIAN_KANOON_SEARCH_MAX_CITES") or "5")
+	if os.getenv("MCP_INDIAN_KANOON_FRAGMENT_HYDRATION_LIMIT"):
+		authority_config["fragment_hydration_limit"] = int(
+			os.getenv("MCP_INDIAN_KANOON_FRAGMENT_HYDRATION_LIMIT") or "3"
+		)
+	if os.getenv("MCP_INDIAN_KANOON_FRAGMENT_MAX_CHARS"):
+		authority_config["fragment_max_chars"] = int(os.getenv("MCP_INDIAN_KANOON_FRAGMENT_MAX_CHARS") or "1800")
 	if os.getenv("MCP_INDIAN_KANOON_MAX_RETRIES"):
 		authority_config["max_retries"] = int(os.getenv("MCP_INDIAN_KANOON_MAX_RETRIES") or "2")
 

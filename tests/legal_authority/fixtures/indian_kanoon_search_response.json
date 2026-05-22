@@ -1,0 +1,29 @@
+{
+  "found": "128",
+  "encodedformInput": "section+5+limitation+act",
+  "categories": ["supremecourt", "delhihc"],
+  "docs": [
+    {
+      "tid": "1842579",
+      "title": "Collector, Land Acquisition v. Mst. Katiji",
+      "headline": "<b>Section 5</b> of the Limitation Act should receive a liberal construction.",
+      "docsource": "Supreme Court of India",
+      "publishdate": "1987-02-19",
+      "docsize": "30420",
+      "numcites": "34",
+      "numcitedby": "710",
+      "cites": ["1987 AIR 1353", "1987 SCR (2) 387"]
+    },
+    {
+      "tid": "981234",
+      "title": "Example High Court v. Example Respondent",
+      "headline": "Delay condonation depends on sufficient cause.",
+      "docsource": "Delhi High Court",
+      "publishdate": "2018-08-10",
+      "docsize": "18880",
+      "numcites": "5",
+      "numcitedby": "12",
+      "cites": []
+    }
+  ]
+}

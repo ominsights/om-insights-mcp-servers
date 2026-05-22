@@ -127,9 +127,13 @@ class ExecutionSettings(_StrictSettings):
 
 class IndianKanoonAuthoritySettings(_StrictSettings):
 	base_url: str = "https://api.indiankanoon.org"
+	public_base_url: str = "https://indiankanoon.org"
 	api_token: str = ""
 	timeout_seconds: float = Field(default=12.0, gt=0.0)
 	result_limit: int = Field(default=8, gt=0, le=25)
+	search_max_cites: int = Field(default=5, ge=0, le=25)
+	fragment_hydration_limit: int = Field(default=3, ge=0, le=10)
+	fragment_max_chars: int = Field(default=1800, ge=200, le=6000)
 	max_retries: int = Field(default=2, ge=0, le=5)
 	retry_base_delay_seconds: float = Field(default=0.25, ge=0.0)
 
