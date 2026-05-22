@@ -1,0 +1,2 @@
+"""External embedding provider adapters."""
+

@@ -7,7 +7,7 @@ from mcp_server.retrieval.protocols import DocumentCorpusProtocol
 from mcp_server.executor.handlers.native_handler_base import NativeToolHandlerBase
 from shared_layer.logging import log_operation
 
-from .observability import current_logger, logger, query_log_meta
+from .observability import current_logger, query_log_meta
 from .scoring import normalize_limit, optional_text, optional_text_list
 from .scope_resolver import ScopeResolverMixin
 from .search_strategies import SearchStrategiesMixin

@@ -59,8 +59,10 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Template prompt rendering | `executor/template_tools/prompt_renderer.py` |
 | Native Python tools | `NativeExecutor` + `NativeHandlerRegistry` |
 | Document retrieval capability | `retrieval/document_search/` |
-| Retrieval embedding providers | `retrieval/embeddings/` |
+| Retrieval embedding lifecycle | `retrieval/embeddings/` |
+| Concrete embedding providers | `adapters/embedding_providers/` |
 | Retrieval corpus contract | `retrieval/protocols.py` |
+| Provider-backed legal authority search | `services/legal_authority/` with provider adapters under `adapters/{provider}/` |
 
 ## DI Shape
 
@@ -69,10 +71,10 @@ Everything else is internal machinery. Do not add public gateway tools without u
 | Container | Owns |
 |---|---|
 | `CorpusContainer` | Business Service document corpus adapter |
-| `EmbeddingContainer` | Managed OpenAI/Bedrock embedding provider lifecycle |
+| `EmbeddingContainer` | Provider-neutral embedding lifecycle over configured provider adapters |
 | `ResolverContainer` | Auto, single-document, and multi-document resolvers |
 | `LLMContainer` | OpenAI/Bedrock/local/routing model clients |
-| `HandlerContainer` | Native handler registry and document search handler |
+| `HandlerContainer` | Native handler registry, document search handler, and MCP service handlers |
 | `ExecutionContainer` | Template and native executors |
 
 ## Protocol Rule
@@ -88,6 +90,7 @@ Protocols live beside their domain:
 | LLM clients | `executor/llm/protocols.py` |
 | Retrieval corpus | `retrieval/protocols.py` |
 | Retrieval embeddings | `retrieval/embeddings/protocols.py` |
+| MCP service capabilities | `services/{capability}/protocols.py` |
 | External/provider adapters | `adapters/{provider}/` implement narrow domain protocols |
 
 Do not recreate `mcp_server/core/interfaces.py`.
@@ -143,7 +146,7 @@ mcp_server_config.yaml -> retrieval.vector_index_name / retrieval.embedding -> t
 mcp_server_config.yaml -> server + llm -> typed settings -> LLMContainer
 ```
 
-Retrieval handlers and LLM provider clients should not read environment variables directly. Provider/model/dimension/timeout/retry/circuit overrides belong in `mcp_server/config/loader.py`; `retrieval/embeddings/` and `executor/llm/` consume typed settings through DI. In `stage`, `staging`, `prod`, and `production`, `bootstrap/provider_guards.py` fails startup if OpenAI-capable LLM routing or OpenAI retrieval embeddings lack `OPENAI_API_KEY`.
+Retrieval handlers and LLM provider clients should not read environment variables directly. Provider/model/dimension/timeout/retry/circuit overrides belong in `mcp_server/config/loader.py`; `retrieval/embeddings/`, `adapters/embedding_providers/`, and `executor/llm/` consume typed settings through DI. In `stage`, `staging`, `prod`, and `production`, `bootstrap/provider_guards.py` fails startup if OpenAI-capable LLM routing or OpenAI retrieval embeddings lack `OPENAI_API_KEY`.
 
 Today:
 

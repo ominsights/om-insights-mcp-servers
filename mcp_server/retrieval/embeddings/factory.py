@@ -1,8 +1,8 @@
 """Embedding provider factory."""
 
 from mcp_server.config.settings import LLMSettings, RetrievalSettings
-from mcp_server.retrieval.embeddings.bedrock_provider import BedrockEmbeddingProvider
-from mcp_server.retrieval.embeddings.openai_provider import OpenAIEmbeddingProvider
+from mcp_server.adapters.embedding_providers.bedrock import BedrockEmbeddingProvider
+from mcp_server.adapters.embedding_providers.openai import OpenAIEmbeddingProvider
 from mcp_server.retrieval.embeddings.protocols import EmbeddingProviderProtocol
 
 
