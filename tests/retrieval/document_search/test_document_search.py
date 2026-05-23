@@ -390,6 +390,34 @@ async def test_document_search_empty_document_ids_scope_does_not_fall_back_to_al
 
 
 @pytest.mark.asyncio
+async def test_document_search_unresolved_document_ids_do_not_run_retrieval(monkeypatch):
+	handler=_handler()
+
+	async def empty_resolved_scope(*, business_id, document_ids):
+		return []
+
+	async def fail_search(*_args, **_kwargs):
+		raise AssertionError("Search layers should not run when explicit document_ids are inaccessible")
+
+	monkeypatch.setattr(handler, "_resolve_document_scope_ids", empty_resolved_scope)
+	monkeypatch.setattr(handler, "_vector_search", fail_search)
+	monkeypatch.setattr(handler, "_text_search", fail_search)
+	monkeypatch.setattr(handler, "_lexical_search", fail_search)
+	monkeypatch.setattr(handler, "_overview_search", fail_search)
+
+	result=await handler.execute(
+		context={"business_id": "biz-123"},
+		input_data={"query": "next hearing date", "document_ids": ["other-tenant-doc"]},
+	)
+
+	assert result["total"] == 0
+	assert result["search_strategy"] == "none"
+	assert result["document_list_scoped"] is True
+	assert result["document_count"] == 0
+	assert "document_ids" not in result
+
+
+@pytest.mark.asyncio
 async def test_document_search_project_scope_returns_empty_when_project_has_no_documents(monkeypatch):
 	handler=_handler()
 

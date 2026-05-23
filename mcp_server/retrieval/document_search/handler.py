@@ -65,6 +65,20 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 				business_id=business_id,
 				document_id=document_id,
 			)
+			if not document_id:
+				current_logger().info(
+					"Document-scoped search has no accessible document",
+					business_id=business_id,
+					**query_log_meta(query),
+				)
+				return {
+					"results": [],
+					"total": 0,
+					**query_log_meta(query),
+					"search_strategy": "none",
+					"document_scoped": True,
+					"document_count": 0,
+				}
 		if document_ids_supplied and not explicit_document_ids:
 			current_logger().info("Document-list-scoped search has no documents", business_id=business_id, **query_log_meta(query))
 			return {"results": [], "total": 0, **query_log_meta(query), "search_strategy": "none",
@@ -74,6 +88,20 @@ class DocumentSearchHandler(ScopeResolverMixin, SearchStrategiesMixin, NativeToo
 				business_id=business_id,
 				document_ids=explicit_document_ids,
 			)
+			if document_ids_supplied and not explicit_document_ids:
+				current_logger().info(
+					"Document-list-scoped search resolved to no accessible documents",
+					business_id=business_id,
+					**query_log_meta(query),
+				)
+				return {
+					"results": [],
+					"total": 0,
+					**query_log_meta(query),
+					"search_strategy": "none",
+					"document_list_scoped": True,
+					"document_count": 0,
+				}
 			if document_id:
 				explicit_document_ids = [doc_id for doc_id in explicit_document_ids if doc_id == document_id]
 				if not explicit_document_ids:

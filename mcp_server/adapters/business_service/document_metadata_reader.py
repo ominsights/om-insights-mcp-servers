@@ -75,7 +75,7 @@ class BusinessServiceDocumentMetadataReader:
 			projection={"_id": 1, "document_id": 1},
 		)
 		if not document:
-			return identifier
+			return ""
 		return self._canonical_document_id(document, identifier)
 
 	async def resolve_document_ids(self, *, business_id: str, identifiers: List[str]) -> List[str]:

@@ -137,6 +137,19 @@ async def test_corpus_resolves_document_id_from_business_scoped_metadata():
 
 
 @pytest.mark.asyncio
+async def test_corpus_does_not_echo_unresolved_document_ids():
+	documents = _FakeCollection([
+		{"_id": "mongo-doc", "document_id": "doc-canonical", "business_id": "biz-2", "filename": "Lease.pdf"}
+	])
+	corpus = BusinessServiceDocumentCorpus(_FakeDb(documents=documents, document_chunks=_FakeCollection()))
+
+	resolved = await corpus.resolve_document_ids(business_id="biz-1", identifiers=["doc-canonical"])
+
+	assert resolved == []
+	assert documents.find_one_calls[0][0] == {"document_id": "doc-canonical", "business_id": "biz-1"}
+
+
+@pytest.mark.asyncio
 async def test_corpus_lists_project_document_ids_without_exposing_document_collection():
 	documents = _FakeCollection([
 		{"_id": "mongo-a", "document_id": "doc-a", "business_id": "biz-1", "project_id": "proj-1"},

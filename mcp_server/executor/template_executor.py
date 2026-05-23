@@ -19,6 +19,7 @@ Pipeline:
 """
 
 import json
+import re
 import time
 from typing import Dict, Any, Optional, List
 
@@ -320,6 +321,8 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			normalization_notes.append("array_limits")
 		if self._normalize_list_item_objects(normalized, output_normalization):
 			normalization_notes.append("list_item_objects")
+		if self._normalize_object_from_sibling_fields(normalized, output_normalization):
+			normalization_notes.append("object_from_sibling_fields")
 		if self._normalize_drop_fields_at_paths(normalized, output_normalization):
 			normalization_notes.append("drop_fields_at_paths")
 		if self._normalize_path_defaults(normalized, output_normalization):
@@ -488,6 +491,51 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 					changed = True
 		return changed
 
+	@classmethod
+	def _normalize_object_from_sibling_fields(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		rules = config.get("object_from_sibling_fields") if isinstance(config, dict) else None
+		if not isinstance(rules, dict):
+			return False
+		changed = False
+		for path, raw_rule in rules.items():
+			rule = raw_rule if isinstance(raw_rule, dict) else {}
+			parent, key = cls._parent_for_path(payload, str(path))
+			if not isinstance(parent, dict) or not key:
+				continue
+			source_fields = [str(field) for field in (rule.get("fields") or []) if str(field or "").strip()]
+			if not source_fields:
+				continue
+
+			current = parent.get(key)
+			if isinstance(current, dict):
+				target = dict(current)
+			elif cls._is_present(current):
+				target = {}
+				primary_target = str(rule.get("primary_target") or "").strip()
+				if primary_target:
+					target[primary_target] = current
+			else:
+				target = {}
+
+			path_changed = not isinstance(current, dict)
+			for source_field in source_fields:
+				if source_field not in parent:
+					continue
+				target[source_field] = parent.get(source_field)
+				if rule.get("remove_sources", True):
+					parent.pop(source_field, None)
+				path_changed = True
+
+			defaults = rule.get("defaults") if isinstance(rule.get("defaults"), dict) else {}
+			for default_key, default_value in defaults.items():
+				if not cls._is_present(target.get(default_key)):
+					target[default_key] = cls._deepcopy_json_value(default_value)
+
+			if path_changed:
+				parent[key] = target
+				changed = True
+		return changed
+
 	@staticmethod
 	def _value_for_path(payload: Dict[str, Any], path: str) -> Any:
 		current: Any = payload
@@ -607,7 +655,13 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 				if max_length:
 					normalized = cls._truncate(normalized, max_length)
 			elif kind == "string_list":
-				normalized = cls._string_list(value)
+				normalized = cls._string_list(
+					value,
+					split_numbered=bool(rule.get("split_numbered")),
+					object_format=str(rule.get("object_format") or "").strip(),
+				)
+				if rule.get("strip_numbered_prefix"):
+					normalized = [cls._strip_numbered_prefix(item) for item in normalized]
 				if max_length:
 					normalized = [cls._truncate(item, max_length) for item in normalized]
 				if max_items is not None:
@@ -615,6 +669,18 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			elif kind == "object_array_from_string":
 				template = rule.get("object_template") if isinstance(rule.get("object_template"), dict) else {}
 				truncate_fields = rule.get("truncate_fields") if isinstance(rule.get("truncate_fields"), dict) else {}
+				field_aliases = rule.get("field_aliases") if isinstance(rule.get("field_aliases"), dict) else {}
+				default_fields = rule.get("default_fields") if isinstance(rule.get("default_fields"), dict) else {}
+				list_fields = set(rule.get("list_fields") or [])
+				list_field_object_formats = (
+					rule.get("list_field_object_formats")
+					if isinstance(rule.get("list_field_object_formats"), dict)
+					else {}
+				)
+				allowed_field_list = [str(item) for item in (rule.get("allowed_fields") or []) if str(item or "").strip()]
+				allowed_fields = set(allowed_field_list)
+				enum_defaults = rule.get("enum_defaults") if isinstance(rule.get("enum_defaults"), dict) else {}
+				enum_values = rule.get("enum_values") if isinstance(rule.get("enum_values"), dict) else {}
 				normalized = []
 				items = value if isinstance(value, list) else [value]
 				for item in items:
@@ -624,7 +690,25 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 						obj = cls._replace_template_content(template, item)
 					else:
 						continue
+					cls._apply_field_aliases(obj, field_aliases, list_fields)
+					for field in list_fields:
+						if cls._is_present(obj.get(field)):
+							object_format = str(list_field_object_formats.get(field) or "").strip()
+							obj[field] = (
+								cls._source_ref_object_list(obj.get(field))
+								if object_format == "source_ref_object"
+								else cls._string_list(obj.get(field), object_format=object_format)
+							)
+					for field, default in default_fields.items():
+						if not cls._is_present(obj.get(field)):
+							obj[field] = cls._deepcopy_json_value(default)
+					for field, default in enum_defaults.items():
+						allowed = enum_values.get(field) or []
+						if allowed and not cls._is_allowed_enum(obj.get(field), allowed):
+							obj[field] = default if cls._is_allowed_enum(default, allowed) else None
 					cls._truncate_object_fields(obj, truncate_fields)
+					if allowed_fields:
+						obj = {field: obj[field] for field in allowed_field_list if field in obj}
 					normalized.append(obj)
 				if max_items is not None:
 					normalized = normalized[:max_items]
@@ -868,13 +952,112 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			section["source_document_ids"] = source_document_ids
 		return section
 
-	@staticmethod
-	def _string_list(value: Any) -> List[str]:
+	@classmethod
+	def _string_list(cls, value: Any, *, split_numbered: bool = False, object_format: str = "") -> List[str]:
 		if isinstance(value, list):
-			return [str(item).strip() for item in value if str(item or "").strip()]
+			items: List[str] = []
+			for item in value:
+				if str(item or "").strip():
+					items.extend(cls._string_list(
+						item,
+						split_numbered=split_numbered,
+						object_format=object_format,
+					))
+			return items
+		if isinstance(value, dict):
+			if object_format == "source_ref":
+				text = cls._source_ref_string(value)
+			else:
+				text = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+			return [text] if text.strip() else []
 		if value:
-			return [str(value).strip()]
+			text = str(value).strip()
+			if split_numbered:
+				parts = [
+					part.strip()
+					for part in re.split(r"(?:^|\s)\d+[\.\)]\s+", text)
+					if part.strip()
+				]
+				if len(parts) > 1:
+					return parts
+				text = cls._strip_numbered_prefix(text)
+			return [text]
 		return []
+
+	@classmethod
+	def _source_ref_string(cls, value: Dict[str, Any]) -> str:
+		"""Render source-ref objects as lawyer-readable citations, not Python reprs."""
+		title = cls._first_present(value, "title", "case_title", "label", "name")
+		citation = cls._first_present(value, "citation", "document_id", "doc_id", "source_id")
+		court = cls._first_present(value, "court", "source", "docsource")
+		date = cls._first_present(value, "date", "publishdate", "published_at")
+		provider = cls._first_present(value, "provider")
+		url = cls._first_present(value, "url", "public_url")
+		parts = [part for part in [title, citation, court, date, provider, url] if part]
+		if parts:
+			return ", ".join(parts)
+		return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+
+	@classmethod
+	def _source_ref_object_list(cls, value: Any) -> List[Dict[str, Any]]:
+		"""Normalize source refs to canonical structured objects for strict schemas."""
+		if isinstance(value, list):
+			items: List[Dict[str, Any]] = []
+			for item in value:
+				items.extend(cls._source_ref_object_list(item))
+			return items
+		if isinstance(value, dict):
+			source_type = cls._first_present(value, "type", "source_type", "provider")
+			source_id = cls._first_present(value, "source_id", "document_id", "doc_id", "tid", "id")
+			if not source_type and cls._first_present(value, "document_id", "doc_id", "tid"):
+				source_type = "indian_kanoon_authority" if cls._first_present(value, "provider") == "indian_kanoon" else "uploaded_document"
+			if not source_type or not source_id:
+				return []
+			ref: Dict[str, Any] = {
+				"type": source_type,
+				"source_id": source_id,
+			}
+			for field in ("locator", "label", "url"):
+				raw = value.get(field)
+				if raw is not None:
+					ref[field] = str(raw).strip() or None
+			if "label" not in ref:
+				label = cls._first_present(value, "title", "filename", "original_filename", "case_title", "name")
+				if label:
+					ref["label"] = label
+			if "url" not in ref:
+				url = cls._first_present(value, "public_url")
+				if url:
+					ref["url"] = url
+			return [ref]
+		text = str(value or "").strip()
+		if not text:
+			return []
+		parts = [part.strip() for part in text.split(":", 2)]
+		if len(parts) >= 2 and parts[0] and parts[1]:
+			ref = {
+				"type": parts[0],
+				"source_id": parts[1],
+			}
+			if len(parts) > 2 and parts[2]:
+				ref["locator"] = parts[2]
+			return [ref]
+		return [{"type": "unknown", "source_id": text}]
+
+	@staticmethod
+	def _first_present(value: Dict[str, Any], *keys: str) -> str:
+		for key in keys:
+			raw = value.get(key)
+			if raw is None:
+				continue
+			text = str(raw).strip()
+			if text:
+				return text
+		return ""
+
+	@staticmethod
+	def _strip_numbered_prefix(value: Any) -> str:
+		return re.sub(r"^[\s\ufeff\u200b]*(?:\d+|[ivxlcdmIVXLCDM]+)[\.\)]\s+", "", str(value or "").strip()).strip()
 
 	@staticmethod
 	def _is_present(value: Any) -> bool:
