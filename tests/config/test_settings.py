@@ -21,7 +21,7 @@ def test_load_settings_validates_yaml_shape():
 	assert isinstance(settings, MCPServerSettings)
 	assert settings.server.environment == "local"
 	assert settings.llm.provider == "local"
-	assert settings.llm.request_timeout_seconds == 60.0
+	assert settings.llm.request_timeout_seconds == 120.0
 	assert settings.retrieval.vector_index_name == "custom_vector_index"
 	assert settings.retrieval.embedding.provider == "openai"
 	assert settings.retrieval.embedding.model == "text-embedding-3-small"
@@ -90,6 +90,18 @@ def test_load_config_applies_llm_timeout_env_overrides(monkeypatch):
 
 	assert settings.llm.request_timeout_seconds == 12.5
 	assert settings.llm.max_retries == 5
+
+
+def test_load_config_applies_execution_timeout_env_overrides(monkeypatch):
+	monkeypatch.setattr(config_loader, "_loaded_config", {})
+	monkeypatch.setenv("MCP_EXECUTION_TIMEOUT_FAST_SECONDS", "6")
+	monkeypatch.setenv("MCP_EXECUTION_TIMEOUT_STANDARD_SECONDS", "42")
+	monkeypatch.setenv("MCP_EXECUTION_TIMEOUT_SLOW_SECONDS", "120")
+
+	config = config_loader.load_config()
+	settings = load_settings(config)
+
+	assert settings.execution.timeouts_seconds == {"fast": 6.0, "standard": 42.0, "slow": 120.0}
 
 
 def test_load_config_applies_legal_authority_env_overrides(monkeypatch):

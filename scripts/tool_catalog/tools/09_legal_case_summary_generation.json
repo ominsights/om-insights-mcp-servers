@@ -57,7 +57,7 @@
             "properties": {
               "case_overview": {"type": "string", "maxLength": 1800},
               "current_status": {"type": "string", "maxLength": 1000},
-              "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 300}, "maxItems": 8},
+              "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 8},
               "precedent_summary": {"type": "string", "maxLength": 1800},
               "risk_flags": {
                 "type": "array",
@@ -89,7 +89,7 @@
           },
           "case_overview": {"type": "string", "maxLength": 1800},
           "current_status": {"type": "string", "maxLength": 1000},
-          "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 300}, "maxItems": 8},
+          "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 8},
           "precedent_summary": {"type": "string", "maxLength": 1800},
           "risk_flags": {
             "type": "array",
@@ -124,13 +124,31 @@
   },
   "implementation": {
     "type": "template",
-    "system_prompt": "You generate lawyer-facing Legal matter summaries from bounded Business Service matter briefs and provider-backed research results. Return strict JSON only. Do not invent provider authorities or matter facts. matter_ai_summary must contain only the schema fields: schema_version, headline, summary_sections, warnings, model_metadata, and the allowed optional mirrored section fields. Do not add case_title, case_type, court, jurisdiction, procedural_stage, or version at the matter_ai_summary root.",
-    "prompt_template": "Generate a Legal matter AI summary.\n\nRequest:\n{query}\n\nMatter brief from Business Service:\n{matter_brief}\n\nProvider-backed research results:\n{research_results}\n\nReturn strict JSON matching the schema. Put the lawyer-facing content inside matter_ai_summary.summary_sections as an object with exactly these keys: case_overview, current_status, key_issues, precedent_summary, risk_flags, lawyer_attention_points, source_refs. Do not return summary_sections as an array.\n\nDecision priority, in order:\n1) Preserve risk_flags and lawyer_attention_points first. These are the most valuable output for the lawyer.\n2) Preserve current_status and key_issues next.\n3) Keep precedent_summary source-aware and concise.\n4) Keep case_overview brief when token budget is tight.\n\nUse only facts from matter_brief and authorities from research_results. Do not infer missing procedural facts. In precedent_summary, discuss the strongest authorities first and mention why they matter using citation, court, date, precedential weight, source_quality, support_level, verification_note, and source excerpt when available. If research_results.source_quality_summary.manual_verification_needed is true, or if key precedents are headline_only/metadata_only/thin, set status to partial and include a warning. risk_flags must be sourced: each risk should have source_refs from matter_brief or authority_refs; if no source ref exists, severity must be cannot_determine and the detail must say what is missing. lawyer_attention_points should be concrete next actions, such as verify a cited authority, check limitation, inspect latest order, collect missing documents, or prepare arguments tied to the strongest precedent. source_refs must be source-checkable strings with title, citation or document_id, court, date, provider, and URL where available. Do not add extra top-level fields inside matter_ai_summary beyond the schema.",
+    "system_prompt": "You generate lawyer-facing Legal matter summaries from bounded Business Service matter briefs and provider-backed research results. Return strict JSON only. Do not invent provider authorities or matter facts. Do not infer a specific procedural relief, CPC Order, rule number, cause of action, or statutory section from generic court-stage text such as IA pending, call with IAs, counter, notice, fresh summons, process fee, stay, or evidence unless the matter brief or research text explicitly says it. matter_ai_summary must contain only the schema fields: schema_version, headline, summary_sections, warnings, model_metadata, and the allowed optional mirrored section fields. Do not add case_title, case_type, court, jurisdiction, procedural_stage, or version at the matter_ai_summary root.",
+    "prompt_template": "Generate a Legal matter AI summary.\n\nRequest:\n{query}\n\nMatter brief from Business Service:\n{matter_brief}\n\nProvider-backed research results:\n{research_results}\n\nReturn strict JSON matching the schema. Put the lawyer-facing content inside matter_ai_summary.summary_sections as an object with exactly these keys: case_overview, current_status, key_issues, precedent_summary, risk_flags, lawyer_attention_points, source_refs. Do not return summary_sections as an array.\n\nDecision priority, in order:\n1) Preserve risk_flags and lawyer_attention_points first. These are the most valuable output for the lawyer.\n2) Preserve current_status and key_issues next.\n3) Keep precedent_summary source-aware and concise.\n4) Keep case_overview brief when token budget is tight.\n\nUse only facts from matter_brief and authorities from research_results. Do not infer missing procedural facts. If the matter source only says IA pending, call with IAs, counter, notice pending, fresh summons, or process fee, describe the IA type/rule as unknown and tell the lawyer to verify the IA papers. Do not mention Order XXXIX, Order 39, temporary injunction, receiver, amendment, impleadment, condonation, or any specific CPC order/rule unless those exact concepts appear in matter_brief or in a directly relevant research result that also matches the matter facts. If research_results are about a specific relief/rule not present in matter_brief, treat them as potentially useful background, not governing precedent, and include a warning or verification point. key_issues must be 3 to 5 separate concise issue strings, not one paragraph. In precedent_summary, discuss only authorities that are visibly relevant to the matter issue. Mention why each authority matters using citation, court, date, precedential_weight, source_quality, support_level, verification_note, and source excerpt when available. If an authority appears off-topic, foreign, metadata-only, or weakly matched, do not elevate it as a strong precedent; mention the research gap instead. If research_results.source_quality_summary.manual_verification_needed is true, or if key precedents are headline_only/metadata_only/thin, set status to partial and include a warning. risk_flags must be source-backed: every risk_flags item must have at least one exact source_refs entry copied from matter_brief.source_ref_guide, timeline_highlights.source_ref, recent_orders.source_ref, or research_results.authority_refs. Do not write fuzzy labels like \"source: matter brief\" inside detail. Do not create a risk_flag solely because evidence is missing; put missing-evidence review needs in lawyer_attention_points instead. lawyer_attention_points should be concrete next actions, such as verify a cited authority, check limitation, inspect latest order, collect missing documents, or prepare arguments tied to the strongest relevant precedent. source_refs must be source-checkable strings with title, citation or document_id, court, date, provider, and URL where available. Do not return source_refs as objects. Do not add extra top-level fields inside matter_ai_summary beyond the schema.",
     "model": "gpt-4.1-mini",
     "max_tokens": 3000,
-    "temperature": 0.2,
+    "temperature": 0.1,
     "enforce_output_schema": true,
     "output_normalization": {
+      "wrap_root_fields_under": {
+        "target": "matter_ai_summary",
+        "fields": [
+          "schema_version",
+          "headline",
+          "summary_sections",
+          "case_overview",
+          "current_status",
+          "key_issues",
+          "precedent_summary",
+          "risk_flags",
+          "lawyer_attention_points",
+          "source_refs",
+          "warnings",
+          "model_metadata"
+        ],
+        "drop_fields": ["case_title", "case_type", "court", "jurisdiction", "procedural_stage", "version"]
+      },
       "drop_fields_at_paths": {
         "matter_ai_summary": [
           "case_title",
@@ -146,6 +164,10 @@
           "field": "message",
           "extra": {"code": "LEGAL_MATTER_SUMMARY_WARNING"}
         }
+      },
+      "path_defaults": {
+        "matter_ai_summary.warnings": [],
+        "matter_ai_summary.model_metadata": {}
       },
       "titled_items_to_object": {
         "matter_ai_summary.summary_sections": {
@@ -232,8 +254,10 @@
         "matter_ai_summary.summary_sections.current_status": {"kind": "string", "max_length": 1000},
         "matter_ai_summary.summary_sections.key_issues": {
           "kind": "string_list",
+          "split_numbered": true,
+          "strip_numbered_prefix": true,
           "max_items": 8,
-          "max_length": 300
+          "max_length": 500
         },
         "matter_ai_summary.summary_sections.precedent_summary": {"kind": "string", "max_length": 1800},
         "matter_ai_summary.summary_sections.lawyer_attention_points": {
@@ -243,12 +267,35 @@
         },
         "matter_ai_summary.summary_sections.source_refs": {
           "kind": "string_list",
+          "object_format": "source_ref",
           "max_items": 20,
           "max_length": 240
         },
         "matter_ai_summary.summary_sections.risk_flags": {
           "kind": "object_array_from_string",
           "max_items": 8,
+          "allowed_fields": ["label", "detail", "severity", "source_refs"],
+          "list_fields": ["source_refs"],
+          "list_field_object_formats": {
+            "source_refs": "source_ref"
+          },
+          "field_aliases": {
+            "label": ["risk", "title", "name", "code"],
+            "detail": ["description", "reason", "details", "risk", "message"],
+            "source_refs": ["sources", "references", "authority_refs"]
+          },
+          "default_fields": {
+            "label": "Source-backed legal risk",
+            "detail": "Risk requires lawyer review against the cited source.",
+            "severity": "cannot_determine",
+            "source_refs": []
+          },
+          "enum_values": {
+            "severity": ["low", "medium", "high", "cannot_determine"]
+          },
+          "enum_defaults": {
+            "severity": "cannot_determine"
+          },
           "truncate_fields": {
             "label": 120,
             "detail": 500

@@ -57,6 +57,11 @@ def load_config() -> dict:
 		)
 	if os.getenv("MCP_LLM_MAX_RETRIES"):
 		config.setdefault("llm", {})["max_retries"] = int(os.getenv("MCP_LLM_MAX_RETRIES") or "3")
+	execution_timeouts = config.setdefault("execution", {}).setdefault("timeouts_seconds", {})
+	for timeout_class in ("fast", "standard", "slow"):
+		env_name = f"MCP_EXECUTION_TIMEOUT_{timeout_class.upper()}_SECONDS"
+		if os.getenv(env_name):
+			execution_timeouts[timeout_class] = float(os.getenv(env_name) or "0")
 
 	authority_config = config.setdefault("legal_authority", {}).setdefault("indian_kanoon", {})
 	if os.getenv("MCP_LEGAL_AUTHORITY_PROVIDER"):

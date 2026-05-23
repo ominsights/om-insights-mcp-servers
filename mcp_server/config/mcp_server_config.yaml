@@ -25,7 +25,7 @@ llm:
   # Common settings
   default_max_tokens: 1000
   default_temperature: 0.3
-  request_timeout_seconds: 60.0
+  request_timeout_seconds: 120.0
   max_retries: 3
   retry_base_delay: 1.0
 
@@ -83,7 +83,7 @@ execution:
   timeouts_seconds:
     fast: 10
     standard: 30
-    slow: 60
+    slow: 120
 
 # Provider-backed legal authority search.
 # Tokens must be supplied through environment variables or Secrets Manager wiring,

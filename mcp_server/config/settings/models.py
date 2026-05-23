@@ -33,7 +33,7 @@ class LLMSettings(_StrictSettings):
 	bedrock_region: str = "ap-south-1"
 	default_max_tokens: int = Field(default=1000, gt=0)
 	default_temperature: float = Field(default=0.3, ge=0.0)
-	request_timeout_seconds: float = Field(default=60.0, gt=0.0)
+	request_timeout_seconds: float = Field(default=120.0, gt=0.0)
 	max_retries: int = Field(default=3, ge=0)
 	retry_base_delay: float = Field(default=1.0, ge=0.0)
 
@@ -112,7 +112,7 @@ class CatalogSettings(_StrictSettings):
 
 class ExecutionSettings(_StrictSettings):
 	timeouts_seconds: dict[str, float] = Field(
-		default_factory=lambda: {"fast": 10.0, "standard": 30.0, "slow": 60.0}
+		default_factory=lambda: {"fast": 10.0, "standard": 30.0, "slow": 120.0}
 	)
 
 	@model_validator(mode="after")

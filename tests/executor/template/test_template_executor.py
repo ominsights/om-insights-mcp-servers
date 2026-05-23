@@ -700,6 +700,84 @@ class TestTemplateExecutor:
         }
 
     @pytest.mark.asyncio
+    async def test_enforced_output_schema_moves_flat_sibling_fields_into_object(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "research_results": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "summary": {"type": "string"},
+                        "key_precedents": {"type": "array"},
+                        "source_quality_summary": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "best_source_quality": {"type": "string"},
+                                "document_excerpt_count": {"type": "integer"},
+                                "fragment_count": {"type": "integer"},
+                                "manual_verification_needed": {"type": "boolean"},
+                            },
+                            "required": [
+                                "best_source_quality",
+                                "document_excerpt_count",
+                                "fragment_count",
+                                "manual_verification_needed",
+                            ],
+                        },
+                        "warnings": {"type": "array", "items": {"type": "object"}},
+                    },
+                    "required": ["summary", "key_precedents", "source_quality_summary", "warnings"],
+                },
+            },
+            "required": ["status", "research_results"],
+        }
+        tool.implementation["output_normalization"] = {
+            "object_from_sibling_fields": {
+                "research_results.source_quality_summary": {
+                    "primary_target": "best_source_quality",
+                    "fields": [
+                        "document_excerpt_count",
+                        "fragment_count",
+                        "manual_verification_needed",
+                    ],
+                    "defaults": {
+                        "best_source_quality": "unknown",
+                        "document_excerpt_count": 0,
+                        "fragment_count": 0,
+                        "manual_verification_needed": True,
+                    },
+                },
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"completed","research_results":{"summary":"S","key_precedents":[],'
+            '"source_quality_summary":"document_excerpt","document_excerpt_count":2,'
+            '"fragment_count":0,"manual_verification_needed":false,"warnings":[]}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Research precedent"},
+        )
+
+        research_results = result.data["structured_data"]["research_results"]
+        assert research_results["source_quality_summary"] == {
+            "best_source_quality": "document_excerpt",
+            "document_excerpt_count": 2,
+            "fragment_count": 0,
+            "manual_verification_needed": False,
+        }
+        assert "document_excerpt_count" not in research_results
+        assert "fragment_count" not in research_results
+
+    @pytest.mark.asyncio
     async def test_enforced_output_schema_drops_configured_nested_extra_fields(self, input_resolver_registry):
         tool = create_structured_tool()
         tool.output_schema = {
@@ -910,7 +988,11 @@ class TestTemplateExecutor:
         }
         tool.implementation["output_normalization"] = {
             "field_coercions": {
-                "matter_ai_summary.summary_sections.key_issues": {"kind": "string_list", "max_length": 12},
+                "matter_ai_summary.summary_sections.key_issues": {
+                    "kind": "string_list",
+                    "split_numbered": True,
+                    "max_length": 20,
+                },
                 "matter_ai_summary.summary_sections.risk_flags": {
                     "kind": "object_array_from_string",
                     "truncate_fields": {"detail": 10},
@@ -925,7 +1007,7 @@ class TestTemplateExecutor:
         }
         llm = MockLLMClient(
             '{"status":"completed","matter_ai_summary":{"summary_sections":{'
-            '"key_issues":"Delay condonation.",'
+            '"key_issues":["1. Delay condonation. 2. Costs exposure.","3. Limitation risk."],'
             '"risk_flags":"Costs risk remains unclear."'
             '}}}'
         )
@@ -939,7 +1021,7 @@ class TestTemplateExecutor:
 
         sections = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]
         assert result.success is True
-        assert sections["key_issues"] == ["Delay con..."]
+        assert sections["key_issues"] == ["Delay condonation.", "Costs exposure.", "Limitation risk."]
         assert sections["risk_flags"] == [
             {
                 "label": "Model-identified risk",
@@ -947,6 +1029,363 @@ class TestTemplateExecutor:
                 "severity": "cannot_determine",
                 "source_refs": [],
             },
+        ]
+
+    @pytest.mark.asyncio
+    async def test_enforced_output_schema_normalizes_object_array_aliases_and_drops_extra_fields(
+        self, input_resolver_registry
+    ):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "matter_ai_summary": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "summary_sections": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "risk_flags": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "properties": {
+                                            "label": {"type": "string"},
+                                            "detail": {"type": "string"},
+                                            "severity": {
+                                                "type": "string",
+                                                "enum": ["low", "medium", "high", "cannot_determine"],
+                                            },
+                                            "source_refs": {"type": "array"},
+                                        },
+                                        "required": ["label", "detail", "severity", "source_refs"],
+                                    },
+                                },
+                            },
+                            "required": ["risk_flags"],
+                        },
+                    },
+                    "required": ["summary_sections"],
+                },
+            },
+            "required": ["status", "matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "field_coercions": {
+                "matter_ai_summary.summary_sections.risk_flags": {
+                    "kind": "object_array_from_string",
+                    "allowed_fields": ["label", "detail", "severity", "source_refs"],
+                    "list_fields": ["source_refs"],
+                    "field_aliases": {
+                        "label": ["risk"],
+                        "detail": ["description", "risk"],
+                        "source_refs": ["authority_refs"],
+                    },
+                    "default_fields": {"severity": "cannot_determine", "source_refs": []},
+                    "enum_values": {"severity": ["low", "medium", "high", "cannot_determine"]},
+                    "enum_defaults": {"severity": "cannot_determine"},
+                    "truncate_fields": {"label": 12, "detail": 18},
+                },
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"completed","matter_ai_summary":{"summary_sections":{"risk_flags":['
+            '{"risk":"Limitation risk from delay","description":"Delay may defeat specific performance",'
+            '"severity":"severe","authority_refs":"A v B, indian_kanoon","extra":"drop me"}'
+            ']}}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate matter summary"},
+        )
+
+        risk = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]["risk_flags"][0]
+        assert result.success is True
+        assert risk == {
+            "label": "Limitatio...",
+            "detail": "Delay may defea...",
+            "severity": "cannot_determine",
+            "source_refs": ["A v B, indian_kanoon"],
+        }
+
+    @pytest.mark.asyncio
+    async def test_source_ref_objects_are_rendered_as_citation_strings(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "properties": {
+                "matter_ai_summary": {
+                    "type": "object",
+                    "properties": {
+                        "summary_sections": {
+                            "type": "object",
+                            "properties": {
+                                "source_refs": {"type": "array", "items": {"type": "string"}},
+                                "risk_flags": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "label": {"type": "string"},
+                                            "detail": {"type": "string"},
+                                            "severity": {"type": "string"},
+                                            "source_refs": {"type": "array", "items": {"type": "string"}},
+                                        },
+                                        "required": ["label", "detail", "severity", "source_refs"],
+                                    },
+                                },
+                            },
+                            "required": ["source_refs", "risk_flags"],
+                        }
+                    },
+                    "required": ["summary_sections"],
+                }
+            },
+            "required": ["matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "field_coercions": {
+                "matter_ai_summary.summary_sections.source_refs": {
+                    "kind": "string_list",
+                    "object_format": "source_ref",
+                },
+                "matter_ai_summary.summary_sections.risk_flags": {
+                    "kind": "object_array_from_string",
+                    "allowed_fields": ["label", "detail", "severity", "source_refs"],
+                    "list_fields": ["source_refs"],
+                    "list_field_object_formats": {"source_refs": "source_ref"},
+                    "default_fields": {"severity": "cannot_determine"},
+                },
+            }
+        }
+        llm = MockLLMClient(
+            '{"matter_ai_summary":{"summary_sections":{"source_refs":['
+            '{"title":"A v B","document_id":"123","court":"Supreme Court of India",'
+            '"date":"2020-01-01","provider":"indian_kanoon","url":"https://indiankanoon.org/doc/123/"}],'
+            '"risk_flags":[{"label":"Verify authority","detail":"Manual check needed",'
+            '"source_refs":[{"title":"A v B","document_id":"123","provider":"indian_kanoon"}]}]}}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Generate"})
+
+        sections = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]
+        assert result.success is True
+        assert sections["source_refs"] == [
+            "A v B, 123, Supreme Court of India, 2020-01-01, indian_kanoon, https://indiankanoon.org/doc/123/"
+        ]
+        assert sections["risk_flags"][0]["source_refs"] == ["A v B, 123, indian_kanoon"]
+
+    @pytest.mark.asyncio
+    async def test_source_ref_strings_can_be_normalized_to_structured_objects(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"], "default": "completed"},
+                "matter_ai_summary_patch": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "schema_version": {"type": "string"},
+                        "base_summary_id": {"type": "string"},
+                        "patch_operations": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "properties": {
+                                    "operation": {"type": "string", "enum": ["append"]},
+                                    "section": {"type": "string"},
+                                    "value": {},
+                                    "reason": {"type": "string"},
+                                    "source_refs": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "object",
+                                            "additionalProperties": False,
+                                            "properties": {
+                                                "type": {"type": "string"},
+                                                "source_id": {"type": "string"},
+                                                "locator": {"type": ["string", "null"]},
+                                                "label": {"type": ["string", "null"]},
+                                                "url": {"type": ["string", "null"]},
+                                            },
+                                            "required": ["type", "source_id"],
+                                        },
+                                    },
+                                },
+                                "required": ["operation", "section", "value", "reason", "source_refs"],
+                            },
+                        },
+                        "change_log": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "properties": {
+                                    "section": {"type": "string"},
+                                    "reason": {"type": "string"},
+                                    "source_refs": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "object",
+                                            "additionalProperties": False,
+                                            "properties": {
+                                                "type": {"type": "string"},
+                                                "source_id": {"type": "string"},
+                                                "locator": {"type": ["string", "null"]},
+                                            },
+                                            "required": ["type", "source_id"],
+                                        },
+                                    },
+                                },
+                                "required": ["section", "reason", "source_refs"],
+                            },
+                        },
+                    },
+                    "required": ["schema_version", "base_summary_id", "patch_operations"],
+                },
+            },
+            "required": ["status", "matter_ai_summary_patch"],
+        }
+        tool.implementation["output_normalization"] = {
+            "field_coercions": {
+                "matter_ai_summary_patch.patch_operations": {
+                    "kind": "object_array_from_string",
+                    "allowed_fields": ["operation", "section", "value", "reason", "source_refs"],
+                    "list_fields": ["source_refs"],
+                    "list_field_object_formats": {"source_refs": "source_ref_object"},
+                    "default_fields": {
+                        "operation": "append",
+                        "reason": "Source-backed enrichment from supplied delta.",
+                        "source_refs": [],
+                    },
+                },
+                "matter_ai_summary_patch.change_log": {
+                    "kind": "object_array_from_string",
+                    "allowed_fields": ["section", "reason", "source_refs"],
+                    "list_fields": ["source_refs"],
+                    "list_field_object_formats": {"source_refs": "source_ref_object"},
+                    "default_fields": {
+                        "reason": "Source-backed enrichment from supplied delta.",
+                        "source_refs": [],
+                    },
+                }
+            }
+        }
+        llm = MockLLMClient(
+            '{"status":"completed","matter_ai_summary_patch":{"schema_version":"matter_ai_summary_patch.v1",'
+            '"base_summary_id":"summary-1","patch_operations":[{"operation":"append",'
+            '"section":"source_refs","value":"Bail order reviewed",'
+            '"source_refs":["uploaded_document:A-DOC-002:chunk_3"]}],'
+            '"change_log":[{"section":"source_refs","reason":"Source added",'
+            '"source_refs":["uploaded_document:A-DOC-002"]}]}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Enrich"})
+
+        refs = result.data["structured_data"]["matter_ai_summary_patch"]["patch_operations"][0]["source_refs"]
+        reason = result.data["structured_data"]["matter_ai_summary_patch"]["patch_operations"][0]["reason"]
+        change_refs = result.data["structured_data"]["matter_ai_summary_patch"]["change_log"][0]["source_refs"]
+        assert result.success is True
+        assert reason == "Source-backed enrichment from supplied delta."
+        assert refs == [{"type": "uploaded_document", "source_id": "A-DOC-002", "locator": "chunk_3"}]
+        assert change_refs == [{"type": "uploaded_document", "source_id": "A-DOC-002"}]
+
+    @pytest.mark.asyncio
+    async def test_summary_root_fields_can_be_wrapped_and_risk_messages_normalized(self, input_resolver_registry):
+        tool = create_structured_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"], "default": "completed"},
+                "matter_ai_summary": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "schema_version": {"type": "string"},
+                        "headline": {"type": "string"},
+                        "summary_sections": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "risk_flags": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "properties": {
+                                            "label": {"type": "string"},
+                                            "detail": {"type": "string"},
+                                            "severity": {"type": "string"},
+                                            "source_refs": {"type": "array"},
+                                        },
+                                        "required": ["label", "detail", "severity", "source_refs"],
+                                    },
+                                }
+                            },
+                            "required": ["risk_flags"],
+                        },
+                        "warnings": {"type": "array", "items": {"type": "object"}},
+                        "model_metadata": {"type": "object"},
+                    },
+                    "required": ["schema_version", "headline", "summary_sections", "warnings", "model_metadata"],
+                },
+            },
+            "required": ["status", "matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "wrap_root_fields_under": {
+                "target": "matter_ai_summary",
+                "fields": ["schema_version", "headline", "summary_sections", "warnings", "model_metadata"],
+            },
+            "field_coercions": {
+                "matter_ai_summary.summary_sections.risk_flags": {
+                    "kind": "object_array_from_string",
+                    "allowed_fields": ["label", "detail", "severity", "source_refs"],
+                    "list_fields": ["source_refs"],
+                    "field_aliases": {
+                        "label": ["code"],
+                        "detail": ["message"],
+                        "source_refs": ["authority_refs"],
+                    },
+                    "default_fields": {"severity": "cannot_determine", "source_refs": []},
+                }
+            },
+        }
+        llm = MockLLMClient(
+            '{"status":"completed","schema_version":"matter_ai_summary.v1","headline":"Case update",'
+            '"summary_sections":{"risk_flags":[{"code":"LEGAL_RESEARCH_WARNING",'
+            '"message":"Authority is thin.","authority_refs":["A v B"]}]},'
+            '"warnings":[],"model_metadata":{}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Generate"})
+
+        assert result.success is True
+        structured = result.data["structured_data"]
+        assert "headline" not in structured
+        assert structured["matter_ai_summary"]["headline"] == "Case update"
+        assert structured["matter_ai_summary"]["summary_sections"]["risk_flags"] == [
+            {
+                "label": "LEGAL_RESEARCH_WARNING",
+                "detail": "Authority is thin.",
+                "severity": "cannot_determine",
+                "source_refs": ["A v B"],
+            }
         ]
 
     @pytest.mark.asyncio
