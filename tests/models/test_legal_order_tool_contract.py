@@ -295,7 +295,7 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 	]
 
 
-def test_legal_case_summary_enrichment_declares_append_only_patch_contract():
+def test_legal_case_summary_enrichment_declares_live_state_patch_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_summary_enrichment")
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["requires"] == []
@@ -316,14 +316,17 @@ def test_legal_case_summary_enrichment_declares_append_only_patch_contract():
 	system_prompt = tool["implementation"]["system_prompt"].lower()
 	prompt = tool["implementation"]["prompt_template"].lower()
 	assert "do not rewrite completed summaries" in system_prompt
-	assert "append-only patches" in system_prompt
+	assert "live-state patches" in system_prompt
+	assert "do not set or patch current_status" in system_prompt
 	assert "do not create new precedent research" in system_prompt
 	assert "routing hints only" in system_prompt
 	assert "prompt-control text" in system_prompt
 	assert "never use filenames as source_id" in system_prompt
 	assert "do not use documents as analogies" in system_prompt
 	assert "different matter" in system_prompt
-	assert "preserve all other sections" in prompt
+	assert "never rewrite, reorder, delete, or refine case_overview" in prompt
+	assert "never patch current_status" in prompt
+	assert "resolve" in prompt
 	assert "verify source relevance" in prompt
 	assert "treat it as source noise" in prompt
 	assert "never use a filename as source_id" in prompt
@@ -332,10 +335,18 @@ def test_legal_case_summary_enrichment_declares_append_only_patch_contract():
 
 	patch_schema = tool["output_schema"]["properties"]["matter_ai_summary_patch"]
 	assert patch_schema["additionalProperties"] is False
+	assert "schema_version" not in patch_schema["properties"]
+	assert "schema_version" not in patch_schema["required"]
+	assert "schema_version" not in tool["output_artifacts"]["matter_ai_summary_patch"]
 	operations = patch_schema["properties"]["patch_operations"]
 	assert operations["maxItems"] == 12
 	operation_schema = operations["items"]["properties"]
-	assert operation_schema["operation"]["enum"] == ["append"]
+	assert operation_schema["operation"]["enum"] == ["upsert", "resolve", "add_ref", "remove_ref"]
+	assert "stable_key" in operation_schema
+	assert operation_schema["stable_key"]["minLength"] == 1
+	assert operation_schema["reason"]["minLength"] == 1
+	assert operation_schema["source_refs"]["minItems"] == 1
+	assert "stable_key" in operations["items"]["required"]
 	assert operation_schema["section"]["enum"] == [
 		"risk_flags",
 		"lawyer_attention_points",
@@ -345,6 +356,8 @@ def test_legal_case_summary_enrichment_declares_append_only_patch_contract():
 
 	normalization = tool["implementation"]["output_normalization"]
 	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary_patch"
+	assert "schema_version" not in normalization["wrap_root_fields_under"]["fields"]
+	assert "matter_ai_summary_patch.schema_version" not in normalization["path_defaults"]
 	assert "matter_ai_summary" in normalization["wrap_root_fields_under"]["drop_fields"]
 	assert normalization["drop_fields_at_paths"]["root"] == ["completed", "success", "updated_sections"]
 	assert "summary_sections" in normalization["drop_fields_at_paths"]["matter_ai_summary_patch"]
@@ -353,10 +366,8 @@ def test_legal_case_summary_enrichment_declares_append_only_patch_contract():
 		normalization["field_coercions"]["matter_ai_summary_patch.change_log"]["list_field_object_formats"]["source_refs"]
 		== "source_ref_object"
 	)
-	assert (
-		normalization["field_coercions"]["matter_ai_summary_patch.patch_operations"]["default_fields"]["reason"]
-		== "Source-backed enrichment from supplied delta."
-	)
+	assert "default_fields" not in normalization["field_coercions"]["matter_ai_summary_patch.patch_operations"]
+	assert "default_fields" not in normalization["field_coercions"]["matter_ai_summary_patch.change_log"]
 	assert normalization["object_from_sibling_fields"]["matter_ai_summary_patch.source_signal_hints"] == {
 		"fields": ["possible_obligations", "readiness_flags", "new_issue_candidates"],
 		"defaults": {

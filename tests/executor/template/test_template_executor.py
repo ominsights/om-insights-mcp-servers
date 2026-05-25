@@ -1196,7 +1196,6 @@ class TestTemplateExecutor:
                     "type": "object",
                     "additionalProperties": False,
                     "properties": {
-                        "schema_version": {"type": "string"},
                         "base_summary_id": {"type": "string"},
                         "patch_operations": {
                             "type": "array",
@@ -1204,12 +1203,14 @@ class TestTemplateExecutor:
                                 "type": "object",
                                 "additionalProperties": False,
                                 "properties": {
-                                    "operation": {"type": "string", "enum": ["append"]},
+                                    "operation": {"type": "string", "enum": ["upsert", "resolve", "add_ref", "remove_ref"]},
                                     "section": {"type": "string"},
+                                    "stable_key": {"type": "string", "minLength": 1},
                                     "value": {},
-                                    "reason": {"type": "string"},
+                                    "reason": {"type": "string", "minLength": 1},
                                     "source_refs": {
                                         "type": "array",
+                                        "minItems": 1,
                                         "items": {
                                             "type": "object",
                                             "additionalProperties": False,
@@ -1224,7 +1225,7 @@ class TestTemplateExecutor:
                                         },
                                     },
                                 },
-                                "required": ["operation", "section", "value", "reason", "source_refs"],
+                                "required": ["operation", "section", "stable_key", "value", "reason", "source_refs"],
                             },
                         },
                         "change_log": {
@@ -1253,7 +1254,7 @@ class TestTemplateExecutor:
                             },
                         },
                     },
-                    "required": ["schema_version", "base_summary_id", "patch_operations"],
+                    "required": ["base_summary_id", "patch_operations"],
                 },
             },
             "required": ["status", "matter_ai_summary_patch"],
@@ -1262,32 +1263,23 @@ class TestTemplateExecutor:
             "field_coercions": {
                 "matter_ai_summary_patch.patch_operations": {
                     "kind": "object_array_from_string",
-                    "allowed_fields": ["operation", "section", "value", "reason", "source_refs"],
+                    "allowed_fields": ["operation", "section", "stable_key", "value", "reason", "source_refs"],
                     "list_fields": ["source_refs"],
                     "list_field_object_formats": {"source_refs": "source_ref_object"},
-                    "default_fields": {
-                        "operation": "append",
-                        "reason": "Source-backed enrichment from supplied delta.",
-                        "source_refs": [],
-                    },
                 },
                 "matter_ai_summary_patch.change_log": {
                     "kind": "object_array_from_string",
                     "allowed_fields": ["section", "reason", "source_refs"],
                     "list_fields": ["source_refs"],
                     "list_field_object_formats": {"source_refs": "source_ref_object"},
-                    "default_fields": {
-                        "reason": "Source-backed enrichment from supplied delta.",
-                        "source_refs": [],
-                    },
                 }
             }
         }
         llm = MockLLMClient(
-            '{"status":"completed","matter_ai_summary_patch":{"schema_version":"matter_ai_summary_patch.v1",'
-            '"base_summary_id":"summary-1","patch_operations":[{"operation":"append",'
+            '{"status":"completed","matter_ai_summary_patch":{'
+            '"base_summary_id":"summary-1","patch_operations":[{"operation":"add_ref","stable_key":"doc-2",'
             '"section":"source_refs","value":"Bail order reviewed",'
-            '"source_refs":["uploaded_document:A-DOC-002:chunk_3"]}],'
+            '"reason":"Source added","source_refs":["uploaded_document:A-DOC-002:chunk_3"]}],'
             '"change_log":[{"section":"source_refs","reason":"Source added",'
             '"source_refs":["uploaded_document:A-DOC-002"]}]}}'
         )
@@ -1296,10 +1288,8 @@ class TestTemplateExecutor:
         result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Enrich"})
 
         refs = result.data["structured_data"]["matter_ai_summary_patch"]["patch_operations"][0]["source_refs"]
-        reason = result.data["structured_data"]["matter_ai_summary_patch"]["patch_operations"][0]["reason"]
         change_refs = result.data["structured_data"]["matter_ai_summary_patch"]["change_log"][0]["source_refs"]
         assert result.success is True
-        assert reason == "Source-backed enrichment from supplied delta."
         assert refs == [{"type": "uploaded_document", "source_id": "A-DOC-002", "locator": "chunk_3"}]
         assert change_refs == [{"type": "uploaded_document", "source_id": "A-DOC-002"}]
 
