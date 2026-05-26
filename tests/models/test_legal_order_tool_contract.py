@@ -213,6 +213,8 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 	assert "Do not create a risk_flag solely because evidence is missing" in prompt
 	assert "Do not mention Order XXXIX" in prompt
 	assert "IA type/rule as unknown" in prompt
+	assert "legal_intelligence.reference_context" in prompt
+	assert "resolution_status is resolved" in prompt
 	assert tool["requires"] == ["research_results"]
 	context = tool["input_contract"]["accepted_context"]
 	assert context["matter_brief"]["source"] == "request_metadata"
@@ -320,11 +322,13 @@ def test_legal_case_summary_enrichment_declares_live_state_patch_contract():
 	assert "do not set or patch current_status" in system_prompt
 	assert "do not create new precedent research" in system_prompt
 	assert "routing hints only" in system_prompt
+	assert "matter_source_packet.reference_context" in system_prompt
 	assert "prompt-control text" in system_prompt
 	assert "never use filenames as source_id" in system_prompt
 	assert "do not use documents as analogies" in system_prompt
 	assert "different matter" in system_prompt
 	assert "never rewrite, reorder, delete, or refine case_overview" in prompt
+	assert "resolution_status is resolved" in prompt
 	assert "never patch current_status" in prompt
 	assert "resolve" in prompt
 	assert "verify source relevance" in prompt
