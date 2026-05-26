@@ -76,7 +76,6 @@
   "output_artifacts": {
     "evidence_chunks": {
       "source_path": "data",
-      "schema_version": "evidence_chunks.v1",
       "source_id": "uploaded_documents",
       "source_type": "business_uploaded_documents",
       "authority": "user_uploaded",

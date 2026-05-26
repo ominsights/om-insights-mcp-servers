@@ -109,7 +109,6 @@ def _default_output_artifacts(tool: dict) -> dict:
 			artifact_type,
 			{
 				"source_path": "data",
-				"schema_version": f"{artifact_type}.v1",
 				"promptable": artifact_type == "evidence_chunks",
 				"cacheable": False,
 			},

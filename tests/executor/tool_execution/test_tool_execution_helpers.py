@@ -105,7 +105,6 @@ def test_log_sanitizer_records_artifact_context_without_raw_payload():
 			"_artifact_context_meta": {
 				"evidence_chunks": {
 					"artifact_id": "artifact-1",
-					"schema_version": "evidence_chunks.v1",
 					"producer_tool": "document_search",
 					"truncated": True,
 				}

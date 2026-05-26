@@ -48,7 +48,7 @@ async def test_legal_authority_handler_returns_authority_results_artifact_shape(
 	)
 
 	assert result["status"] == "completed"
-	assert result["authority_results"]["schema_version"] == "authority_results.v1"
+	assert "schema_version" not in result["authority_results"]
 	assert result["authority_results"]["results"][0]["document_id"] == "123"
 	assert service.queries[0][0].primary_query == "specific performance limitation"
 	assert service.queries[0][0].result_limit == 5

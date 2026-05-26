@@ -37,7 +37,7 @@ def test_legal_order_obligation_tool_declares_structured_output_contract():
 	assert "is_obligation false" in prompt
 
 
-def test_legal_readiness_augmentation_tool_declares_v1_contract():
+def test_legal_readiness_augmentation_tool_declares_structured_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_readiness_augmentation")
 
 	assert tool["implementation"]["type"] == "template"
@@ -198,6 +198,7 @@ def test_legal_authority_search_declares_document_excerpt_enrichment_contract():
 	assert "bounded document excerpts" in tool["description"]
 	assert "document_excerpt" in tool["output_format_hint"]
 	assert tool["output_artifacts"]["authority_results"]["cacheable"] is True
+	assert "schema_version" not in tool["output_artifacts"]["authority_results"]
 
 
 def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
@@ -238,6 +239,7 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 		"court",
 		"jurisdiction",
 		"procedural_stage",
+		"schema_version",
 		"version",
 	]
 	warning_normalization = normalization["list_item_objects"]["matter_ai_summary.warnings"]
@@ -284,6 +286,10 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 		"detail": 500,
 	}
 	summary_schema = tool["output_schema"]["properties"]["matter_ai_summary"]
+	assert "schema_version" not in summary_schema["properties"]
+	assert "schema_version" not in summary_schema["required"]
+	assert "schema_version" not in normalization["wrap_root_fields_under"]["fields"]
+	assert "schema_version" not in tool["output_artifacts"]["matter_ai_summary"]
 	assert "summary_sections" in summary_schema["required"]
 	sections = summary_schema["properties"]["summary_sections"]
 	assert sections["required"] == [
