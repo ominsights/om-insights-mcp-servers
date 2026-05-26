@@ -59,7 +59,6 @@ class ToolExecutionLogSanitizer:
 				logged_artifacts[artifact_type] = {
 					"target_arg": target_arg,
 					"artifact_id": meta.get("artifact_id"),
-					"schema_version": meta.get("schema_version"),
 					"producer_tool": meta.get("producer_tool"),
 					"token_estimate": meta.get("token_estimate")
 					or estimate_payload_tokens(payload, json_serialize=False),

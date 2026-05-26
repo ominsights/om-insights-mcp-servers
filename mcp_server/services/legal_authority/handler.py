@@ -27,7 +27,6 @@ class LegalAuthoritySearchHandler(NativeToolHandlerBase):
 		request_id = str(context.get("trace_id") or context.get("query_id") or "legal-authority-search")
 		response = await self._service.search(query, request_id=request_id)
 		authority_results = {
-			"schema_version": "authority_results.v1",
 			"status": response.status,
 			"query": {
 				"primary_query": query.primary_query,

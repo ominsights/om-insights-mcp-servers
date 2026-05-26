@@ -25,7 +25,7 @@
   ],
   "selection_hint": "Use when the user needs case law research, precedent identification, or legal authority analysis for Indian courts. This tool can answer general legal research questions without uploaded documents; use scoped document context only when the user has explicitly selected a document, project, or matter.",
   "similar_tools_note": "document_search finds passages in uploaded documents; precedent_research provides external legal authority and case law analysis. Use legal_risk_analyzer to assess how adverse precedent affects the client's position.",
-  "output_format_hint": "Returns structured research_results.v1 with ranked key_precedents, source quality, support level, jurisdictional notes, verification notes, Indian citation refs, and practical implications.",
+  "output_format_hint": "Returns structured research_results with ranked key_precedents, source quality, support level, jurisdictional notes, verification notes, Indian citation refs, and practical implications.",
   "success_criteria": "Relevant, verifiable Indian precedents cited with source-checkable identifiers. Ratio/application must be grounded in provider excerpts; weak or headline-only sources must be marked partial with verification notes.",
   "timeout_class": "slow",
   "side_effect": "read",
@@ -270,7 +270,6 @@
   "output_artifacts": {
     "research_results": {
       "source_path": "data.structured_data.research_results",
-      "schema_version": "research_results.v1",
       "source_id": "precedent_research",
       "source_type": "provider_backed_analysis",
       "supports_citations": true,

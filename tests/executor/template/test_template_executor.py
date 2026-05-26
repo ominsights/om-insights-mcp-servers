@@ -1301,12 +1301,11 @@ class TestTemplateExecutor:
             "additionalProperties": False,
             "properties": {
                 "status": {"type": "string", "enum": ["completed", "partial", "failed"], "default": "completed"},
-                "matter_ai_summary": {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "properties": {
-                        "schema_version": {"type": "string"},
-                        "headline": {"type": "string"},
+				"matter_ai_summary": {
+					"type": "object",
+					"additionalProperties": False,
+					"properties": {
+						"headline": {"type": "string"},
                         "summary_sections": {
                             "type": "object",
                             "additionalProperties": False,
@@ -1331,16 +1330,16 @@ class TestTemplateExecutor:
                         "warnings": {"type": "array", "items": {"type": "object"}},
                         "model_metadata": {"type": "object"},
                     },
-                    "required": ["schema_version", "headline", "summary_sections", "warnings", "model_metadata"],
-                },
+					"required": ["headline", "summary_sections", "warnings", "model_metadata"],
+				},
             },
             "required": ["status", "matter_ai_summary"],
         }
         tool.implementation["output_normalization"] = {
-            "wrap_root_fields_under": {
-                "target": "matter_ai_summary",
-                "fields": ["schema_version", "headline", "summary_sections", "warnings", "model_metadata"],
-            },
+			"wrap_root_fields_under": {
+				"target": "matter_ai_summary",
+				"fields": ["headline", "summary_sections", "warnings", "model_metadata"],
+			},
             "field_coercions": {
                 "matter_ai_summary.summary_sections.risk_flags": {
                     "kind": "object_array_from_string",
@@ -1356,7 +1355,7 @@ class TestTemplateExecutor:
             },
         }
         llm = MockLLMClient(
-            '{"status":"completed","schema_version":"matter_ai_summary.v1","headline":"Case update",'
+			'{"status":"completed","headline":"Case update",'
             '"summary_sections":{"risk_flags":[{"code":"LEGAL_RESEARCH_WARNING",'
             '"message":"Authority is thin.","authority_refs":["A v B"]}]},'
             '"warnings":[],"model_metadata":{}}'

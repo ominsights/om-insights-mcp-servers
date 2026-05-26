@@ -16,7 +16,7 @@
   ],
   "selection_hint": "Use as an artifact provider when legal authority search needs a structured legal_research_query. It can use a matter_brief from request metadata or a natural-language legal research question.",
   "similar_tools_note": "legal_authority_search calls external authority providers; precedent_research analyzes provider results. This tool only builds the search query artifact.",
-  "output_format_hint": "JSON object matching legal_research_query.v1.",
+  "output_format_hint": "JSON object containing a structured legal_research_query.",
   "success_criteria": "Produces a concise primary query plus useful alternatives, issue labels, acts/sections, and search scope.",
   "timeout_class": "fast",
   "side_effect": "read",
@@ -99,7 +99,6 @@
   "output_artifacts": {
     "legal_research_query": {
       "source_path": "data.structured_data",
-      "schema_version": "legal_research_query.v1",
       "source_id": "llm_query_builder",
       "source_type": "derived_search_query",
       "promptable": true,

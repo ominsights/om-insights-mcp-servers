@@ -16,7 +16,7 @@
   ],
   "selection_hint": "Use as an artifact provider when a downstream legal research tool requires authority_results. It requires a legal_research_query artifact and does not analyze uploaded documents.",
   "similar_tools_note": "precedent_research synthesizes authority_results. This native tool only searches external authority providers and normalizes the raw results.",
-  "output_format_hint": "Returns normalized authority_results.v1 ranked by relevance, with source-checkable authority records, source_excerpt, document_excerpt when hydrated, citation graph signals, and warnings.",
+  "output_format_hint": "Returns normalized authority_results ranked by relevance, with source-checkable authority records, source_excerpt, document_excerpt when hydrated, citation graph signals, and warnings.",
   "success_criteria": "Returns relevant authority results with stable provider/document identifiers, public source URLs, citation signals, query-local fragments and bounded document excerpts where available, attribution metadata, and no raw secret-bearing payload.",
   "timeout_class": "standard",
   "side_effect": "read",
@@ -63,7 +63,6 @@
   "output_artifacts": {
     "authority_results": {
       "source_path": "data.authority_results",
-      "schema_version": "authority_results.v1",
       "source_id": "legal_authority_provider",
       "source_type": "external_legal_authority",
       "authority": "provider_backed",
