@@ -214,15 +214,19 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 	assert "Do not create a risk_flag solely because evidence is missing" in prompt
 	assert "Do not mention Order XXXIX" in prompt
 	assert "IA type/rule as unknown" in prompt
+	assert "authority research was unavailable" in prompt
 	assert "legal_intelligence.reference_context" in prompt
 	assert "resolution_status is resolved" in prompt
-	assert tool["requires"] == ["research_results"]
+	assert tool["requires"] == []
+	assert tool["input_schema"]["required"] == ["query", "matter_brief"]
 	context = tool["input_contract"]["accepted_context"]
 	assert context["matter_brief"]["source"] == "request_metadata"
 	assert context["matter_brief"]["required"] is True
 	assert context["matter_brief"]["target_arg"] == "matter_brief"
+	assert context["research_results"]["mode"] == "optional_when_scoped"
 	assert context["research_results"]["target_arg"] == "research_results"
 	assert context["research_results"]["item_count_path"] == "key_precedents"
+	assert context["research_results"]["on_insufficient"] == "degrade"
 	normalization = tool["implementation"]["output_normalization"]
 	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary"
 	assert "summary_sections" in normalization["wrap_root_fields_under"]["fields"]
