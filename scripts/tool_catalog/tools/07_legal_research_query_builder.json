@@ -30,7 +30,7 @@
     "properties": {
       "query": {
         "type": "string",
-        "description": "The user's legal research question or enrichment instruction."
+        "description": "The user's legal research question or research-refresh instruction."
       },
       "matter_brief": {
         "type": "object",
