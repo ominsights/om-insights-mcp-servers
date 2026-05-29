@@ -308,6 +308,39 @@ def test_legal_case_intelligence_faithfulness_judge_declares_observe_only_contra
 	assert "source support, not whether the legal strategy is correct" in prompt
 
 
+def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_schema_repair")
+	assert tool["version"] == "1.0.0"
+	assert tool["selection_visibility"] == "explicit_only"
+	assert tool["side_effect"] == "read"
+	assert tool["implementation"]["type"] == "template"
+	assert tool["implementation"]["temperature"] == 0
+	assert tool["implementation"]["enforce_output_schema"] is True
+	assert tool["requires"] == []
+	assert tool["provides"] == ["schema_repair"]
+	assert tool["input_schema"]["required"] == ["query", "schema_repair_packet"]
+
+	context = tool["input_contract"]["accepted_context"]
+	assert context["schema_repair_packet"]["source"] == "request_metadata"
+	assert context["schema_repair_packet"]["required"] is True
+	assert context["schema_repair_packet"]["target_arg"] == "schema_repair_packet"
+	assert context["schema_repair_packet"]["on_insufficient"] == "block"
+
+	schema = tool["output_schema"]
+	assert schema["required"] == ["repair_status", "matter_ai_summary", "repair_notes"]
+	assert "unrecoverable" in schema["properties"]["repair_status"]["enum"]
+	assert "summary_sections" in schema["properties"]["matter_ai_summary"]["required"]
+
+	system_prompt = tool["implementation"]["system_prompt"].lower()
+	prompt = tool["implementation"]["prompt_template"].lower()
+	assert "not a legal summarizer" in system_prompt
+	assert "do not add legal analysis" in system_prompt
+	assert "only reshape existing content" in prompt
+	assert "court facts" in prompt
+	assert "intentionally not provided" in prompt
+	assert "return repair_status unrecoverable" in prompt
+
+
 def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():
 	for slug in ["document_analyzer", "legal_order_obligation_extraction", "legal_readiness_augmentation"]:
 		tool = next(item for item in TOOLS if item["slug"] == slug)

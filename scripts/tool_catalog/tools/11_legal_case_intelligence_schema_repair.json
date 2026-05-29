@@ -1,0 +1,144 @@
+{
+  "_id": "tool_legal_case_intelligence_schema_repair",
+  "name": "Legal Case Intelligence Schema Repair",
+  "slug": "legal_case_intelligence_schema_repair",
+  "description": "Repair-only tool that reshapes malformed Legal matter intelligence brief JSON into the required schema. It receives minimal structural context and must not add legal analysis, facts, dates, authorities, or source references.",
+  "short_description": "Repair malformed Legal brief JSON shape only.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "analysis",
+  "tier": "free",
+  "tags": ["legal", "schema_repair", "structured_output", "reliability"],
+  "usage_examples": [
+    "Wrap a malformed Legal intelligence response that returned summary_sections at the top level",
+    "Return unrecoverable when a failed summary response contains only apology or error text"
+  ],
+  "selection_hint": "Use only when Business Service supplies schema_repair_packet in request metadata. This tool is repair-only and must never perform legal summarization.",
+  "similar_tools_note": "legal_case_intelligence_brief generates the brief. This tool only reshapes useful content that already exists in a malformed response.",
+  "output_format_hint": "JSON object containing repair_status, matter_ai_summary, and repair_notes.",
+  "success_criteria": "A valid matter_ai_summary envelope produced only from existing malformed response content, or unrecoverable when content is absent or not useful.",
+  "timeout_class": "short",
+  "side_effect": "read",
+  "contract_role": "consumer",
+  "selection_visibility": "explicit_only",
+  "icon": "braces",
+  "display_order": 11,
+  "is_featured": false,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string"},
+      "schema_repair_packet": {
+        "type": "object",
+        "description": "Minimal structural repair packet. It must not contain source_context, court_record_facts, previous_summary, raw provider payloads, or legal evidence packets."
+      }
+    },
+    "required": ["query", "schema_repair_packet"]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "repair_status": {
+        "type": "string",
+        "enum": ["repaired", "unrecoverable"]
+      },
+      "matter_ai_summary": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "headline": {"type": "string"},
+          "summary_sections": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "brief_change_summary": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "research_results": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "research_manifest": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {"type": "object", "additionalProperties": true}
+          },
+          "model_metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "summary_sections",
+          "brief_change_summary",
+          "research_results",
+          "research_manifest",
+          "warnings",
+          "model_metadata"
+        ]
+      },
+      "repair_notes": {
+        "type": "array",
+        "items": {"type": "string", "maxLength": 240},
+        "maxItems": 8
+      }
+    },
+    "required": ["repair_status", "matter_ai_summary", "repair_notes"]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You repair malformed JSON envelopes for Legal matter intelligence briefs. You are not a legal summarizer. Use only content already present in raw_failed_response. Do not add legal analysis, facts, dates, parties, risk flags, authorities, source references, or research. If the response lacks useful matter-specific brief content, return repair_status unrecoverable.",
+    "prompt_template": "Repair this malformed Legal matter intelligence brief response into the required schema.\n\nRequest:\n{query}\n\nSchema repair packet:\n{schema_repair_packet}\n\nRules:\n1. Only reshape existing content from raw_failed_response.\n2. Do not use outside knowledge or infer missing legal facts.\n3. Do not use court facts, source context, previous summaries, raw provider payloads, or evidence packets. They are intentionally not provided.\n4. Fill missing warnings, model_metadata, research_results, research_manifest, and brief_change_summary with empty objects or arrays only when the failed response already contains useful summary_sections.\n5. If useful matter-specific content is absent, unrelated, empty, or only an apology/error, return repair_status unrecoverable.\n6. Return strict JSON matching the schema.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 2200,
+    "temperature": 0,
+    "enforce_output_schema": true,
+    "output_normalization": {
+      "path_defaults": {
+        "repair_notes": [],
+        "matter_ai_summary.brief_change_summary": {},
+        "matter_ai_summary.research_results": {},
+        "matter_ai_summary.research_manifest": {},
+        "matter_ai_summary.warnings": [],
+        "matter_ai_summary.model_metadata": {}
+      },
+      "field_coercions": {
+        "repair_status": {
+          "kind": "enum",
+          "allowed": ["repaired", "unrecoverable"],
+          "default": "unrecoverable"
+        }
+      }
+    }
+  },
+  "requires": [],
+  "provides": ["schema_repair"],
+  "input_contract": {
+    "accepted_context": {
+      "schema_repair_packet": {
+        "source": "request_metadata",
+        "target_arg": "schema_repair_packet",
+        "required": true,
+        "on_insufficient": "block",
+        "max_tokens": 6000
+      }
+    }
+  },
+  "output_artifacts": {
+    "schema_repair": {
+      "source_path": "data.structured_data",
+      "source_id": "legal_case_intelligence_schema_repair",
+      "source_type": "legal_intelligence_schema_repair",
+      "supports_citations": false,
+      "promptable": false,
+      "cacheable": false
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}
