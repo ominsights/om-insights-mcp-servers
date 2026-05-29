@@ -205,11 +205,11 @@ def test_legal_authority_search_declares_document_excerpt_contract():
 
 def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_brief")
-	assert tool["version"] == "2.0.0"
+	assert tool["version"] == "2.1.0"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
-	assert tool["implementation"]["max_tokens"] == 3600
+	assert tool["implementation"]["max_tokens"] == 8000
 	assert tool["implementation"]["temperature"] <= 0.1
 	assert tool["requires"] == []
 	assert tool["provides"] == ["matter_ai_summary", "brief_change_summary", "research_results", "research_manifest"]
@@ -220,16 +220,23 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	assert context["matter_intelligence_packet"]["required"] is True
 	assert context["matter_intelligence_packet"]["target_arg"] == "matter_intelligence_packet"
 	assert context["matter_intelligence_packet"]["on_insufficient"] == "block"
+	assert context["matter_intelligence_packet"]["max_tokens"] == 20000
 
 	system_prompt = tool["implementation"]["system_prompt"].lower()
 	prompt = tool["implementation"]["prompt_template"].lower()
 	assert "delta_aware_refresh" in system_prompt
 	assert "previous_summary" in system_prompt
 	assert "research_policy" in system_prompt
+	assert "court_record_facts" in system_prompt
+	assert "withheld fields as unknown" in system_prompt
+	assert "do not rewrite stable sections for style" in system_prompt
 	assert "complete" in system_prompt
 	assert "brief" in system_prompt
+	assert "determine mode only from matter_intelligence_packet.generation_mode" in prompt
 	assert "do not return patch operations" in prompt
 	assert "preserve the previous summary" in prompt
+	assert "changed_sections should list only sections whose meaning changed" in prompt
+	assert "absent, null, or withheld provider fields as unknown" in prompt
 	assert "brief_change_summary" in prompt
 	assert "manual lawyer/source verification" in prompt
 
