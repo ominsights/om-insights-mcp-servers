@@ -1,0 +1,168 @@
+{
+  "_id": "tool_legal_case_intelligence_faithfulness_judge",
+  "name": "Legal Case Intelligence Faithfulness Judge",
+  "slug": "legal_case_intelligence_faithfulness_judge",
+  "description": "Observe-only reviewer that compares a completed Legal matter intelligence brief against the Business Service source packet and returns structured faithfulness findings. It never rewrites the brief, never blocks persistence, and never provides legal advice.",
+  "short_description": "Review a Legal intelligence brief against its source packet.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "analysis",
+  "tier": "free",
+  "tags": ["legal", "faithfulness", "quality", "source_check", "observe_only"],
+  "usage_examples": [
+    "Review a generated matter intelligence brief for unsupported IA relief claims",
+    "Check whether a refreshed brief overstated dates, status, or authority support",
+    "Record observe-only QA findings for Business Service Legal intelligence review"
+  ],
+  "selection_hint": "Use only when Business Service supplies faithfulness_judge_packet in request metadata. Do not use directly from user chat and do not rewrite the source brief.",
+  "similar_tools_note": "legal_case_intelligence_brief generates the durable brief. This judge only audits an already-generated brief and returns findings for Business Service observation storage.",
+  "output_format_hint": "JSON object containing faithfulness_verdict, findings, and judge_metadata.",
+  "success_criteria": "Structured observe-only findings that identify unsupported claims without changing the brief or giving legal advice.",
+  "timeout_class": "medium",
+  "side_effect": "read",
+  "contract_role": "consumer",
+  "selection_visibility": "explicit_only",
+  "icon": "shield-check",
+  "display_order": 10,
+  "is_featured": false,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string"},
+      "faithfulness_judge_packet": {
+        "type": "object",
+        "description": "Completed brief plus Business Service source packet used to generate it."
+      }
+    },
+    "required": ["query", "faithfulness_judge_packet"]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "faithfulness_verdict": {
+        "type": "string",
+        "enum": ["supported", "minor_concerns", "material_concerns", "insufficient_source_context"]
+      },
+      "findings": {
+        "type": "array",
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "finding_type": {
+              "type": "string",
+              "enum": [
+                "unsupported_ia_relief",
+                "unsupported_statute_claim",
+                "unsupported_disposal_basis",
+                "unsupported_authority_strength",
+                "date_status_overstatement",
+                "missing_source_ref",
+                "manual_verification_assurance",
+                "other"
+              ]
+            },
+            "section": {"type": "string", "maxLength": 120},
+            "claim_text": {"type": "string", "maxLength": 600},
+            "source_support": {"type": "string", "enum": ["supported", "unsupported", "unclear"]},
+            "severity": {"type": "string", "enum": ["info", "warning", "high"]},
+            "source_refs_examined": {
+              "type": "array",
+              "items": {"type": "string", "maxLength": 240},
+              "maxItems": 12
+            },
+            "reason": {"type": "string", "maxLength": 800},
+            "suggested_rule_template": {
+              "type": ["string", "null"],
+              "enum": [
+                "claim_requires_source_marker",
+                "authority_claim_requires_usable_research",
+                "ia_relief_requires_application_or_order_support",
+                "disposal_basis_requires_final_order_text",
+                "party_ordinal_requires_serial",
+                "risk_flag_requires_source_ref",
+                "trusted_date_language_requires_court_record_fact",
+                "manual_verification_assurance_phrase",
+                null
+              ]
+            }
+          },
+          "required": [
+            "finding_type",
+            "section",
+            "claim_text",
+            "source_support",
+            "severity",
+            "source_refs_examined",
+            "reason",
+            "suggested_rule_template"
+          ]
+        }
+      },
+      "judge_metadata": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "model": {"type": "string"},
+          "tool_version": {"type": "string"},
+          "source_packet_hash": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "required": ["faithfulness_verdict", "findings", "judge_metadata"]
+  },
+  "implementation": {
+    "type": "template",
+    "system_prompt": "You are an observe-only faithfulness judge for Indian Legal matter intelligence briefs. Compare the completed summary against the supplied Business Service source packet. Return strict JSON only. Never rewrite the brief. Do not decide whether the user can see the brief. Never provide legal advice. Identify unsupported legal claims, invented or overstated dates/statuses, unsupported authority strength, unsupported IA relief, unsupported disposal basis, missing source refs, and phrases implying manual lawyer/source verification is unnecessary. Treat absent or withheld packet fields as unknown, not adverse facts. If context is too thin to judge, use insufficient_source_context or source_support unclear rather than guessing.",
+    "prompt_template": "Review the Legal matter intelligence brief for faithfulness.\n\nRequest:\n{query}\n\nFaithfulness judge packet:\n{faithfulness_judge_packet}\n\nRules:\n1. This is observe-only QA. Never rewrite the brief and never mark it invalid for the user.\n2. Compare summary_sections and brief_change_summary against court_record_facts, provider_evidence, source_context, current_research, previous_research, and source_ref_guide.\n3. Flag only concrete unsupported claims, overstatements, invented authorities, missing source refs, or unsafe verification-assurance phrases.\n4. Do not flag cautious wording that accurately says the source is missing or unclear.\n5. Do not make legal merits findings. Faithfulness means source support, not whether the legal strategy is correct.\n6. Use source_refs_examined when packet refs support your reasoning. If no specific ref exists, return an empty list and explain why.\n7. Return no findings when the brief is source-checkable enough.\n\nReturn strict JSON matching the schema.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 2500,
+    "temperature": 0,
+    "enforce_output_schema": true,
+    "output_normalization": {
+      "path_defaults": {
+        "findings": [],
+        "judge_metadata": {
+          "tool_version": "1.0.0"
+        }
+      },
+      "array_limits": {
+        "findings": 12
+      },
+      "field_coercions": {
+        "faithfulness_verdict": {
+          "kind": "enum",
+          "allowed": ["supported", "minor_concerns", "material_concerns", "insufficient_source_context"],
+          "default": "insufficient_source_context"
+        }
+      }
+    }
+  },
+  "requires": [],
+  "provides": ["faithfulness_judge"],
+  "input_contract": {
+    "accepted_context": {
+      "faithfulness_judge_packet": {
+        "source": "request_metadata",
+        "target_arg": "faithfulness_judge_packet",
+        "required": true,
+        "on_insufficient": "block",
+        "max_tokens": 16000
+      }
+    }
+  },
+  "output_artifacts": {
+    "faithfulness_judge": {
+      "source_path": "data.structured_data",
+      "source_id": "legal_case_intelligence_faithfulness_judge",
+      "source_type": "legal_intelligence_faithfulness_judge",
+      "supports_citations": false,
+      "promptable": false,
+      "cacheable": false
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}

@@ -272,6 +272,40 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	assert tool["output_artifacts"]["research_manifest"]["cacheable"] is False
 	assert "use current_research from the packet" in tool["implementation"]["prompt_template"]
 	assert "current_research is absent" in tool["implementation"]["prompt_template"]
+	assert "faithfulness judge may review this output" in tool["implementation"]["prompt_template"]
+
+
+def test_legal_case_intelligence_faithfulness_judge_declares_observe_only_contract():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_faithfulness_judge")
+	assert tool["version"] == "1.0.0"
+	assert tool["selection_visibility"] == "explicit_only"
+	assert tool["implementation"]["type"] == "template"
+	assert tool["implementation"]["temperature"] == 0
+	assert tool["side_effect"] == "read"
+	assert tool["requires"] == []
+	assert tool["provides"] == ["faithfulness_judge"]
+	assert tool["input_schema"]["required"] == ["query", "faithfulness_judge_packet"]
+
+	context = tool["input_contract"]["accepted_context"]
+	assert context["faithfulness_judge_packet"]["source"] == "request_metadata"
+	assert context["faithfulness_judge_packet"]["required"] is True
+	assert context["faithfulness_judge_packet"]["target_arg"] == "faithfulness_judge_packet"
+	assert context["faithfulness_judge_packet"]["on_insufficient"] == "block"
+
+	schema = tool["output_schema"]
+	assert schema["required"] == ["faithfulness_verdict", "findings", "judge_metadata"]
+	assert "material_concerns" in schema["properties"]["faithfulness_verdict"]["enum"]
+	finding_schema = schema["properties"]["findings"]["items"]
+	assert "unsupported_ia_relief" in finding_schema["properties"]["finding_type"]["enum"]
+	assert "manual_verification_assurance" in finding_schema["properties"]["finding_type"]["enum"]
+	assert "source_refs_examined" in finding_schema["required"]
+
+	system_prompt = tool["implementation"]["system_prompt"].lower()
+	prompt = tool["implementation"]["prompt_template"].lower()
+	assert "observe-only" in system_prompt
+	assert "never rewrite the brief" in system_prompt
+	assert "never provide legal advice" in system_prompt
+	assert "source support, not whether the legal strategy is correct" in prompt
 
 
 def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():
