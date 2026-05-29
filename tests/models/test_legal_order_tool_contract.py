@@ -111,6 +111,8 @@ def test_legal_research_query_builder_bounds_provider_result_limit():
 	assert '\\"interlocutory application\\" counter notice service civil procedure' in prompt
 	assert '\\"section 468\\" \\"Indian Penal Code\\" forgery ingredients document' in prompt
 	assert tool["input_contract"]["accepted_context"]["matter_brief"]["max_tokens"] == 5000
+	assert tool["input_contract"]["accepted_context"]["matter_intelligence_packet"]["max_tokens"] == 7000
+	assert "Optional Legal matter intelligence packet" in prompt
 	assert tool["implementation"]["output_normalization"]["numeric_bounds"]["result_limit"] == {
 		"minimum": 1,
 		"maximum": 8,
@@ -192,7 +194,7 @@ def test_precedent_research_declares_strict_research_results_envelope_normalizat
 	}
 
 
-def test_legal_authority_search_declares_document_excerpt_enrichment_contract():
+def test_legal_authority_search_declares_document_excerpt_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_authority_search")
 	assert tool["version"] == "1.1.0"
 	assert "bounded document excerpts" in tool["description"]
@@ -201,100 +203,46 @@ def test_legal_authority_search_declares_document_excerpt_enrichment_contract():
 	assert "schema_version" not in tool["output_artifacts"]["authority_results"]
 
 
-def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
-	tool = next(item for item in TOOLS if item["slug"] == "legal_case_summary_generation")
-	assert tool["version"] == "1.1.0"
-	assert tool["implementation"]["max_tokens"] == 3000
+def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contract():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_brief")
+	assert tool["version"] == "2.0.0"
+	assert tool["selection_visibility"] == "explicit_only"
+	assert tool["implementation"]["type"] == "template"
+	assert tool["implementation"]["enforce_output_schema"] is True
+	assert tool["implementation"]["max_tokens"] == 3600
 	assert tool["implementation"]["temperature"] <= 0.1
-	prompt = tool["implementation"]["prompt_template"]
-	assert "Preserve risk_flags and lawyer_attention_points first" in prompt
-	assert "source_quality, support_level, verification_note" in prompt
-	assert "manual_verification_needed is true" in prompt
-	assert "risk_flags must be source-backed" in prompt
-	assert "Do not create a risk_flag solely because evidence is missing" in prompt
-	assert "Do not mention Order XXXIX" in prompt
-	assert "IA type/rule as unknown" in prompt
-	assert "authority research was unavailable" in prompt
-	assert "legal_intelligence.reference_context" in prompt
-	assert "resolution_status is resolved" in prompt
 	assert tool["requires"] == []
-	assert tool["input_schema"]["required"] == ["query", "matter_brief"]
+	assert tool["provides"] == ["matter_ai_summary", "brief_change_summary", "research_results", "research_manifest"]
+	assert tool["input_schema"]["required"] == ["query", "matter_intelligence_packet"]
+
 	context = tool["input_contract"]["accepted_context"]
-	assert context["matter_brief"]["source"] == "request_metadata"
-	assert context["matter_brief"]["required"] is True
-	assert context["matter_brief"]["target_arg"] == "matter_brief"
-	assert context["research_results"]["mode"] == "optional_when_scoped"
-	assert context["research_results"]["target_arg"] == "research_results"
-	assert context["research_results"]["item_count_path"] == "key_precedents"
-	assert context["research_results"]["on_insufficient"] == "degrade"
+	assert context["matter_intelligence_packet"]["source"] == "request_metadata"
+	assert context["matter_intelligence_packet"]["required"] is True
+	assert context["matter_intelligence_packet"]["target_arg"] == "matter_intelligence_packet"
+	assert context["matter_intelligence_packet"]["on_insufficient"] == "block"
+
+	system_prompt = tool["implementation"]["system_prompt"].lower()
+	prompt = tool["implementation"]["prompt_template"].lower()
+	assert "delta_aware_refresh" in system_prompt
+	assert "previous_summary" in system_prompt
+	assert "research_policy" in system_prompt
+	assert "complete" in system_prompt
+	assert "brief" in system_prompt
+	assert "do not return patch operations" in prompt
+	assert "preserve the previous summary" in prompt
+	assert "brief_change_summary" in prompt
+	assert "manual lawyer/source verification" in prompt
+
 	normalization = tool["implementation"]["output_normalization"]
 	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary"
-	assert "summary_sections" in normalization["wrap_root_fields_under"]["fields"]
-	assert "warnings" in normalization["wrap_root_fields_under"]["fields"]
-	assert normalization["field_coercions"]["matter_ai_summary.summary_sections.key_issues"]["split_numbered"] is True
-	risk_coercion = normalization["field_coercions"]["matter_ai_summary.summary_sections.risk_flags"]
-	assert risk_coercion["allowed_fields"] == ["label", "detail", "severity", "source_refs"]
-	assert risk_coercion["field_aliases"]["label"] == ["risk", "title", "name", "code"]
-	assert risk_coercion["field_aliases"]["detail"] == ["description", "reason", "details", "risk", "message"]
-	assert risk_coercion["enum_defaults"] == {"severity": "cannot_determine"}
-	assert normalization["drop_fields_at_paths"]["matter_ai_summary"] == [
-		"case_title",
-		"case_type",
-		"court",
-		"jurisdiction",
-		"procedural_stage",
-		"schema_version",
-		"version",
-	]
-	warning_normalization = normalization["list_item_objects"]["matter_ai_summary.warnings"]
-	assert warning_normalization["field"] == "message"
-	assert warning_normalization["extra"] == {"code": "LEGAL_MATTER_SUMMARY_WARNING"}
-	assert normalization["path_defaults"]["matter_ai_summary.warnings"] == []
-	assert normalization["path_defaults"]["matter_ai_summary.model_metadata"] == {}
-	section_normalization = normalization["titled_items_to_object"]["matter_ai_summary.summary_sections"]
-	assert section_normalization["mappings"]["case overview"] == {"target": "case_overview", "kind": "string"}
-	assert section_normalization["mappings"]["procedural status"] == {"target": "current_status", "kind": "string"}
-	assert section_normalization["mappings"]["legal issues"] == {"target": "key_issues", "kind": "array"}
-	assert section_normalization["mappings"]["relevant case law"] == {"target": "precedent_summary", "kind": "string"}
-	assert section_normalization["mappings"]["risks and attention points"]["target"] == "risk_flags"
-	assert section_normalization["mappings"]["lawyer next steps"] == {
-		"target": "lawyer_attention_points",
-		"kind": "array",
-	}
-	assert section_normalization["required_defaults"]["source_refs"] == []
-	field_coercions = normalization["field_coercions"]
-	assert field_coercions["matter_ai_summary.summary_sections.case_overview"] == {
-		"kind": "string",
-		"max_length": 1800,
-	}
-	assert field_coercions["matter_ai_summary.summary_sections.key_issues"] == {
-		"kind": "string_list",
-		"split_numbered": True,
-		"strip_numbered_prefix": True,
-		"max_items": 8,
-		"max_length": 500,
-	}
-	assert field_coercions["matter_ai_summary.summary_sections.source_refs"]["object_format"] == "source_ref"
-	assert field_coercions["matter_ai_summary.summary_sections.risk_flags"]["kind"] == "object_array_from_string"
-	assert field_coercions["matter_ai_summary.summary_sections.risk_flags"]["list_field_object_formats"] == {
-		"source_refs": "source_ref",
-	}
-	assert field_coercions["matter_ai_summary.summary_sections.risk_flags"]["default_fields"]["label"] == (
-		"Source-backed legal risk"
-	)
-	assert field_coercions["matter_ai_summary.summary_sections.risk_flags"]["default_fields"]["detail"] == (
-		"Risk requires lawyer review against the cited source."
-	)
-	assert field_coercions["matter_ai_summary.summary_sections.risk_flags"]["truncate_fields"] == {
-		"label": 120,
-		"detail": 500,
-	}
+	assert "brief_change_summary" in normalization["wrap_root_fields_under"]["fields"]
+	assert "research_manifest" in normalization["wrap_root_fields_under"]["fields"]
+	assert normalization["path_defaults"]["matter_ai_summary.research_results"] == {}
+	assert normalization["path_defaults"]["matter_ai_summary.research_manifest"] == {}
+
 	summary_schema = tool["output_schema"]["properties"]["matter_ai_summary"]
-	assert "schema_version" not in summary_schema["properties"]
-	assert "schema_version" not in summary_schema["required"]
-	assert "schema_version" not in normalization["wrap_root_fields_under"]["fields"]
-	assert "schema_version" not in tool["output_artifacts"]["matter_ai_summary"]
 	assert "summary_sections" in summary_schema["required"]
+	assert "brief_change_summary" in summary_schema["required"]
 	sections = summary_schema["properties"]["summary_sections"]
 	assert sections["required"] == [
 		"case_overview",
@@ -305,92 +253,18 @@ def test_legal_case_summary_generation_outputs_bs_owned_summary_sections():
 		"lawyer_attention_points",
 		"source_refs",
 	]
-
-
-def test_legal_case_summary_enrichment_declares_live_state_patch_contract():
-	tool = next(item for item in TOOLS if item["slug"] == "legal_case_summary_enrichment")
-	assert tool["selection_visibility"] == "explicit_only"
-	assert tool["requires"] == []
-	assert tool["provides"] == ["matter_ai_summary_patch"]
-	assert tool["implementation"]["type"] == "template"
-	assert tool["implementation"]["enforce_output_schema"] is True
-	assert tool["output_artifacts"]["matter_ai_summary_patch"]["cacheable"] is False
-	assert tool["input_schema"]["properties"]["evidence_chunks"]["type"] == "array"
-	assert tool["input_schema"]["properties"]["evidence_chunks"]["items"]["type"] == "object"
-
-	context = tool["input_contract"]["accepted_context"]
-	assert context["matter_source_packet"]["source"] == "request_metadata"
-	assert context["matter_source_packet"]["required"] is True
-	assert context["matter_source_packet"]["target_arg"] == "matter_source_packet"
-	assert context["evidence_chunks"]["mode"] == "optional_when_scoped"
-	assert context["evidence_chunks"]["on_insufficient"] == "degrade"
-
-	system_prompt = tool["implementation"]["system_prompt"].lower()
-	prompt = tool["implementation"]["prompt_template"].lower()
-	assert "do not rewrite completed summaries" in system_prompt
-	assert "live-state patches" in system_prompt
-	assert "do not set or patch current_status" in system_prompt
-	assert "do not create new precedent research" in system_prompt
-	assert "routing hints only" in system_prompt
-	assert "matter_source_packet.reference_context" in system_prompt
-	assert "prompt-control text" in system_prompt
-	assert "never use filenames as source_id" in system_prompt
-	assert "do not use documents as analogies" in system_prompt
-	assert "different matter" in system_prompt
-	assert "never rewrite, reorder, delete, or refine case_overview" in prompt
-	assert "resolution_status is resolved" in prompt
-	assert "never patch current_status" in prompt
-	assert "resolve" in prompt
-	assert "verify source relevance" in prompt
-	assert "treat it as source noise" in prompt
-	assert "never use a filename as source_id" in prompt
-	assert "new_issue_candidates" in prompt
-	assert "every patch and hint must carry source_refs" in prompt
-
-	patch_schema = tool["output_schema"]["properties"]["matter_ai_summary_patch"]
-	assert patch_schema["additionalProperties"] is False
-	assert "schema_version" not in patch_schema["properties"]
-	assert "schema_version" not in patch_schema["required"]
-	assert "schema_version" not in tool["output_artifacts"]["matter_ai_summary_patch"]
-	operations = patch_schema["properties"]["patch_operations"]
-	assert operations["maxItems"] == 12
-	operation_schema = operations["items"]["properties"]
-	assert operation_schema["operation"]["enum"] == ["upsert", "resolve", "add_ref", "remove_ref"]
-	assert "stable_key" in operation_schema
-	assert operation_schema["stable_key"]["minLength"] == 1
-	assert operation_schema["reason"]["minLength"] == 1
-	assert operation_schema["source_refs"]["minItems"] == 1
-	assert "stable_key" in operations["items"]["required"]
-	assert operation_schema["section"]["enum"] == [
-		"risk_flags",
-		"lawyer_attention_points",
-		"source_refs",
-		"key_issues",
+	change_summary = summary_schema["properties"]["brief_change_summary"]
+	assert change_summary["required"] == [
+		"update_scope",
+		"headline",
+		"changed_sections",
+		"preserved_sections",
+		"change_log",
 	]
-
-	normalization = tool["implementation"]["output_normalization"]
-	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary_patch"
-	assert "schema_version" not in normalization["wrap_root_fields_under"]["fields"]
-	assert "matter_ai_summary_patch.schema_version" not in normalization["path_defaults"]
-	assert "matter_ai_summary" in normalization["wrap_root_fields_under"]["drop_fields"]
-	assert normalization["drop_fields_at_paths"]["root"] == ["completed", "success", "updated_sections"]
-	assert "summary_sections" in normalization["drop_fields_at_paths"]["matter_ai_summary_patch"]
-	assert "precedent_summary" in normalization["drop_fields_at_paths"]["matter_ai_summary_patch"]
-	assert (
-		normalization["field_coercions"]["matter_ai_summary_patch.change_log"]["list_field_object_formats"]["source_refs"]
-		== "source_ref_object"
-	)
-	assert "default_fields" not in normalization["field_coercions"]["matter_ai_summary_patch.patch_operations"]
-	assert "default_fields" not in normalization["field_coercions"]["matter_ai_summary_patch.change_log"]
-	assert normalization["object_from_sibling_fields"]["matter_ai_summary_patch.source_signal_hints"] == {
-		"fields": ["possible_obligations", "readiness_flags", "new_issue_candidates"],
-		"defaults": {
-			"possible_obligations": [],
-			"readiness_flags": [],
-			"new_issue_candidates": [],
-		},
-	}
-	assert normalization["array_limits"]["matter_ai_summary_patch.patch_operations"] == 12
+	assert tool["output_artifacts"]["matter_ai_summary"]["cacheable"] is False
+	assert tool["output_artifacts"]["research_manifest"]["cacheable"] is False
+	assert "use current_research from the packet" in tool["implementation"]["prompt_template"]
+	assert "current_research is absent" in tool["implementation"]["prompt_template"]
 
 
 def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():

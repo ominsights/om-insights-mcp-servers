@@ -1192,42 +1192,11 @@ class TestTemplateExecutor:
             "additionalProperties": False,
             "properties": {
                 "status": {"type": "string", "enum": ["completed", "partial", "failed"], "default": "completed"},
-                "matter_ai_summary_patch": {
+                "source_update": {
                     "type": "object",
                     "additionalProperties": False,
                     "properties": {
-                        "base_summary_id": {"type": "string"},
-                        "patch_operations": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "additionalProperties": False,
-                                "properties": {
-                                    "operation": {"type": "string", "enum": ["upsert", "resolve", "add_ref", "remove_ref"]},
-                                    "section": {"type": "string"},
-                                    "stable_key": {"type": "string", "minLength": 1},
-                                    "value": {},
-                                    "reason": {"type": "string", "minLength": 1},
-                                    "source_refs": {
-                                        "type": "array",
-                                        "minItems": 1,
-                                        "items": {
-                                            "type": "object",
-                                            "additionalProperties": False,
-                                            "properties": {
-                                                "type": {"type": "string"},
-                                                "source_id": {"type": "string"},
-                                                "locator": {"type": ["string", "null"]},
-                                                "label": {"type": ["string", "null"]},
-                                                "url": {"type": ["string", "null"]},
-                                            },
-                                            "required": ["type", "source_id"],
-                                        },
-                                    },
-                                },
-                                "required": ["operation", "section", "stable_key", "value", "reason", "source_refs"],
-                            },
-                        },
+                        "summary_id": {"type": "string"},
                         "change_log": {
                             "type": "array",
                             "items": {
@@ -1254,20 +1223,14 @@ class TestTemplateExecutor:
                             },
                         },
                     },
-                    "required": ["base_summary_id", "patch_operations"],
+                    "required": ["summary_id", "change_log"],
                 },
             },
-            "required": ["status", "matter_ai_summary_patch"],
+            "required": ["status", "source_update"],
         }
         tool.implementation["output_normalization"] = {
             "field_coercions": {
-                "matter_ai_summary_patch.patch_operations": {
-                    "kind": "object_array_from_string",
-                    "allowed_fields": ["operation", "section", "stable_key", "value", "reason", "source_refs"],
-                    "list_fields": ["source_refs"],
-                    "list_field_object_formats": {"source_refs": "source_ref_object"},
-                },
-                "matter_ai_summary_patch.change_log": {
+                "source_update.change_log": {
                     "kind": "object_array_from_string",
                     "allowed_fields": ["section", "reason", "source_refs"],
                     "list_fields": ["source_refs"],
@@ -1276,21 +1239,16 @@ class TestTemplateExecutor:
             }
         }
         llm = MockLLMClient(
-            '{"status":"completed","matter_ai_summary_patch":{'
-            '"base_summary_id":"summary-1","patch_operations":[{"operation":"add_ref","stable_key":"doc-2",'
-            '"section":"source_refs","value":"Bail order reviewed",'
-            '"reason":"Source added","source_refs":["uploaded_document:A-DOC-002:chunk_3"]}],'
-            '"change_log":[{"section":"source_refs","reason":"Source added",'
+            '{"status":"completed","source_update":{'
+            '"summary_id":"summary-1","change_log":[{"section":"source_refs","reason":"Source added",'
             '"source_refs":["uploaded_document:A-DOC-002"]}]}}'
         )
         executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
 
-        result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Enrich"})
+        result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Normalize source refs"})
 
-        refs = result.data["structured_data"]["matter_ai_summary_patch"]["patch_operations"][0]["source_refs"]
-        change_refs = result.data["structured_data"]["matter_ai_summary_patch"]["change_log"][0]["source_refs"]
+        change_refs = result.data["structured_data"]["source_update"]["change_log"][0]["source_refs"]
         assert result.success is True
-        assert refs == [{"type": "uploaded_document", "source_id": "A-DOC-002", "locator": "chunk_3"}]
         assert change_refs == [{"type": "uploaded_document", "source_id": "A-DOC-002"}]
 
     @pytest.mark.asyncio
