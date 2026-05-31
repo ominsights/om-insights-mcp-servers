@@ -4,7 +4,7 @@
   "slug": "legal_case_intelligence_schema_repair",
   "description": "Repair-only tool that reshapes malformed Legal matter intelligence brief JSON into the required schema. It receives minimal structural context and must not add legal analysis, facts, dates, authorities, or source references.",
   "short_description": "Repair malformed Legal brief JSON shape only.",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "vertical": "legal",
   "category": "analysis",
   "tier": "free",
@@ -45,12 +45,84 @@
       },
       "matter_ai_summary": {
         "type": "object",
-        "additionalProperties": true,
+        "additionalProperties": false,
         "properties": {
           "headline": {"type": "string"},
           "summary_sections": {
             "type": "object",
-            "additionalProperties": true
+            "additionalProperties": false,
+            "properties": {
+              "case_overview": {"type": "string", "maxLength": 1800},
+              "one_line_takeaway": {"type": "string", "maxLength": 400},
+              "current_status": {"type": "string", "maxLength": 1000},
+              "client_position": {"type": "string", "maxLength": 1000},
+              "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 8},
+              "precedent_summary": {"type": "string", "maxLength": 1800},
+              "risk_flags": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {"type": "string", "maxLength": 120},
+                    "detail": {"type": "string", "maxLength": 500},
+                    "severity": {"type": "string", "enum": ["low", "medium", "high", "cannot_determine"]},
+                    "source_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 8}
+                  },
+                  "required": ["label", "detail", "severity", "source_refs"]
+                }
+              },
+              "lawyer_attention_points": {"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 8},
+              "missing_materials": {"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 8},
+              "authorities_to_verify": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 500},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 8
+              },
+              "supporting_authorities": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 500},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 8
+              },
+              "authority_refs": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 500},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 12
+              },
+              "authority_cards": {
+                "type": "array",
+                "items": {"type": "object", "additionalProperties": true},
+                "maxItems": 8
+              },
+              "precedent_analysis": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 600},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 8
+              },
+              "source_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 20}
+            },
+            "required": []
           },
           "brief_change_summary": {
             "type": "object",
@@ -73,14 +145,7 @@
             "additionalProperties": true
           }
         },
-        "required": [
-          "summary_sections",
-          "brief_change_summary",
-          "research_results",
-          "research_manifest",
-          "warnings",
-          "model_metadata"
-        ]
+        "required": ["summary_sections"]
       },
       "repair_notes": {
         "type": "array",
@@ -109,34 +174,135 @@
           "research_manifest",
           "warnings",
           "model_metadata",
+          "takeaway",
+          "one_line_takeaway",
           "case_overview",
+          "case_summary",
+          "matter_summary",
           "procedural_posture",
+          "status_summary",
+          "client_position",
+          "position_for_client",
+          "client_side_position",
           "legal_analysis",
-          "next_steps"
+          "next_steps",
+          "next_actions",
+          "watch_points",
+          "practical_implications",
+          "recommended_actions",
+          "supporting_law",
+          "risks_to_watch",
+          "missing_materials",
+          "missing_documents",
+          "authorities",
+          "authorities_to_verify",
+          "supporting_authorities",
+          "authority_refs",
+          "authority_cards",
+          "precedent_analysis",
+          "source_references"
         ],
         "drop_fields": ["status", "schema_version", "version"]
       },
       "object_from_sibling_fields": {
         "matter_ai_summary.summary_sections": {
-          "fields": ["case_overview", "procedural_posture", "legal_analysis", "next_steps"],
+          "fields": [
+            "case_overview",
+            "takeaway",
+            "one_line_takeaway",
+            "case_summary",
+            "matter_summary",
+            "procedural_posture",
+            "status_summary",
+            "client_position",
+            "position_for_client",
+            "client_side_position",
+            "legal_analysis",
+            "next_steps",
+            "next_actions",
+            "watch_points",
+            "practical_implications",
+            "recommended_actions",
+            "supporting_law",
+            "risks_to_watch",
+            "missing_materials",
+            "missing_documents",
+            "authorities",
+            "authorities_to_verify",
+            "supporting_authorities",
+            "authority_refs",
+            "authority_cards",
+            "precedent_analysis",
+            "source_references"
+          ],
           "field_map": {
             "case_overview": "case_overview",
+            "takeaway": "one_line_takeaway",
+            "one_line_takeaway": "one_line_takeaway",
+            "case_summary": "case_overview",
+            "matter_summary": "case_overview",
             "procedural_posture": "current_status",
+            "status_summary": "current_status",
+            "client_position": "client_position",
+            "position_for_client": "client_position",
+            "client_side_position": "client_position",
             "legal_analysis": "key_issues",
-            "next_steps": "lawyer_attention_points"
+            "next_steps": "lawyer_attention_points",
+            "next_actions": "lawyer_attention_points",
+            "watch_points": "lawyer_attention_points",
+            "practical_implications": "lawyer_attention_points",
+            "recommended_actions": "lawyer_attention_points",
+            "supporting_law": "precedent_summary",
+            "risks_to_watch": "risk_flags",
+            "missing_materials": "missing_materials",
+            "missing_documents": "missing_materials",
+            "authorities": "authorities_to_verify",
+            "authorities_to_verify": "authorities_to_verify",
+            "supporting_authorities": "supporting_authorities",
+            "authority_refs": "authority_refs",
+            "authority_cards": "authority_cards",
+            "precedent_analysis": "precedent_analysis",
+            "source_references": "source_refs"
           },
           "remove_sources": true
         }
       },
+      "field_aliases_at_paths": {
+        "matter_ai_summary.summary_sections": {
+          "takeaway": "one_line_takeaway",
+          "case_summary": "case_overview",
+          "matter_summary": "case_overview",
+          "procedural_posture": "current_status",
+          "status_summary": "current_status",
+          "position_for_client": "client_position",
+          "client_side_position": "client_position",
+          "legal_analysis": "key_issues",
+          "next_steps": "lawyer_attention_points",
+          "next_actions": "lawyer_attention_points",
+          "watch_points": "lawyer_attention_points",
+          "practical_implications": "lawyer_attention_points",
+          "recommended_actions": "lawyer_attention_points",
+          "risks_to_watch": "risk_flags",
+          "missing_documents": "missing_materials",
+          "authorities": "authorities_to_verify",
+          "supporting_law": "precedent_summary",
+          "source_references": "source_refs"
+        }
+      },
       "path_defaults": {
+        "repair_status": "repaired",
         "repair_notes": [],
+        "matter_ai_summary": {"summary_sections": {}},
         "matter_ai_summary.headline": "Matter intelligence brief.",
-        "matter_ai_summary.summary_sections.case_overview": "Could not determine from returned content.",
-        "matter_ai_summary.summary_sections.current_status": "Could not determine from returned content.",
         "matter_ai_summary.summary_sections.key_issues": [],
-        "matter_ai_summary.summary_sections.precedent_summary": "No source-backed precedent summary returned.",
         "matter_ai_summary.summary_sections.risk_flags": [],
         "matter_ai_summary.summary_sections.lawyer_attention_points": [],
+        "matter_ai_summary.summary_sections.missing_materials": [],
+        "matter_ai_summary.summary_sections.authorities_to_verify": [],
+        "matter_ai_summary.summary_sections.supporting_authorities": [],
+        "matter_ai_summary.summary_sections.authority_refs": [],
+        "matter_ai_summary.summary_sections.authority_cards": [],
+        "matter_ai_summary.summary_sections.precedent_analysis": [],
         "matter_ai_summary.summary_sections.source_refs": [],
         "matter_ai_summary.brief_change_summary": {},
         "matter_ai_summary.research_results": {},
@@ -155,11 +321,19 @@
           "max_items": 8,
           "max_length": 240
         },
+        "matter_ai_summary.summary_sections.one_line_takeaway": {
+          "kind": "string",
+          "max_length": 400
+        },
         "matter_ai_summary.summary_sections.case_overview": {
           "kind": "string",
           "max_length": 1800
         },
         "matter_ai_summary.summary_sections.current_status": {
+          "kind": "string",
+          "max_length": 1000
+        },
+        "matter_ai_summary.summary_sections.client_position": {
           "kind": "string",
           "max_length": 1000
         },
@@ -170,14 +344,42 @@
           "max_items": 8,
           "max_length": 500
         },
+        "matter_ai_summary.summary_sections.risk_flags": {
+          "kind": "object_array_from_string",
+          "max_items": 8,
+          "object_template": {
+            "label": "Model-identified risk",
+            "detail": "$content",
+            "severity": "cannot_determine",
+            "source_refs": []
+          },
+          "allowed_fields": ["label", "detail", "severity", "source_refs"]
+        },
+        "matter_ai_summary.summary_sections.precedent_summary": {
+          "kind": "string",
+          "max_length": 1800
+        },
         "matter_ai_summary.summary_sections.lawyer_attention_points": {
           "kind": "string_list",
           "split_numbered": true,
           "strip_numbered_prefix": true,
           "max_items": 8,
           "max_length": 400
+        },
+        "matter_ai_summary.summary_sections.missing_materials": {
+          "kind": "string_list",
+          "split_numbered": true,
+          "strip_numbered_prefix": true,
+          "max_items": 8,
+          "max_length": 400
+        },
+        "matter_ai_summary.summary_sections.source_refs": {
+          "kind": "string_list",
+          "max_items": 20,
+          "max_length": 240
         }
-      }
+      },
+      "prune_additional_properties": true
     }
   },
   "requires": [],

@@ -2,9 +2,9 @@
   "_id": "tool_legal_case_intelligence_brief",
   "name": "Legal Case Intelligence Brief",
   "slug": "legal_case_intelligence_brief",
-  "description": "Generates a complete Legal matter intelligence brief from a Business Service matter_intelligence_packet. Supports initial generation and user-triggered delta-aware refreshes without patch operations. Research is governed by research_policy: bounded_research, reuse_existing, refresh_research, or no_research.",
+  "description": "Generates a durable Legal matter intelligence brief from a Business Service matter_intelligence_packet. Supports initial generation and user-triggered delta-aware refreshes without patch operations. Research is governed by research_policy: bounded_research, reuse_existing, refresh_research, or no_research.",
   "short_description": "Generate or refresh a complete Legal matter intelligence brief.",
-  "version": "2.1.0",
+  "version": "2.1.3",
   "vertical": "legal",
   "category": "analysis",
   "tier": "free",
@@ -16,8 +16,8 @@
   ],
   "selection_hint": "Use only when Business Service supplies matter_intelligence_packet in request metadata. Do not use directly from open-ended user chat.",
   "similar_tools_note": "legal_research_query_builder and precedent_research support legal research. This tool produces the durable matter_ai_summary artifact for Business Service storage and may reuse or refresh research based on research_policy.",
-  "output_format_hint": "Strict JSON with exactly two top-level keys: status and matter_ai_summary. brief_change_summary, research_results, research_manifest, warnings, and model_metadata must be inside matter_ai_summary.",
-  "success_criteria": "A complete, source-checkable matter intelligence brief that preserves stable prior sections on delta-aware refresh unless source deltas require changes.",
+  "output_format_hint": "Strict JSON with exactly two top-level keys: status and matter_ai_summary. brief_change_summary, research_results, research_manifest, warnings, and model_metadata must be inside matter_ai_summary when present.",
+  "success_criteria": "A useful, source-checkable matter intelligence brief with at least one substantive core section. Rich sections are optional and should be omitted or empty when unsupported.",
   "timeout_class": "slow",
   "side_effect": "read",
   "contract_role": "consumer",
@@ -51,7 +51,9 @@
             "additionalProperties": false,
             "properties": {
               "case_overview": {"type": "string", "maxLength": 1800},
+              "one_line_takeaway": {"type": "string", "maxLength": 400},
               "current_status": {"type": "string", "maxLength": 1000},
+              "client_position": {"type": "string", "maxLength": 1000},
               "key_issues": {"type": "array", "items": {"type": "string", "maxLength": 500}, "maxItems": 8},
               "precedent_summary": {"type": "string", "maxLength": 1800},
               "risk_flags": {
@@ -70,17 +72,55 @@
                 }
               },
               "lawyer_attention_points": {"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 8},
+              "missing_materials": {"type": "array", "items": {"type": "string", "maxLength": 400}, "maxItems": 8},
+              "authorities_to_verify": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 500},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 8
+              },
+              "supporting_authorities": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 500},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 8
+              },
+              "authority_refs": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 500},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 12
+              },
+              "authority_cards": {
+                "type": "array",
+                "items": {"type": "object", "additionalProperties": true},
+                "maxItems": 8
+              },
+              "precedent_analysis": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {"type": "string", "maxLength": 600},
+                    {"type": "object", "additionalProperties": true}
+                  ]
+                },
+                "maxItems": 8
+              },
               "source_refs": {"type": "array", "items": {"type": "string", "maxLength": 240}, "maxItems": 20}
             },
-            "required": [
-              "case_overview",
-              "current_status",
-              "key_issues",
-              "precedent_summary",
-              "risk_flags",
-              "lawyer_attention_points",
-              "source_refs"
-            ]
+            "required": []
           },
           "brief_change_summary": {
             "type": "object",
@@ -92,28 +132,22 @@
               "preserved_sections": {"type": "array", "items": {"type": "string"}, "maxItems": 12},
               "change_log": {"type": "array", "items": {"type": "object"}, "maxItems": 12}
             },
-            "required": ["update_scope", "headline", "changed_sections", "preserved_sections", "change_log"]
+            "required": []
           },
           "research_results": {"type": "object", "additionalProperties": true, "default": {}},
           "research_manifest": {"type": "object", "additionalProperties": true, "default": {}},
           "warnings": {"type": "array", "items": {"type": "object"}, "default": []},
           "model_metadata": {"type": "object", "additionalProperties": true, "default": {}}
         },
-        "required": [
-          "headline",
-          "summary_sections",
-          "brief_change_summary",
-          "warnings",
-          "model_metadata"
-        ]
+        "required": ["summary_sections"]
       }
     },
     "required": ["status", "matter_ai_summary"]
   },
   "implementation": {
     "type": "template",
-    "system_prompt": "You generate source-checkable Indian Legal matter intelligence briefs from Business Service packets. Return strict JSON only with exactly two top-level keys: status and matter_ai_summary. Put brief_change_summary, research_results, research_manifest, warnings, and model_metadata inside matter_ai_summary, never beside it. Treat matter_intelligence_packet.generation_mode as the mode; do not infer a different mode from request text. Treat court_record_facts as trusted court facts. Use provider_evidence and source_context only as source-linked analysis context, and treat absent or withheld fields as unknown rather than adverse facts. Never invent court facts, authorities, dates, obligations, or source references. For generation_mode initial, generate a complete first brief. For generation_mode delta_aware_refresh, compare previous_summary, source_context.source_delta, and current packet facts; preserve unchanged sections and wording/meaning unless a source delta materially changes the story. Do not rewrite stable sections for style. Do not return patch operations. If research_policy is reuse_existing, reuse previous_research and do not claim fresh legal research ran. If research_policy is bounded_research or refresh_research, use current_research from the packet when present; if absent or empty, keep precedent_summary cautious and warn that provider-backed research was unavailable. A separate faithfulness judge may review this output against the packet. Prefer source-checkable cautious wording over unsupported specificity. Never say manual verification is unnecessary.",
-    "prompt_template": "Generate a Legal matter intelligence brief.\n\nRequest:\n{query}\n\nBusiness Service matter intelligence packet:\n{matter_intelligence_packet}\n\nRules:\n1. Determine mode only from matter_intelligence_packet.generation_mode.\n2. Return one complete matter_ai_summary. Do not return patch operations.\n3. The root JSON object must contain only status and matter_ai_summary. Put brief_change_summary, research_results, research_manifest, warnings, and model_metadata inside matter_ai_summary.\n4. Use court_record_facts for top-line court facts. Use provider_evidence, source_context, current_research, and previous_research only when source-linked and visibly relevant.\n5. Treat absent, null, or withheld provider fields as unknown. Do not convert missing data into a risk, event, obligation, or legal conclusion.\n6. For delta_aware_refresh, preserve the previous summary's structure, wording style, and section meaning unless source_context.source_delta justifies a material change. Do not rewrite stable sections for polish.\n7. Produce brief_change_summary yourself by comparing the prior summary in the packet with your new complete summary. changed_sections should list only sections whose meaning changed; preserved_sections should list stable sections. If nothing materially changed, set update_scope to none and headline to \"No material changes.\"\n8. If research_policy is reuse_existing, keep existing research and precedent_summary stable unless the source delta makes it clearly outdated.\n9. If research_policy is refresh_research or bounded_research, use current_research from the packet. Do not invent authorities if current_research is absent, empty, or weak; return a warning instead.\n10. Risk flags must be source-backed with exact source_refs from the packet or research artifacts. Missing evidence belongs in lawyer_attention_points, not risk_flags.\n11. Do not infer specific CPC orders, IA relief, statutes, disposal basis, or legal conclusions from generic court shorthand.\n12. A separate faithfulness judge may review this output against the packet. Prefer source-checkable cautious wording over unsupported specificity.\n13. Never say or imply that manual lawyer/source verification is unnecessary.\n\nReturn strict JSON matching the schema.",
+    "system_prompt": "You generate source-checkable Indian Legal matter intelligence briefs from Business Service packets. Return strict JSON only with exactly two top-level keys: status and matter_ai_summary. Put brief_change_summary, research_results, research_manifest, warnings, and model_metadata inside matter_ai_summary, never beside it. Treat matter_intelligence_packet.generation_mode as the mode; do not infer a different mode from request text. Treat court_record_facts as trusted court facts. Use provider_evidence and source_context only as source-linked analysis context, and treat absent or withheld fields as unknown rather than adverse facts. Never invent court facts, authorities, dates, obligations, or source references. For generation_mode initial, generate a useful first brief anchored in the sources. For generation_mode delta_aware_refresh, compare previous_summary, source_context.source_delta, and current packet facts; preserve unchanged sections and wording/meaning unless a source delta materially changes the story. Do not rewrite stable sections for style. Do not return patch operations. Rich sections are optional: include only source-backed sections and use empty arrays or omit optional sections when unsupported. If research_policy is reuse_existing, reuse previous_research and do not claim fresh legal research ran. If research_policy is bounded_research or refresh_research, use current_research from the packet when present; if absent or empty, keep precedent_summary cautious and warn that provider-backed research was unavailable. A separate faithfulness judge may review this output against the packet. Prefer source-checkable cautious wording over unsupported specificity. Never say manual verification is unnecessary.",
+    "prompt_template": "Generate a Legal matter intelligence brief.\n\nRequest:\n{query}\n\nBusiness Service matter intelligence packet:\n{matter_intelligence_packet}\n\nRules:\n1. Determine mode only from matter_intelligence_packet.generation_mode.\n2. Return one matter_ai_summary. Do not return patch operations.\n3. The root JSON object must contain only status and matter_ai_summary. Put brief_change_summary, research_results, research_manifest, warnings, and model_metadata inside matter_ai_summary when present.\n4. Use court_record_facts for top-line court facts. Use provider_evidence, source_context, current_research, and previous_research only when source-linked and visibly relevant.\n5. Treat absent, null, or withheld provider fields as unknown. Do not convert missing data into a risk, event, obligation, or legal conclusion.\n6. For delta_aware_refresh, preserve the previous summary's structure, wording style, and section meaning unless source_context.source_delta justifies a material change. Do not rewrite stable sections for polish.\n7. Produce brief_change_summary yourself by comparing the prior summary in the packet with your new summary when you can. changed_sections should list only sections whose meaning changed; preserved_sections should list stable sections. If nothing materially changed, set update_scope to none and headline to \"No material changes.\"\n8. If research_policy is reuse_existing, keep existing research and precedent_summary stable unless the source delta makes it clearly outdated.\n9. If research_policy is refresh_research or bounded_research, use current_research from the packet. Do not invent authorities if current_research is absent, empty, or weak; return a warning instead.\n10. Risk flags must be source-backed with exact source_refs from the packet or research artifacts. Missing evidence belongs in lawyer_attention_points, not risk_flags.\n11. Do not infer specific CPC orders, IA relief, statutes, disposal basis, or legal conclusions from generic court shorthand.\n12. Rich sections are optional. If a section is not source-backed, omit it or return an empty array instead of placeholder text.\n13. A separate faithfulness judge may review this output against the packet. Prefer source-checkable cautious wording over unsupported specificity.\n14. Never say or imply that manual lawyer/source verification is unnecessary.\n\nReturn strict JSON matching the schema.",
     "model": "gpt-4.1-mini",
     "max_tokens": 8000,
     "temperature": 0.1,
@@ -129,23 +163,119 @@
           "research_manifest",
           "warnings",
           "model_metadata",
+          "takeaway",
+          "one_line_takeaway",
           "case_overview",
+          "case_summary",
+          "matter_summary",
           "procedural_posture",
+          "status_summary",
+          "client_position",
+          "position_for_client",
+          "client_side_position",
           "legal_analysis",
-          "next_steps"
+          "next_steps",
+          "next_actions",
+          "watch_points",
+          "practical_implications",
+          "recommended_actions",
+          "supporting_law",
+          "risks_to_watch",
+          "missing_materials",
+          "missing_documents",
+          "authorities",
+          "authorities_to_verify",
+          "supporting_authorities",
+          "authority_refs",
+          "authority_cards",
+          "precedent_analysis",
+          "source_references"
         ],
         "drop_fields": ["case_title", "case_type", "court", "jurisdiction", "procedural_stage", "schema_version", "version"]
       },
       "object_from_sibling_fields": {
         "matter_ai_summary.summary_sections": {
-          "fields": ["case_overview", "procedural_posture", "legal_analysis", "next_steps"],
+          "fields": [
+            "case_overview",
+            "takeaway",
+            "one_line_takeaway",
+            "case_summary",
+            "matter_summary",
+            "procedural_posture",
+            "status_summary",
+            "client_position",
+            "position_for_client",
+            "client_side_position",
+            "legal_analysis",
+            "next_steps",
+            "next_actions",
+            "watch_points",
+            "practical_implications",
+            "recommended_actions",
+            "supporting_law",
+            "risks_to_watch",
+            "missing_materials",
+            "missing_documents",
+            "authorities",
+            "authorities_to_verify",
+            "supporting_authorities",
+            "authority_refs",
+            "authority_cards",
+            "precedent_analysis",
+            "source_references"
+          ],
           "field_map": {
             "case_overview": "case_overview",
+            "takeaway": "one_line_takeaway",
+            "one_line_takeaway": "one_line_takeaway",
+            "case_summary": "case_overview",
+            "matter_summary": "case_overview",
             "procedural_posture": "current_status",
+            "status_summary": "current_status",
+            "client_position": "client_position",
+            "position_for_client": "client_position",
+            "client_side_position": "client_position",
             "legal_analysis": "key_issues",
-            "next_steps": "lawyer_attention_points"
+            "next_steps": "lawyer_attention_points",
+            "next_actions": "lawyer_attention_points",
+            "watch_points": "lawyer_attention_points",
+            "practical_implications": "lawyer_attention_points",
+            "recommended_actions": "lawyer_attention_points",
+            "supporting_law": "precedent_summary",
+            "risks_to_watch": "risk_flags",
+            "missing_materials": "missing_materials",
+            "missing_documents": "missing_materials",
+            "authorities": "authorities_to_verify",
+            "authorities_to_verify": "authorities_to_verify",
+            "supporting_authorities": "supporting_authorities",
+            "authority_refs": "authority_refs",
+            "authority_cards": "authority_cards",
+            "precedent_analysis": "precedent_analysis",
+            "source_references": "source_refs"
           },
           "remove_sources": true
+        }
+      },
+      "field_aliases_at_paths": {
+        "matter_ai_summary.summary_sections": {
+          "takeaway": "one_line_takeaway",
+          "case_summary": "case_overview",
+          "matter_summary": "case_overview",
+          "procedural_posture": "current_status",
+          "status_summary": "current_status",
+          "position_for_client": "client_position",
+          "client_side_position": "client_position",
+          "legal_analysis": "key_issues",
+          "next_steps": "lawyer_attention_points",
+          "next_actions": "lawyer_attention_points",
+          "watch_points": "lawyer_attention_points",
+          "practical_implications": "lawyer_attention_points",
+          "recommended_actions": "lawyer_attention_points",
+          "risks_to_watch": "risk_flags",
+          "missing_documents": "missing_materials",
+          "authorities": "authorities_to_verify",
+          "supporting_law": "precedent_summary",
+          "source_references": "source_refs"
         }
       },
       "drop_fields_at_paths": {
@@ -160,17 +290,21 @@
         ]
       },
       "path_defaults": {
+        "status": "completed",
         "matter_ai_summary.headline": "Matter intelligence brief.",
         "matter_ai_summary.warnings": [],
         "matter_ai_summary.model_metadata": {},
         "matter_ai_summary.research_results": {},
         "matter_ai_summary.research_manifest": {},
-        "matter_ai_summary.summary_sections.case_overview": "Could not determine from returned content.",
-        "matter_ai_summary.summary_sections.current_status": "Could not determine from returned content.",
         "matter_ai_summary.summary_sections.key_issues": [],
-        "matter_ai_summary.summary_sections.precedent_summary": "No source-backed precedent summary returned.",
         "matter_ai_summary.summary_sections.risk_flags": [],
         "matter_ai_summary.summary_sections.lawyer_attention_points": [],
+        "matter_ai_summary.summary_sections.missing_materials": [],
+        "matter_ai_summary.summary_sections.authorities_to_verify": [],
+        "matter_ai_summary.summary_sections.supporting_authorities": [],
+        "matter_ai_summary.summary_sections.authority_refs": [],
+        "matter_ai_summary.summary_sections.authority_cards": [],
+        "matter_ai_summary.summary_sections.precedent_analysis": [],
         "matter_ai_summary.summary_sections.source_refs": [],
         "matter_ai_summary.brief_change_summary": {
           "update_scope": "material",
@@ -181,8 +315,10 @@
         }
       },
       "field_coercions": {
+        "matter_ai_summary.summary_sections.one_line_takeaway": {"kind": "string", "max_length": 400},
         "matter_ai_summary.summary_sections.case_overview": {"kind": "string", "max_length": 1800},
         "matter_ai_summary.summary_sections.current_status": {"kind": "string", "max_length": 1000},
+        "matter_ai_summary.summary_sections.client_position": {"kind": "string", "max_length": 1000},
         "matter_ai_summary.summary_sections.key_issues": {
           "kind": "string_list",
           "split_numbered": true,
@@ -190,8 +326,26 @@
           "max_items": 8,
           "max_length": 500
         },
+        "matter_ai_summary.summary_sections.risk_flags": {
+          "kind": "object_array_from_string",
+          "max_items": 8,
+          "object_template": {
+            "label": "Model-identified risk",
+            "detail": "$content",
+            "severity": "cannot_determine",
+            "source_refs": []
+          },
+          "allowed_fields": ["label", "detail", "severity", "source_refs"]
+        },
         "matter_ai_summary.summary_sections.precedent_summary": {"kind": "string", "max_length": 1800},
         "matter_ai_summary.summary_sections.lawyer_attention_points": {
+          "kind": "string_list",
+          "split_numbered": true,
+          "strip_numbered_prefix": true,
+          "max_items": 8,
+          "max_length": 400
+        },
+        "matter_ai_summary.summary_sections.missing_materials": {
           "kind": "string_list",
           "split_numbered": true,
           "strip_numbered_prefix": true,
@@ -210,7 +364,8 @@
         "matter_ai_summary.summary_sections.lawyer_attention_points": 8,
         "matter_ai_summary.summary_sections.source_refs": 20,
         "matter_ai_summary.brief_change_summary.change_log": 12
-      }
+      },
+      "prune_additional_properties": true
     }
   },
   "requires": [],
@@ -233,6 +388,14 @@
       "source_type": "legal_matter_intelligence_brief",
       "supports_citations": true,
       "promptable": true,
+      "cacheable": false
+    },
+    "brief_change_summary": {
+      "source_path": "data.structured_data.matter_ai_summary.brief_change_summary",
+      "source_id": "legal_case_intelligence_brief",
+      "source_type": "brief_change_summary",
+      "supports_citations": false,
+      "promptable": false,
       "cacheable": false
     },
     "research_results": {
