@@ -205,7 +205,7 @@ def test_legal_authority_search_declares_document_excerpt_contract():
 
 def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_brief")
-	assert tool["version"] == "2.1.3"
+	assert tool["version"] == "2.1.8"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
@@ -231,25 +231,38 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 	assert "withheld fields as unknown" in system_prompt
 	assert "do not rewrite stable sections for style" in system_prompt
 	assert "useful first brief" in system_prompt
+	assert "court facts and timeline can support useful key_issues" in system_prompt
+	assert "procedural issue framing or questions raised by the checked court record" in system_prompt
+	assert "key_issues and lawyer_attention_points should not be empty" in system_prompt
+	assert "useful source-checkable analysis over empty sections" in system_prompt
 	assert "determine mode only from matter_intelligence_packet.generation_mode" in prompt
 	assert "do not return patch operations" in prompt
 	assert "preserve the previous summary" in prompt
 	assert "changed_sections should list only sections whose meaning changed" in prompt
 	assert "absent, null, or withheld provider fields as unknown" in prompt
+	assert "reasonable high-level issue framing" in prompt
+	assert "key issues can include procedural issue framing" in prompt
+	assert "produce 2-5 key_issues and 2-5 lawyer_attention_points" in prompt
+	assert "warnings must be objects" in prompt
 	assert "brief_change_summary" in prompt
 	assert "manual lawyer/source verification" in prompt
 	assert "root json object must contain only status and matter_ai_summary" in prompt
 	assert "never beside it" in system_prompt
 
 	normalization = tool["implementation"]["output_normalization"]
+	assert normalization["list_item_objects"]["matter_ai_summary.warnings"]["field"] == "message"
 	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary"
 	assert "brief_change_summary" in normalization["wrap_root_fields_under"]["fields"]
 	assert "research_manifest" in normalization["wrap_root_fields_under"]["fields"]
 	legacy_map = normalization["object_from_sibling_fields"]["matter_ai_summary.summary_sections"]
 	assert legacy_map["field_map"]["procedural_posture"] == "current_status"
+	assert legacy_map["field_map"]["key_issues"] == "key_issues"
 	assert legacy_map["field_map"]["legal_analysis"] == "key_issues"
+	assert legacy_map["field_map"]["lawyer_attention_points"] == "lawyer_attention_points"
 	assert legacy_map["field_map"]["next_steps"] == "lawyer_attention_points"
+	assert legacy_map["field_map"]["risk_flags"] == "risk_flags"
 	assert legacy_map["field_map"]["case_summary"] == "case_overview"
+	assert legacy_map["field_map"]["source_refs"] == "source_refs"
 	assert legacy_map["field_map"]["practical_implications"] == "lawyer_attention_points"
 	assert normalization["field_aliases_at_paths"]["matter_ai_summary.summary_sections"]["case_summary"] == (
 		"case_overview"
@@ -288,6 +301,8 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 		"precedent_analysis",
 	]:
 		assert optional_field in sections["properties"]
+	assert "procedural or legal issue framing" in sections["properties"]["key_issues"]["description"].lower()
+	assert "practical lawyer-facing" in sections["properties"]["lawyer_attention_points"]["description"].lower()
 	change_summary = summary_schema["properties"]["brief_change_summary"]
 	assert change_summary["required"] == []
 	assert "matter_ai_summary.summary_sections.case_overview" not in normalization["path_defaults"]
@@ -305,7 +320,7 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 
 def test_legal_case_intelligence_faithfulness_judge_declares_observe_only_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_faithfulness_judge")
-	assert tool["version"] == "1.0.0"
+	assert tool["version"] == "1.0.1"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["temperature"] == 0
@@ -334,6 +349,9 @@ def test_legal_case_intelligence_faithfulness_judge_declares_observe_only_contra
 	assert "never rewrite the brief" in system_prompt
 	assert "never provide legal advice" in system_prompt
 	assert "source support, not whether the legal strategy is correct" in prompt
+	normalization = tool["implementation"]["output_normalization"]
+	assert normalization["enum_aliases"]["faithfulness_verdict"]["faithful"] == "supported"
+	assert normalization["path_defaults"]["judge_metadata"]["tool_version"] == "1.0.1"
 
 
 def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():

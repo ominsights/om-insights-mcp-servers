@@ -4,7 +4,7 @@
   "slug": "legal_case_intelligence_faithfulness_judge",
   "description": "Observe-only reviewer that compares a completed Legal matter intelligence brief against the Business Service source packet and returns structured faithfulness findings. It never rewrites the brief, never blocks persistence, and never provides legal advice.",
   "short_description": "Review a Legal intelligence brief against its source packet.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "vertical": "legal",
   "category": "analysis",
   "tier": "free",
@@ -122,10 +122,15 @@
     "temperature": 0,
     "enforce_output_schema": true,
     "output_normalization": {
+      "enum_aliases": {
+        "faithfulness_verdict": {
+          "faithful": "supported"
+        }
+      },
       "path_defaults": {
         "findings": [],
         "judge_metadata": {
-          "tool_version": "1.0.0"
+          "tool_version": "1.0.1"
         }
       },
       "array_limits": {

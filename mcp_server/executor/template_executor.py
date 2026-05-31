@@ -1071,9 +1071,15 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			if split_numbered:
 				parts = [
 					part.strip()
-					for part in re.split(r"(?:^|\s)\d+[\.\)]\s+", text)
+					for part in re.split(r"(?:^|[\r\n]+)\s*\d+[\.\)]\s+", text)
 					if part.strip()
 				]
+				if len(parts) <= 1:
+					parts = [
+						part.strip()
+						for part in re.split(r"(?:^|\s)\d+[\.\)]\s+(?=[A-Z])", text)
+						if part.strip()
+					]
 				if len(parts) > 1:
 					return parts
 				text = cls._strip_numbered_prefix(text)

@@ -11,6 +11,16 @@ from tests.unit.support.builders.tools import (
 from tests.unit.support.fakes.llm import RecordingLLMClient
 
 class TestTemplateOutputNormalizationMatterSummary:
+    def test_numbered_list_splitter_does_not_split_ia_references(self):
+        assert TemplateExecutor._string_list(
+            "1. Limitation may need review. 2. Interim relief is unclear.",
+            split_numbered=True,
+        ) == ["Limitation may need review.", "Interim relief is unclear."]
+        assert TemplateExecutor._string_list(
+            "Details of pending interlocutory applications (IA 1, IA 2, IA 3) are not provided.",
+            split_numbered=True,
+        ) == ["Details of pending interlocutory applications (IA 1, IA 2, IA 3) are not provided."]
+
     @pytest.mark.asyncio
     async def test_enforced_output_schema_drops_configured_nested_extra_fields(self, input_resolver_registry):
         tool = structured_template_tool()
@@ -533,7 +543,7 @@ class TestTemplateOutputNormalizationMatterSummary:
                             "lawyer_attention_points": ["Review the latest order before relying."],
                             "source_refs": ["court_snapshot:latest"],
                         },
-                        "warnings": [],
+                        "warnings": ["Research was unavailable."],
                         "model_metadata": {},
                     },
                     "brief_change_summary": {
@@ -561,6 +571,9 @@ class TestTemplateOutputNormalizationMatterSummary:
         assert set(structured) == {"status", "matter_ai_summary"}
         assert structured["matter_ai_summary"]["brief_change_summary"]["update_scope"] == "minor"
         assert structured["matter_ai_summary"]["research_manifest"] == {"policy": "reuse_existing"}
+        assert structured["matter_ai_summary"]["warnings"] == [
+            {"message": "Research was unavailable.", "code": "LEGAL_MATTER_SUMMARY_WARNING"}
+        ]
 
     @pytest.mark.asyncio
     async def test_seeded_legal_brief_tool_accepts_partial_useful_core_sections(
@@ -770,6 +783,58 @@ class TestTemplateOutputNormalizationMatterSummary:
         ]
         assert summary["summary_sections"]["risk_flags"] == []
         assert summary["summary_sections"]["source_refs"] == []
+
+    @pytest.mark.asyncio
+    async def test_seeded_legal_brief_tool_preserves_canonical_summary_fields_inside_envelope(
+        self, input_resolver_registry
+    ):
+        tool_path = (
+            Path(__file__).resolve().parents[4]
+            / "scripts"
+            / "tool_catalog"
+            / "tools"
+            / "09_legal_case_intelligence_brief.json"
+        )
+        tool_data = json.loads(tool_path.read_text())
+        tool_data["tool_id"] = tool_data.get("tool_id") or tool_data.get("_id")
+        tool = Tool.model_validate(tool_data)
+        llm = RecordingLLMClient(
+            json.dumps(
+                {
+                    "status": "completed",
+                    "matter_ai_summary": {
+                        "headline": "Alpha v Beta",
+                        "case_overview": "Alpha v Beta is pending.",
+                        "current_status": "Next listing is procedural.",
+                        "key_issues": ["Long-pending original suit needs procedural focus."],
+                        "lawyer_attention_points": ["Review pending IA details before the next listing."],
+                        "risk_flags": [],
+                        "source_refs": ["court_snapshot:latest"],
+                        "warnings": [],
+                        "model_metadata": {},
+                    },
+                }
+            )
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate", "matter_intelligence_packet": {"generation_mode": "initial"}},
+        )
+
+        assert result.success is True
+        summary = result.data["structured_data"]["matter_ai_summary"]
+        assert "key_issues" not in summary
+        assert "lawyer_attention_points" not in summary
+        assert summary["summary_sections"]["key_issues"] == [
+            "Long-pending original suit needs procedural focus."
+        ]
+        assert summary["summary_sections"]["lawyer_attention_points"] == [
+            "Review pending IA details before the next listing."
+        ]
+        assert summary["summary_sections"]["source_refs"] == ["court_snapshot:latest"]
 
     @pytest.mark.asyncio
     async def test_seeded_schema_repair_tool_normalizes_legacy_summary_and_scalar_notes(

@@ -4,10 +4,54 @@ from mcp_server.executor.template_executor import TemplateExecutor
 from tests.unit.support.builders.tools import (
 	order_obligation_template_tool,
 	readiness_template_tool,
+	template_tool,
 )
 from tests.unit.support.fakes.llm import RecordingLLMClient
 
 class TestTemplateOutputNormalizationLegalStructuredOutputs:
+    @pytest.mark.asyncio
+    async def test_faithfulness_judge_verdict_alias_is_normalized(self, input_resolver_registry):
+        llm = RecordingLLMClient(
+            '{"faithfulness_verdict":"faithful","findings":[],"judge_metadata":{"summary_id":"summary-1"}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+        tool = template_tool(prompt_template="{query}", system_prompt="Return JSON")
+        tool.slug = "legal_case_intelligence_faithfulness_judge"
+        tool.name = "legal_case_intelligence_faithfulness_judge"
+        tool.input_schema = {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        }
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "faithfulness_verdict": {
+                    "type": "string",
+                    "enum": ["supported", "minor_concerns", "material_concerns", "insufficient_source_context"],
+                },
+                "findings": {"type": "array"},
+                "judge_metadata": {"type": "object"},
+            },
+            "required": ["faithfulness_verdict", "findings", "judge_metadata"],
+        }
+        tool.implementation = {
+            "type": "template",
+            "prompt_template": "{query}",
+            "system_prompt": "Return JSON",
+            "enforce_output_schema": True,
+            "output_normalization": {
+                "enum_aliases": {"faithfulness_verdict": {"faithful": "supported"}},
+            },
+        }
+
+        result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Review"})
+
+        structured = result.data["structured_data"]
+        assert structured["faithfulness_verdict"] == "supported"
+        assert '"faithfulness_verdict": "supported"' in result.data["response"]
+
     @pytest.mark.asyncio
     async def test_readiness_legacy_section_output_is_wrapped_in_schema_envelope(self, input_resolver_registry):
         llm = RecordingLLMClient(
