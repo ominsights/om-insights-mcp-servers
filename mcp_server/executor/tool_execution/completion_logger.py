@@ -9,8 +9,9 @@ from shared_layer.logging import StructuredLogger
 logger=StructuredLogger.get_logger("mcp-server.tool-executor")
 
 # Performance thresholds for production request budgets.
-# CP6 treats 25s as latency risk and 30s as the gateway ceiling; warning-level
-# logs below that range create noise for live model/network variance.
+# Synchronous request budgets treat 25s as latency risk and 30s as the gateway
+# ceiling; warning-level logs below that range create noise for live
+# model/network variance.
 SLOW_EXECUTION_WARNING_MS = 25000
 SLOW_EXECUTION_ERROR_MS = 30000
 
