@@ -353,18 +353,35 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 		if not isinstance(wrap_config, dict):
 			return False
 		target = str(wrap_config.get("target") or "").strip()
-		if not target or isinstance(payload.get(target), dict):
+		if not target:
 			return False
 		fields = [str(field) for field in (wrap_config.get("fields") or []) if str(field or "").strip()]
 		if not fields:
 			return False
-		child = {field: payload.pop(field) for field in fields if field in payload}
-		if not child:
-			return False
+
+		existing_child = payload.get(target)
+		if isinstance(existing_child, dict):
+			child = existing_child
+		else:
+			child = {}
+
+		changed = False
+		for field in fields:
+			if field not in payload:
+				continue
+			value = payload.pop(field)
+			if field not in child:
+				child[field] = value
+			changed = True
+
+		if child and payload.get(target) is not child:
+			payload[target] = child
+			changed = True
 		for field in wrap_config.get("drop_fields") or []:
-			payload.pop(str(field), None)
-		payload[target] = child
-		return True
+			if str(field) in payload:
+				payload.pop(str(field), None)
+				changed = True
+		return changed
 
 	@classmethod
 	def _normalize_numeric_bounds(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:

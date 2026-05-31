@@ -239,6 +239,8 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	assert "absent, null, or withheld provider fields as unknown" in prompt
 	assert "brief_change_summary" in prompt
 	assert "manual lawyer/source verification" in prompt
+	assert "root json object must contain only status and matter_ai_summary" in prompt
+	assert "never beside it" in system_prompt
 
 	normalization = tool["implementation"]["output_normalization"]
 	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary"
@@ -247,7 +249,11 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	assert normalization["path_defaults"]["matter_ai_summary.research_results"] == {}
 	assert normalization["path_defaults"]["matter_ai_summary.research_manifest"] == {}
 
+	root_schema = tool["output_schema"]
+	assert root_schema["additionalProperties"] is False
+	assert set(root_schema["properties"]) == {"status", "matter_ai_summary"}
 	summary_schema = tool["output_schema"]["properties"]["matter_ai_summary"]
+	assert summary_schema["additionalProperties"] is False
 	assert "summary_sections" in summary_schema["required"]
 	assert "brief_change_summary" in summary_schema["required"]
 	sections = summary_schema["properties"]["summary_sections"]
