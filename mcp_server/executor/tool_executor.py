@@ -182,7 +182,8 @@ class ToolExecutor(ToolExecutorProtocol):
 						   execution_id=execution_id, error=str(e),
 						   error_code=getattr(e, 'error_code', 'EXECUTION_ERROR'), latency_ms=latency_ms)
 			return ExecutionResult.error_result(error=str(e), error_code=getattr(e, 'error_code', 'EXECUTION_ERROR'),
-												latency_ms=latency_ms)
+												latency_ms=latency_ms,
+												error_details=_safe_tool_error_details(e))
 		
 		except Exception as e:
 			latency_ms=int((time.time() - start_time) * 1000)
@@ -194,3 +195,29 @@ class ToolExecutor(ToolExecutorProtocol):
 	def register_executor(self, impl_type: ToolImplementationType, executor: ToolImplementationExecutorProtocol) -> None:
 		"""Register an executor for an implementation type."""
 		self._router.register_executor(impl_type, executor)
+
+
+def _safe_tool_error_details(error: Exception) -> dict[str, Any]:
+	"""Return bounded caller-facing details without exposing execution inputs."""
+
+	details = getattr(error, "details", None)
+	if not isinstance(details, dict):
+		return {}
+	allowed_keys = {
+		"field",
+		"validator",
+		"schema_path",
+		"raw_output",
+		"raw_output_truncated",
+		"normalization_notes",
+	}
+	safe: dict[str, Any] = {}
+	for key in allowed_keys:
+		if key in details:
+			value = details[key]
+			if key == "raw_output" and isinstance(value, str):
+				safe[key] = value[:4000]
+				safe["raw_output_truncated"] = bool(details.get("raw_output_truncated")) or len(value) > 4000
+				continue
+			safe[key] = value
+	return safe

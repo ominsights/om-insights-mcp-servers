@@ -203,9 +203,9 @@ def test_legal_authority_search_declares_document_excerpt_contract():
 	assert "schema_version" not in tool["output_artifacts"]["authority_results"]
 
 
-def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contract():
+def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_brief")
-	assert tool["version"] == "2.1.0"
+	assert tool["version"] == "2.1.3"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
@@ -230,8 +230,7 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	assert "court_record_facts" in system_prompt
 	assert "withheld fields as unknown" in system_prompt
 	assert "do not rewrite stable sections for style" in system_prompt
-	assert "complete" in system_prompt
-	assert "brief" in system_prompt
+	assert "useful first brief" in system_prompt
 	assert "determine mode only from matter_intelligence_packet.generation_mode" in prompt
 	assert "do not return patch operations" in prompt
 	assert "preserve the previous summary" in prompt
@@ -250,6 +249,22 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	assert legacy_map["field_map"]["procedural_posture"] == "current_status"
 	assert legacy_map["field_map"]["legal_analysis"] == "key_issues"
 	assert legacy_map["field_map"]["next_steps"] == "lawyer_attention_points"
+	assert legacy_map["field_map"]["case_summary"] == "case_overview"
+	assert legacy_map["field_map"]["practical_implications"] == "lawyer_attention_points"
+	assert normalization["field_aliases_at_paths"]["matter_ai_summary.summary_sections"]["case_summary"] == (
+		"case_overview"
+	)
+	assert normalization["field_aliases_at_paths"]["matter_ai_summary.summary_sections"]["position_for_client"] == (
+		"client_position"
+	)
+	assert normalization["field_aliases_at_paths"]["matter_ai_summary.summary_sections"]["missing_documents"] == (
+		"missing_materials"
+	)
+	assert normalization["field_aliases_at_paths"]["matter_ai_summary.summary_sections"]["authorities"] == (
+		"authorities_to_verify"
+	)
+	assert normalization["prune_additional_properties"] is True
+	assert normalization["path_defaults"]["status"] == "completed"
 	assert normalization["path_defaults"]["matter_ai_summary.research_results"] == {}
 	assert normalization["path_defaults"]["matter_ai_summary.research_manifest"] == {}
 
@@ -259,26 +274,29 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	summary_schema = tool["output_schema"]["properties"]["matter_ai_summary"]
 	assert summary_schema["additionalProperties"] is False
 	assert "summary_sections" in summary_schema["required"]
-	assert "brief_change_summary" in summary_schema["required"]
+	assert summary_schema["required"] == ["summary_sections"]
 	sections = summary_schema["properties"]["summary_sections"]
-	assert sections["required"] == [
-		"case_overview",
-		"current_status",
-		"key_issues",
-		"precedent_summary",
-		"risk_flags",
-		"lawyer_attention_points",
-		"source_refs",
-	]
+	assert sections["required"] == []
+	for optional_field in [
+		"one_line_takeaway",
+		"client_position",
+		"missing_materials",
+		"authorities_to_verify",
+		"supporting_authorities",
+		"authority_refs",
+		"authority_cards",
+		"precedent_analysis",
+	]:
+		assert optional_field in sections["properties"]
 	change_summary = summary_schema["properties"]["brief_change_summary"]
-	assert change_summary["required"] == [
-		"update_scope",
-		"headline",
-		"changed_sections",
-		"preserved_sections",
-		"change_log",
-	]
+	assert change_summary["required"] == []
+	assert "matter_ai_summary.summary_sections.case_overview" not in normalization["path_defaults"]
+	assert "matter_ai_summary.summary_sections.current_status" not in normalization["path_defaults"]
+	assert "matter_ai_summary.summary_sections.precedent_summary" not in normalization["path_defaults"]
 	assert tool["output_artifacts"]["matter_ai_summary"]["cacheable"] is False
+	assert tool["output_artifacts"]["brief_change_summary"]["source_path"] == (
+		"data.structured_data.matter_ai_summary.brief_change_summary"
+	)
 	assert tool["output_artifacts"]["research_manifest"]["cacheable"] is False
 	assert "use current_research from the packet" in tool["implementation"]["prompt_template"]
 	assert "current_research is absent" in tool["implementation"]["prompt_template"]
@@ -320,7 +338,7 @@ def test_legal_case_intelligence_faithfulness_judge_declares_observe_only_contra
 
 def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_schema_repair")
-	assert tool["version"] == "1.0.0"
+	assert tool["version"] == "1.0.3"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["side_effect"] == "read"
 	assert tool["implementation"]["type"] == "template"
@@ -339,12 +357,29 @@ def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
 	schema = tool["output_schema"]
 	assert schema["required"] == ["repair_status", "matter_ai_summary", "repair_notes"]
 	assert "unrecoverable" in schema["properties"]["repair_status"]["enum"]
-	assert "summary_sections" in schema["properties"]["matter_ai_summary"]["required"]
+	matter_schema = schema["properties"]["matter_ai_summary"]
+	assert matter_schema["additionalProperties"] is False
+	assert matter_schema["required"] == ["summary_sections"]
+	assert matter_schema["properties"]["summary_sections"]["additionalProperties"] is False
+	assert "one_line_takeaway" in matter_schema["properties"]["summary_sections"]["properties"]
+	assert "missing_materials" in matter_schema["properties"]["summary_sections"]["properties"]
 	normalization = tool["implementation"]["output_normalization"]
 	assert normalization["field_coercions"]["repair_notes"]["kind"] == "string_list"
+	assert normalization["path_defaults"]["repair_status"] == "repaired"
+	assert "matter_ai_summary.summary_sections.case_overview" not in normalization["path_defaults"]
+	assert "matter_ai_summary.summary_sections.current_status" not in normalization["path_defaults"]
 	legacy_map = normalization["object_from_sibling_fields"]["matter_ai_summary.summary_sections"]
 	assert legacy_map["field_map"]["procedural_posture"] == "current_status"
 	assert legacy_map["field_map"]["legal_analysis"] == "key_issues"
+	assert legacy_map["field_map"]["case_summary"] == "case_overview"
+	assert legacy_map["field_map"]["practical_implications"] == "lawyer_attention_points"
+	assert normalization["field_aliases_at_paths"]["matter_ai_summary.summary_sections"]["case_summary"] == (
+		"case_overview"
+	)
+	assert normalization["field_aliases_at_paths"]["matter_ai_summary.summary_sections"]["missing_documents"] == (
+		"missing_materials"
+	)
+	assert normalization["prune_additional_properties"] is True
 
 	system_prompt = tool["implementation"]["system_prompt"].lower()
 	prompt = tool["implementation"]["prompt_template"].lower()

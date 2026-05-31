@@ -563,6 +563,155 @@ class TestTemplateOutputNormalizationMatterSummary:
         assert structured["matter_ai_summary"]["research_manifest"] == {"policy": "reuse_existing"}
 
     @pytest.mark.asyncio
+    async def test_seeded_legal_brief_tool_accepts_partial_useful_core_sections(
+        self, input_resolver_registry
+    ):
+        tool_path = (
+            Path(__file__).resolve().parents[4]
+            / "scripts"
+            / "tool_catalog"
+            / "tools"
+            / "09_legal_case_intelligence_brief.json"
+        )
+        tool_data = json.loads(tool_path.read_text())
+        tool_data["tool_id"] = tool_data.get("tool_id") or tool_data.get("_id")
+        tool = Tool.model_validate(tool_data)
+        llm = RecordingLLMClient(
+            json.dumps(
+                {
+                    "matter_ai_summary": {
+                        "summary_sections": {
+                            "case_overview": "Alpha v Beta remains pending based on checked court facts."
+                        }
+                    },
+                }
+            )
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate", "matter_intelligence_packet": {"generation_mode": "initial"}},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["status"] == "completed"
+        summary = result.data["structured_data"]["matter_ai_summary"]
+        assert summary["summary_sections"]["case_overview"] == (
+            "Alpha v Beta remains pending based on checked court facts."
+        )
+        assert "current_status" not in summary["summary_sections"]
+        assert "precedent_summary" not in summary["summary_sections"]
+        assert summary["warnings"] == []
+
+    @pytest.mark.asyncio
+    async def test_seeded_legal_brief_tool_preserves_ui_supported_optional_sections(
+        self, input_resolver_registry
+    ):
+        tool_path = (
+            Path(__file__).resolve().parents[4]
+            / "scripts"
+            / "tool_catalog"
+            / "tools"
+            / "09_legal_case_intelligence_brief.json"
+        )
+        tool_data = json.loads(tool_path.read_text())
+        tool_data["tool_id"] = tool_data.get("tool_id") or tool_data.get("_id")
+        tool = Tool.model_validate(tool_data)
+        llm = RecordingLLMClient(
+            json.dumps(
+                {
+                    "matter_ai_summary": {
+                        "summary_sections": {
+                            "takeaway": "The matter is pending and the next checked step is procedural.",
+                            "position_for_client": "Client should verify the latest order before filing.",
+                            "missing_documents": "Latest signed order copy",
+                            "risks_to_watch": "Delay in filing objections may need explanation.",
+                            "authorities": [
+                                {
+                                    "title": "Example Authority",
+                                    "citation": "2024 SCC OnLine",
+                                    "provider": "indian_kanoon",
+                                }
+                            ],
+                        }
+                    }
+                }
+            )
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate", "matter_intelligence_packet": {"generation_mode": "initial"}},
+        )
+
+        assert result.success is True
+        sections = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]
+        assert sections["one_line_takeaway"] == "The matter is pending and the next checked step is procedural."
+        assert sections["client_position"] == "Client should verify the latest order before filing."
+        assert sections["missing_materials"] == ["Latest signed order copy"]
+        assert sections["authorities_to_verify"][0]["title"] == "Example Authority"
+        assert sections["risk_flags"] == [
+            {
+                "label": "Model-identified risk",
+                "detail": "Delay in filing objections may need explanation.",
+                "severity": "cannot_determine",
+                "source_refs": [],
+            }
+        ]
+        assert "position_for_client" not in sections
+        assert "missing_documents" not in sections
+
+    @pytest.mark.asyncio
+    async def test_seeded_legal_brief_tool_normalizes_legacy_fields_inside_summary_sections(
+        self, input_resolver_registry
+    ):
+        tool_path = (
+            Path(__file__).resolve().parents[4]
+            / "scripts"
+            / "tool_catalog"
+            / "tools"
+            / "09_legal_case_intelligence_brief.json"
+        )
+        tool_data = json.loads(tool_path.read_text())
+        tool_data["tool_id"] = tool_data.get("tool_id") or tool_data.get("_id")
+        tool = Tool.model_validate(tool_data)
+        llm = RecordingLLMClient(
+            json.dumps(
+                {
+                    "matter_ai_summary": {
+                        "summary_sections": {
+                            "case_summary": "Alpha v Beta is pending.",
+                            "legal_analysis": "Limitation may need review.",
+                            "practical_implications": "Check the latest order before relying.",
+                            "model_notes": "This extra key should be pruned by schema.",
+                        }
+                    }
+                }
+            )
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate", "matter_intelligence_packet": {"generation_mode": "initial"}},
+        )
+
+        assert result.success is True
+        sections = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]
+        assert sections["case_overview"] == "Alpha v Beta is pending."
+        assert sections["key_issues"] == ["Limitation may need review."]
+        assert sections["lawyer_attention_points"] == ["Check the latest order before relying."]
+        assert "case_summary" not in sections
+        assert "legal_analysis" not in sections
+        assert "practical_implications" not in sections
+        assert "model_notes" not in sections
+
+    @pytest.mark.asyncio
     async def test_seeded_legal_brief_tool_normalizes_legacy_summary_fields_inside_envelope(
         self, input_resolver_registry
     ):
@@ -579,16 +728,17 @@ class TestTemplateOutputNormalizationMatterSummary:
         llm = RecordingLLMClient(
             json.dumps(
                 {
-                    "status": "completed",
-                    "matter_ai_summary": {
-                        "headline": "Alpha v Beta",
-                        "case_overview": "Alpha v Beta is pending.",
-                        "procedural_posture": "Listed for hearing after notice.",
-                        "legal_analysis": "1. Limitation may need review. 2. Interim relief is unclear.",
-                        "next_steps": "Check the latest order before relying.",
-                        "warnings": [],
-                        "model_metadata": {},
-                    },
+                        "status": "completed",
+                        "matter_ai_summary": {
+                            "headline": "Alpha v Beta",
+                            "case_summary": "Alpha v Beta is pending.",
+                            "procedural_posture": "Listed for hearing after notice.",
+                            "legal_analysis": "1. Limitation may need review. 2. Interim relief is unclear.",
+                            "practical_implications": "Check the latest order before relying.",
+                            "model_notes": "This extra key should not fail the strict schema.",
+                            "warnings": [],
+                            "model_metadata": {},
+                        },
                 }
             )
         )
@@ -603,9 +753,12 @@ class TestTemplateOutputNormalizationMatterSummary:
         assert result.success is True
         summary = result.data["structured_data"]["matter_ai_summary"]
         assert "case_overview" not in summary
+        assert "case_summary" not in summary
         assert "legal_analysis" not in summary
         assert "next_steps" not in summary
+        assert "practical_implications" not in summary
         assert "procedural_posture" not in summary
+        assert "model_notes" not in summary
         assert summary["summary_sections"]["case_overview"] == "Alpha v Beta is pending."
         assert summary["summary_sections"]["current_status"] == "Listed for hearing after notice."
         assert summary["summary_sections"]["key_issues"] == [
@@ -635,13 +788,13 @@ class TestTemplateOutputNormalizationMatterSummary:
         llm = RecordingLLMClient(
             json.dumps(
                 {
-                    "repair_status": "repaired",
                     "matter_ai_summary": {
                         "headline": "Alpha v Beta",
-                        "case_overview": "Alpha v Beta is pending.",
+                        "case_summary": "Alpha v Beta is pending.",
                         "procedural_posture": "Listed for hearing after notice.",
                         "legal_analysis": "Limitation may need review.",
-                        "next_steps": "Check the latest order before relying.",
+                        "practical_implications": "Check the latest order before relying.",
+                        "model_notes": "This extra key should not fail repair validation.",
                     },
                     "repair_notes": "Moved legacy fields into summary_sections.",
                 }
@@ -657,10 +810,14 @@ class TestTemplateOutputNormalizationMatterSummary:
 
         assert result.success is True
         structured = result.data["structured_data"]
+        assert structured["repair_status"] == "repaired"
         assert structured["repair_notes"] == ["Moved legacy fields into summary_sections."]
         summary = structured["matter_ai_summary"]
         assert "case_overview" not in summary
+        assert "case_summary" not in summary
         assert "legal_analysis" not in summary
+        assert "practical_implications" not in summary
+        assert "model_notes" not in summary
         assert summary["summary_sections"]["case_overview"] == "Alpha v Beta is pending."
         assert summary["summary_sections"]["current_status"] == "Listed for hearing after notice."
         assert summary["summary_sections"]["key_issues"] == ["Limitation may need review."]

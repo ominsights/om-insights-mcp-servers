@@ -286,6 +286,9 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 					"field": field,
 					"validator": e.validator,
 					"schema_path": list(e.schema_path),
+					"raw_output": self._truncate(str(response_text or ""), 4000),
+					"raw_output_truncated": len(str(response_text or "")) > 4000,
+					"normalization_notes": normalization_notes,
 				},
 				cause=e,
 			)
@@ -323,6 +326,8 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			normalization_notes.append("list_item_objects")
 		if self._normalize_object_from_sibling_fields(normalized, output_normalization):
 			normalization_notes.append("object_from_sibling_fields")
+		if self._normalize_field_aliases_at_paths(normalized, output_normalization):
+			normalization_notes.append("field_aliases_at_paths")
 		if self._normalize_drop_fields_at_paths(normalized, output_normalization):
 			normalization_notes.append("drop_fields_at_paths")
 		if self._normalize_path_defaults(normalized, output_normalization):
@@ -345,6 +350,9 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 				normalization_notes.append("legacy_section_envelope")
 			if self._normalize_status_alias(normalized, tool.output_schema or {}):
 				normalization_notes.append("section_status_alias")
+		if output_normalization.get("prune_additional_properties"):
+			if self._normalize_prune_additional_properties(normalized, tool.output_schema or {}):
+				normalization_notes.append("prune_additional_properties")
 		return normalized, normalization_notes
 
 	@classmethod
@@ -558,6 +566,35 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 				changed = True
 		return changed
 
+	@classmethod
+	def _normalize_field_aliases_at_paths(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
+		"""Rename configured object fields at exact paths before schema pruning.
+
+		This is schema/tool metadata driven. It keeps MCP vertical agnostic while
+		allowing a tool contract to tolerate alternate LLM field names inside an
+		otherwise strict object.
+		"""
+
+		rules = config.get("field_aliases_at_paths") if isinstance(config, dict) else None
+		if not isinstance(rules, dict):
+			return False
+		changed = False
+		for path, raw_aliases in rules.items():
+			target = payload if str(path or "").strip() in {"", "$", "root"} else cls._value_for_path(payload, str(path))
+			if not isinstance(target, dict) or not isinstance(raw_aliases, dict):
+				continue
+			for source_field, target_field in raw_aliases.items():
+				source = str(source_field or "").strip()
+				destination = str(target_field or "").strip()
+				if not source or not destination or source not in target:
+					continue
+				if not cls._is_present(target.get(destination)):
+					target[destination] = target.get(source)
+				if source != destination:
+					target.pop(source, None)
+				changed = True
+		return changed
+
 	@staticmethod
 	def _value_for_path(payload: Dict[str, Any], path: str) -> Any:
 		current: Any = payload
@@ -739,6 +776,43 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			if normalized != value:
 				parent[key] = normalized
 				changed = True
+		return changed
+
+	@classmethod
+	def _normalize_prune_additional_properties(cls, payload: Dict[str, Any], schema: Dict[str, Any]) -> bool:
+		"""Drop schema-disallowed extra keys after explicit normalizers run.
+
+		Template tools still use strict schemas. This opt-in primitive makes that
+		strictness production-safe by allowing a tool to preserve known aliases
+		first and then remove residual envelope noise rather than failing a whole
+		workflow on one model-invented extra section key.
+		"""
+
+		return cls._prune_value_by_schema(payload, schema)
+
+	@classmethod
+	def _prune_value_by_schema(cls, value: Any, schema: Dict[str, Any]) -> bool:
+		if not isinstance(schema, dict):
+			return False
+		changed = False
+		schema_type = schema.get("type")
+		if schema_type == "object" or isinstance(value, dict):
+			if not isinstance(value, dict):
+				return False
+			properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+			if schema.get("additionalProperties") is False:
+				for key in list(value.keys()):
+					if key not in properties:
+						value.pop(key, None)
+						changed = True
+			for key, child_schema in properties.items():
+				if key in value and isinstance(child_schema, dict):
+					changed = cls._prune_value_by_schema(value[key], child_schema) or changed
+			return changed
+		if schema_type == "array" and isinstance(value, list):
+			item_schema = schema.get("items") if isinstance(schema.get("items"), dict) else {}
+			for item in value:
+				changed = cls._prune_value_by_schema(item, item_schema) or changed
 		return changed
 
 	@staticmethod

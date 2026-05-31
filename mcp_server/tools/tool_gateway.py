@@ -177,10 +177,13 @@ async def register_tool_gateway(mcp, db) -> int:
 										  query_id=query_id, session_id=session_id, domain=domain,
 										  trace_id=trace_id, idempotency_key=idempotency_key)
 			
-			return {"success": result.success, "data": result.data if result.success else None,
-					"error": result.error if not result.success else None,
-					"error_code": result.error_code if not result.success else None, "latency_ms": result.latency_ms,
-					"tokens_used": result.tokens_used}
+			payload = {"success": result.success, "data": result.data if result.success else None,
+					   "error": result.error if not result.success else None,
+					   "error_code": result.error_code if not result.success else None, "latency_ms": result.latency_ms,
+					   "tokens_used": result.tokens_used}
+			if not result.success and result.error_details:
+				payload["error_details"] = result.error_details
+			return payload
 		
 		except Exception as e:
 			logger.error("Tool execution error", tool_name=tool_name, business_id=business_id, error=str(e))

@@ -42,6 +42,7 @@ class ExecutionResult(BaseModel):
 	data: Dict[str, Any]=Field(default_factory=dict, description="Result data if successful")
 	error: Optional[str]=Field(None, description="Error message if failed")
 	error_code: Optional[str]=Field(None, description="Error code for programmatic handling")
+	error_details: Dict[str, Any]=Field(default_factory=dict, description="Bounded internal error details for callers")
 	
 	# Performance metrics
 	latency_ms: int=Field(default=0, description="Execution time in milliseconds")
@@ -70,17 +71,21 @@ class ExecutionResult(BaseModel):
 	
 	@classmethod
 	def error_result(cls, error: str, *, error_code: Optional[str] = None,
-					 status: ExecutionStatus = ExecutionStatus.FAILED, latency_ms: int = 0) -> "ExecutionResult":
+					 status: ExecutionStatus = ExecutionStatus.FAILED, latency_ms: int = 0,
+					 error_details: Optional[Dict[str, Any]] = None) -> "ExecutionResult":
 		"""Factory for error result."""
 		return cls(success=False, status=status, error=error, error_code=error_code, latency_ms=latency_ms,
-				   model_used=None, started_at=None, completed_at=None)
+				   model_used=None, started_at=None, completed_at=None, error_details=error_details or {})
 	
 	def to_dict(self) -> Dict[str, Any]:
 		"""Convert to dictionary for API response."""
 		if self.success:
 			return {"success": True, "data": self.data, "latency_ms": self.latency_ms,
 					"tokens_used": self.tokens_used, }
-		return {"success": False, "error": self.error, "error_code": self.error_code, "latency_ms": self.latency_ms, }
+		payload = {"success": False, "error": self.error, "error_code": self.error_code, "latency_ms": self.latency_ms}
+		if self.error_details:
+			payload["error_details"] = self.error_details
+		return payload
 	
 	def to_legacy_dict(self) -> Dict[str, Any]:
 		"""
