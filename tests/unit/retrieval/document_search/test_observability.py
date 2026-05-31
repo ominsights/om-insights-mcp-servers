@@ -1,7 +1,6 @@
 import pytest
 
 from mcp_server.retrieval import document_search as document_search_module
-from scripts.seed_tools import TOOLS
 from tests.unit.support.fakes.corpus import RecordingDocumentCorpus
 from tests.unit.support.fakes.document_search import make_document_search_handler
 from tests.unit.support.fakes.logging import RecordingLogger
