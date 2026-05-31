@@ -1,14 +1,14 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from mcp_server.executor.template_executor import TemplateExecutor
+from mcp_server.models.tool import Tool
 from tests.unit.support.builders.tools import (
-	order_obligation_template_tool,
-	readiness_template_tool,
 	structured_template_tool,
-	template_tool,
 )
 from tests.unit.support.fakes.llm import RecordingLLMClient
-from tests.unit.support.fakes.resolvers import FakeMultiDocumentResolver
 
 class TestTemplateOutputNormalizationMatterSummary:
     @pytest.mark.asyncio
@@ -433,3 +433,131 @@ class TestTemplateOutputNormalizationMatterSummary:
                 "source_refs": ["A v B"],
             }
         ]
+
+    @pytest.mark.asyncio
+    async def test_summary_root_sibling_fields_move_under_existing_matter_ai_summary(
+        self, input_resolver_registry
+    ):
+        tool = structured_template_tool()
+        tool.output_schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "status": {"type": "string", "enum": ["completed", "partial", "failed"]},
+                "matter_ai_summary": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "headline": {"type": "string"},
+                        "summary_sections": {"type": "object"},
+                        "brief_change_summary": {"type": "object"},
+                        "research_results": {"type": "object"},
+                        "research_manifest": {"type": "object"},
+                        "warnings": {"type": "array"},
+                        "model_metadata": {"type": "object"},
+                    },
+                    "required": [
+                        "headline",
+                        "summary_sections",
+                        "brief_change_summary",
+                        "research_results",
+                        "research_manifest",
+                        "warnings",
+                        "model_metadata",
+                    ],
+                },
+            },
+            "required": ["status", "matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "wrap_root_fields_under": {
+                "target": "matter_ai_summary",
+                "fields": [
+                    "headline",
+                    "summary_sections",
+                    "brief_change_summary",
+                    "research_results",
+                    "research_manifest",
+                    "warnings",
+                    "model_metadata",
+                ],
+            },
+        }
+        llm = RecordingLLMClient(
+            '{"status":"completed","matter_ai_summary":{"headline":"Case update",'
+            '"summary_sections":{"case_overview":"Source-backed overview."},'
+            '"warnings":[],"model_metadata":{}},'
+            '"brief_change_summary":{"update_scope":"minor"},'
+            '"research_results":{"summary":"Existing research reused."},'
+            '"research_manifest":{"policy":"reuse_existing"}}'
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(tool, {"business_id": "test_business"}, {"query": "Generate"})
+
+        assert result.success is True
+        structured = result.data["structured_data"]
+        assert set(structured) == {"status", "matter_ai_summary"}
+        assert structured["matter_ai_summary"]["brief_change_summary"] == {"update_scope": "minor"}
+        assert structured["matter_ai_summary"]["research_results"] == {
+            "summary": "Existing research reused.",
+        }
+        assert structured["matter_ai_summary"]["research_manifest"] == {"policy": "reuse_existing"}
+
+    @pytest.mark.asyncio
+    async def test_seeded_legal_brief_tool_normalizes_root_siblings_before_strict_schema(
+        self, input_resolver_registry
+    ):
+        tool_path = (
+            Path(__file__).resolve().parents[4]
+            / "scripts"
+            / "tool_catalog"
+            / "tools"
+            / "09_legal_case_intelligence_brief.json"
+        )
+        tool_data = json.loads(tool_path.read_text())
+        tool_data["tool_id"] = tool_data.get("tool_id") or tool_data.get("_id")
+        tool = Tool.model_validate(tool_data)
+        llm = RecordingLLMClient(
+            json.dumps(
+                {
+                    "status": "completed",
+                    "matter_ai_summary": {
+                        "headline": "Alpha v Beta remains pending.",
+                        "summary_sections": {
+                            "case_overview": "Alpha v Beta is pending based on source-backed court facts.",
+                            "current_status": "The matter remains pending.",
+                            "key_issues": ["Whether the pending application changes the next step."],
+                            "precedent_summary": "No fresh provider-backed research was available.",
+                            "risk_flags": [],
+                            "lawyer_attention_points": ["Review the latest order before relying."],
+                            "source_refs": ["court_snapshot:latest"],
+                        },
+                        "warnings": [],
+                        "model_metadata": {},
+                    },
+                    "brief_change_summary": {
+                        "update_scope": "minor",
+                        "headline": "One source-backed update was included.",
+                        "changed_sections": ["current_status"],
+                        "preserved_sections": ["case_overview"],
+                        "change_log": [],
+                    },
+                    "research_results": {},
+                    "research_manifest": {"policy": "reuse_existing"},
+                }
+            )
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate", "matter_intelligence_packet": {"generation_mode": "delta_aware_refresh"}},
+        )
+
+        assert result.success is True
+        structured = result.data["structured_data"]
+        assert set(structured) == {"status", "matter_ai_summary"}
+        assert structured["matter_ai_summary"]["brief_change_summary"]["update_scope"] == "minor"
+        assert structured["matter_ai_summary"]["research_manifest"] == {"policy": "reuse_existing"}
