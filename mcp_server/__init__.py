@@ -1,13 +1,8 @@
-"""
-MCP Server
-==========
+"""MCP Server runtime package.
 
-Multi-tenant, domain-aware MCP server for Context Engine integration.
-
-Modules:
-- catalog: Data-defined tool catalog, cache, and analytics
-- adapters: Data source adapters (MongoDB, API, File)
-- infrastructure: Core infrastructure (config, database, server)
-- model: Pydantic schemas
-- tools: Business logic tools
+MCP owns executable tool contracts, tool catalog metadata, retrieval enforcement,
+template/native tool execution, and provider adapters. Context Engine selects
+and orchestrates tools through MCP contracts; MCP must not import CE internals
+or infer trusted business scope outside the request/corpus boundaries it is
+given.
 """

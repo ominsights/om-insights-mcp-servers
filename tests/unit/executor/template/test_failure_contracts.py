@@ -4,13 +4,10 @@ from mcp_server.exceptions import LLMInvocationError, ResolverError, TemplateExe
 from mcp_server.executor.resolvers.input_resolver_registry import InputResolverRegistry
 from mcp_server.executor.template_executor import TemplateExecutor
 from tests.unit.support.builders.tools import (
-	order_obligation_template_tool,
-	readiness_template_tool,
-	structured_template_tool,
 	template_tool,
 )
 from tests.unit.support.fakes.llm import RecordingLLMClient
-from tests.unit.support.fakes.resolvers import FailingDocumentResolver, FakeMultiDocumentResolver
+from tests.unit.support.fakes.resolvers import FailingDocumentResolver
 
 
 class TestTemplateFailureContracts:

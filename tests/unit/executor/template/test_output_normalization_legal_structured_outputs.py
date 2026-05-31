@@ -4,11 +4,8 @@ from mcp_server.executor.template_executor import TemplateExecutor
 from tests.unit.support.builders.tools import (
 	order_obligation_template_tool,
 	readiness_template_tool,
-	structured_template_tool,
-	template_tool,
 )
 from tests.unit.support.fakes.llm import RecordingLLMClient
-from tests.unit.support.fakes.resolvers import FakeMultiDocumentResolver
 
 class TestTemplateOutputNormalizationLegalStructuredOutputs:
     @pytest.mark.asyncio
