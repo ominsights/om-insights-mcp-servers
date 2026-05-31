@@ -128,9 +128,25 @@
           "research_results",
           "research_manifest",
           "warnings",
-          "model_metadata"
+          "model_metadata",
+          "case_overview",
+          "procedural_posture",
+          "legal_analysis",
+          "next_steps"
         ],
         "drop_fields": ["case_title", "case_type", "court", "jurisdiction", "procedural_stage", "schema_version", "version"]
+      },
+      "object_from_sibling_fields": {
+        "matter_ai_summary.summary_sections": {
+          "fields": ["case_overview", "procedural_posture", "legal_analysis", "next_steps"],
+          "field_map": {
+            "case_overview": "case_overview",
+            "procedural_posture": "current_status",
+            "legal_analysis": "key_issues",
+            "next_steps": "lawyer_attention_points"
+          },
+          "remove_sources": true
+        }
       },
       "drop_fields_at_paths": {
         "matter_ai_summary": [
@@ -144,10 +160,18 @@
         ]
       },
       "path_defaults": {
+        "matter_ai_summary.headline": "Matter intelligence brief.",
         "matter_ai_summary.warnings": [],
         "matter_ai_summary.model_metadata": {},
         "matter_ai_summary.research_results": {},
         "matter_ai_summary.research_manifest": {},
+        "matter_ai_summary.summary_sections.case_overview": "Could not determine from returned content.",
+        "matter_ai_summary.summary_sections.current_status": "Could not determine from returned content.",
+        "matter_ai_summary.summary_sections.key_issues": [],
+        "matter_ai_summary.summary_sections.precedent_summary": "No source-backed precedent summary returned.",
+        "matter_ai_summary.summary_sections.risk_flags": [],
+        "matter_ai_summary.summary_sections.lawyer_attention_points": [],
+        "matter_ai_summary.summary_sections.source_refs": [],
         "matter_ai_summary.brief_change_summary": {
           "update_scope": "material",
           "headline": "Brief refreshed.",

@@ -246,6 +246,10 @@ def test_legal_case_intelligence_brief_declares_delta_aware_complete_brief_contr
 	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary"
 	assert "brief_change_summary" in normalization["wrap_root_fields_under"]["fields"]
 	assert "research_manifest" in normalization["wrap_root_fields_under"]["fields"]
+	legacy_map = normalization["object_from_sibling_fields"]["matter_ai_summary.summary_sections"]
+	assert legacy_map["field_map"]["procedural_posture"] == "current_status"
+	assert legacy_map["field_map"]["legal_analysis"] == "key_issues"
+	assert legacy_map["field_map"]["next_steps"] == "lawyer_attention_points"
 	assert normalization["path_defaults"]["matter_ai_summary.research_results"] == {}
 	assert normalization["path_defaults"]["matter_ai_summary.research_manifest"] == {}
 
@@ -336,6 +340,11 @@ def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
 	assert schema["required"] == ["repair_status", "matter_ai_summary", "repair_notes"]
 	assert "unrecoverable" in schema["properties"]["repair_status"]["enum"]
 	assert "summary_sections" in schema["properties"]["matter_ai_summary"]["required"]
+	normalization = tool["implementation"]["output_normalization"]
+	assert normalization["field_coercions"]["repair_notes"]["kind"] == "string_list"
+	legacy_map = normalization["object_from_sibling_fields"]["matter_ai_summary.summary_sections"]
+	assert legacy_map["field_map"]["procedural_posture"] == "current_status"
+	assert legacy_map["field_map"]["legal_analysis"] == "key_issues"
 
 	system_prompt = tool["implementation"]["system_prompt"].lower()
 	prompt = tool["implementation"]["prompt_template"].lower()

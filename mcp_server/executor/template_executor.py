@@ -538,7 +538,12 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			for source_field in source_fields:
 				if source_field not in parent:
 					continue
-				target[source_field] = parent.get(source_field)
+				field_map = rule.get("field_map") if isinstance(rule.get("field_map"), dict) else {}
+				target_field = str(field_map.get(source_field) or source_field).strip()
+				if not target_field:
+					continue
+				if not cls._is_present(target.get(target_field)):
+					target[target_field] = parent.get(source_field)
 				if rule.get("remove_sources", True):
 					parent.pop(source_field, None)
 				path_changed = True
