@@ -99,8 +99,45 @@
     "temperature": 0,
     "enforce_output_schema": true,
     "output_normalization": {
+      "wrap_root_fields_under": {
+        "target": "matter_ai_summary",
+        "fields": [
+          "headline",
+          "summary_sections",
+          "brief_change_summary",
+          "research_results",
+          "research_manifest",
+          "warnings",
+          "model_metadata",
+          "case_overview",
+          "procedural_posture",
+          "legal_analysis",
+          "next_steps"
+        ],
+        "drop_fields": ["status", "schema_version", "version"]
+      },
+      "object_from_sibling_fields": {
+        "matter_ai_summary.summary_sections": {
+          "fields": ["case_overview", "procedural_posture", "legal_analysis", "next_steps"],
+          "field_map": {
+            "case_overview": "case_overview",
+            "procedural_posture": "current_status",
+            "legal_analysis": "key_issues",
+            "next_steps": "lawyer_attention_points"
+          },
+          "remove_sources": true
+        }
+      },
       "path_defaults": {
         "repair_notes": [],
+        "matter_ai_summary.headline": "Matter intelligence brief.",
+        "matter_ai_summary.summary_sections.case_overview": "Could not determine from returned content.",
+        "matter_ai_summary.summary_sections.current_status": "Could not determine from returned content.",
+        "matter_ai_summary.summary_sections.key_issues": [],
+        "matter_ai_summary.summary_sections.precedent_summary": "No source-backed precedent summary returned.",
+        "matter_ai_summary.summary_sections.risk_flags": [],
+        "matter_ai_summary.summary_sections.lawyer_attention_points": [],
+        "matter_ai_summary.summary_sections.source_refs": [],
         "matter_ai_summary.brief_change_summary": {},
         "matter_ai_summary.research_results": {},
         "matter_ai_summary.research_manifest": {},
@@ -112,6 +149,33 @@
           "kind": "enum",
           "allowed": ["repaired", "unrecoverable"],
           "default": "unrecoverable"
+        },
+        "repair_notes": {
+          "kind": "string_list",
+          "max_items": 8,
+          "max_length": 240
+        },
+        "matter_ai_summary.summary_sections.case_overview": {
+          "kind": "string",
+          "max_length": 1800
+        },
+        "matter_ai_summary.summary_sections.current_status": {
+          "kind": "string",
+          "max_length": 1000
+        },
+        "matter_ai_summary.summary_sections.key_issues": {
+          "kind": "string_list",
+          "split_numbered": true,
+          "strip_numbered_prefix": true,
+          "max_items": 8,
+          "max_length": 500
+        },
+        "matter_ai_summary.summary_sections.lawyer_attention_points": {
+          "kind": "string_list",
+          "split_numbered": true,
+          "strip_numbered_prefix": true,
+          "max_items": 8,
+          "max_length": 400
         }
       }
     }
