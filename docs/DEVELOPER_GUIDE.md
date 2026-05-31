@@ -134,20 +134,21 @@ Delete stale scripts instead of leaving compatibility helpers for removed archit
 Run full verification before review:
 
 ```bash
-python3 -m compileall mcp_server tests
-pytest -q
+make test-unit
+make test-coverage
+make verify
 ```
 
 Focused suites:
 
 | Area | Command |
 |---|---|
-| Architecture boundaries | `pytest tests/architecture -q` |
-| Input resolvers | `pytest tests/executor/resolvers -q` |
-| Document search | `pytest tests/retrieval/document_search -q` |
-| Template execution | `pytest tests/executor/template -q` |
-| Catalog cache/analytics | `pytest tests/tool_catalog -q` |
-| Internal routes | `pytest tests/api/internal -q` |
+| Architecture boundaries | `python -m pytest tests/unit/architecture -q` |
+| Input resolvers | `python -m pytest tests/unit/executor/resolvers -q` |
+| Document search | `python -m pytest tests/unit/retrieval/document_search -q` |
+| Template execution | `python -m pytest tests/unit/executor/template -q` |
+| Catalog cache/analytics | `python -m pytest tests/unit/tool_catalog -q` |
+| Internal routes | `python -m pytest tests/unit/api/internal -q` |
 
 ## Common Mistakes
 
