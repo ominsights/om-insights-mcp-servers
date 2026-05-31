@@ -33,8 +33,14 @@ install-local-shared: ## Override packaged shared layer with sibling editable ch
 run: ## Run MCP server locally on port $(PORT)
 	@bash -lc '$(LOAD_ENV); $(PYTHON) -m mcp_server.app --transport "$${MCP_TRANSPORT:-$(TRANSPORT)}" --port "$${MCP_PORT:-$(PORT)}"'
 
-test: ## Run the MCP test suite
-	@$(PYTEST) -q
+test: test-unit ## Run the safe MCP unit suite
+
+test-unit: ## Run isolated unit tests only
+	@$(PYTEST) tests -q -m "unit"
+
+test-coverage: ## Run unit tests with line and branch coverage gates
+	@$(PYTEST) tests -q -m "unit" --cov=mcp_server --cov=scripts --cov-branch --cov-report=term-missing --cov-report=json:/tmp/ominsights-mcp-coverage.json
+	@$(PYTHON) -c "import json; data=json.load(open('/tmp/ominsights-mcp-coverage.json')); t=data['totals']; line_pct=t['covered_lines']*100.0/t['num_statements']; branch_total=t.get('num_branches', 0); branch_pct=100.0 if branch_total == 0 else t.get('covered_branches', 0)*100.0/branch_total; print(f'line coverage: {line_pct:.2f}%'); print(f'branch coverage: {branch_pct:.2f}%'); raise SystemExit(0 if line_pct >= 75 and branch_pct >= 60 else 'coverage below MCP unit thresholds')"
 
 verify: ## Verify core app helpers import without starting the server
 	@bash -lc '$(LOAD_ENV); $(PYTHON) -c "from mcp_server.app import normalize_transport; assert normalize_transport('\''http'\'') == '\''streamable-http'\''; print('\''mcp-server import smoke passed'\'')"'
@@ -53,4 +59,4 @@ clean: ## Remove local caches and build artifacts
 	@find . -type d -name "__pycache__" -prune -exec rm -rf {} + 2>/dev/null || true
 	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
-.PHONY: help setup-codeartifact install install-local-shared run test verify docker-build release-check seed-tools clean
+.PHONY: help setup-codeartifact install install-local-shared run test test-unit test-coverage verify docker-build release-check seed-tools clean

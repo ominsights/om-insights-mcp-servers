@@ -32,3 +32,27 @@ include = ["mcp_server*"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+markers = [
+    "unit: fast isolated unit test with no real network, provider, database, Redis, AWS, or Business Service calls",
+    "integration: deliberately allowed external dependency test; do not run without explicit approval",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["mcp_server", "scripts"]
+omit = [
+    "tests/*",
+    "**/__init__.py",
+    "**/__pycache__/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+]
