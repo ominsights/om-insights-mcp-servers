@@ -197,12 +197,13 @@ Owned MCP stores stay in their owning domains for now:
 Before signoff:
 
 ```bash
-python3 -m compileall mcp_server tests
-pytest -q
+make test-unit
+make test-coverage
+make verify
 ```
 
 Run the explicit resolver suite before changing document input hydration behavior:
 
 ```bash
-pytest tests/executor/resolvers -q
+python -m pytest tests/unit/executor/resolvers -q
 ```
