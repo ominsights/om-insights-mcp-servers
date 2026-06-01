@@ -205,7 +205,7 @@ def test_legal_authority_search_declares_document_excerpt_contract():
 
 def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_brief")
-	assert tool["version"] == "2.1.9"
+	assert tool["version"] == "2.1.11"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
@@ -259,7 +259,6 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 	assert "brief_change_summary" in normalization["wrap_root_fields_under"]["fields"]
 	assert "research_manifest" in normalization["wrap_root_fields_under"]["fields"]
 	summary_shape_repair = normalization["object_from_sibling_fields"]["matter_ai_summary.summary_sections"]
-	assert "field_map" not in summary_shape_repair
 	assert "field_aliases_at_paths" not in normalization
 	assert "key_issues" in summary_shape_repair["fields"]
 	assert "lawyer_attention_points" in summary_shape_repair["fields"]
@@ -267,6 +266,8 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 	assert "legal_analysis" not in summary_shape_repair["fields"]
 	assert "next_steps" not in summary_shape_repair["fields"]
 	assert "missing_documents" not in summary_shape_repair["fields"]
+	assert "field_map" not in summary_shape_repair
+	assert normalization["enum_aliases"]["matter_ai_summary.brief_change_summary.update_scope"]["partial"] == "minor"
 	assert normalization["prune_additional_properties"] is True
 	assert normalization["path_defaults"]["status"] == "completed"
 	assert normalization["path_defaults"]["matter_ai_summary.research_results"] == {}
@@ -347,7 +348,7 @@ def test_legal_case_intelligence_faithfulness_judge_declares_observe_only_contra
 
 def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_schema_repair")
-	assert tool["version"] == "1.0.4"
+	assert tool["version"] == "1.0.5"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["side_effect"] == "read"
 	assert tool["implementation"]["type"] == "template"
@@ -378,7 +379,6 @@ def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
 	assert "matter_ai_summary.summary_sections.case_overview" not in normalization["path_defaults"]
 	assert "matter_ai_summary.summary_sections.current_status" not in normalization["path_defaults"]
 	summary_shape_repair = normalization["object_from_sibling_fields"]["matter_ai_summary.summary_sections"]
-	assert "field_map" not in summary_shape_repair
 	assert "field_aliases_at_paths" not in normalization
 	assert "case_overview" in summary_shape_repair["fields"]
 	assert "current_status" in summary_shape_repair["fields"]
@@ -387,6 +387,7 @@ def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
 	assert "case_summary" not in summary_shape_repair["fields"]
 	assert "legal_analysis" not in summary_shape_repair["fields"]
 	assert "missing_documents" not in summary_shape_repair["fields"]
+	assert "field_map" not in summary_shape_repair
 	assert normalization["prune_additional_properties"] is True
 
 	system_prompt = tool["implementation"]["system_prompt"].lower()

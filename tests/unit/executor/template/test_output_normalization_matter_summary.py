@@ -547,7 +547,7 @@ class TestTemplateOutputNormalizationMatterSummary:
                         "model_metadata": {},
                     },
                     "brief_change_summary": {
-                        "update_scope": "minor",
+                        "update_scope": "partial",
                         "headline": "One source-backed update was included.",
                         "changed_sections": ["current_status"],
                         "preserved_sections": ["case_overview"],
@@ -677,7 +677,7 @@ class TestTemplateOutputNormalizationMatterSummary:
         ]
 
     @pytest.mark.asyncio
-    async def test_seeded_legal_brief_tool_drops_noncanonical_fields_inside_summary_sections(
+    async def test_seeded_legal_brief_tool_does_not_translate_noncanonical_summary_fields(
         self, input_resolver_registry
     ):
         tool_path = (
@@ -695,9 +695,9 @@ class TestTemplateOutputNormalizationMatterSummary:
                 {
                     "matter_ai_summary": {
                         "summary_sections": {
-                            "case_summary": "Alpha v Beta is pending.",
-                            "legal_analysis": "Limitation may need review.",
-                            "practical_implications": "Check the latest order before relying.",
+                            "unexpected_overview": "Alpha v Beta is pending.",
+                            "unexpected_issue_notes": "Limitation may need review.",
+                            "unexpected_action_notes": "Check the latest order before relying.",
                             "model_notes": "This extra key should be pruned by schema.",
                         }
                     }
@@ -715,15 +715,16 @@ class TestTemplateOutputNormalizationMatterSummary:
         assert result.success is True
         sections = result.data["structured_data"]["matter_ai_summary"]["summary_sections"]
         assert "case_overview" not in sections
+        assert "key_issues" in sections
         assert sections["key_issues"] == []
         assert sections["lawyer_attention_points"] == []
-        assert "case_summary" not in sections
-        assert "legal_analysis" not in sections
-        assert "practical_implications" not in sections
+        assert "unexpected_overview" not in sections
+        assert "unexpected_issue_notes" not in sections
+        assert "unexpected_action_notes" not in sections
         assert "model_notes" not in sections
 
     @pytest.mark.asyncio
-    async def test_seeded_legal_brief_tool_drops_noncanonical_summary_fields_inside_envelope(
+    async def test_seeded_legal_brief_tool_does_not_translate_noncanonical_summary_fields_inside_envelope(
         self, input_resolver_registry
     ):
         tool_path = (
@@ -739,16 +740,16 @@ class TestTemplateOutputNormalizationMatterSummary:
         llm = RecordingLLMClient(
             json.dumps(
                 {
-                        "status": "completed",
-                        "matter_ai_summary": {
-                            "headline": "Alpha v Beta",
-                            "case_summary": "Alpha v Beta is pending.",
-                            "procedural_posture": "Listed for hearing after notice.",
-                            "legal_analysis": "1. Limitation may need review. 2. Interim relief is unclear.",
-                            "practical_implications": "Check the latest order before relying.",
-                            "model_notes": "This extra key should not fail the strict schema.",
-                            "warnings": [],
-                            "model_metadata": {},
+                            "status": "completed",
+                            "matter_ai_summary": {
+                                "headline": "Alpha v Beta",
+                                "unexpected_overview": "Alpha v Beta is pending.",
+                                "unexpected_status": "Listed for hearing after notice.",
+                                "unexpected_issue_notes": "1. Limitation may need review. 2. Interim relief is unclear.",
+                                "unexpected_action_notes": "Check the latest order before relying.",
+                                "model_notes": "This extra key should not fail the strict schema.",
+                                "warnings": [],
+                                "model_metadata": {},
                         },
                 }
             )
@@ -764,11 +765,10 @@ class TestTemplateOutputNormalizationMatterSummary:
         assert result.success is True
         summary = result.data["structured_data"]["matter_ai_summary"]
         assert "case_overview" not in summary
-        assert "case_summary" not in summary
-        assert "legal_analysis" not in summary
-        assert "next_steps" not in summary
-        assert "practical_implications" not in summary
-        assert "procedural_posture" not in summary
+        assert "unexpected_overview" not in summary
+        assert "unexpected_issue_notes" not in summary
+        assert "unexpected_action_notes" not in summary
+        assert "unexpected_status" not in summary
         assert "model_notes" not in summary
         assert "case_overview" not in summary["summary_sections"]
         assert "current_status" not in summary["summary_sections"]
@@ -852,7 +852,7 @@ class TestTemplateOutputNormalizationMatterSummary:
                         "current_status": "Listed for hearing after notice.",
                         "key_issues": "Limitation may need review.",
                         "lawyer_attention_points": "Check the latest order before relying.",
-                        "legal_analysis": "This noncanonical key should be dropped.",
+                        "unexpected_model_field": "This noncanonical key should be dropped.",
                         "model_notes": "This extra key should not fail repair validation.",
                     },
                     "repair_notes": "Moved canonical fields into summary_sections.",
@@ -873,7 +873,7 @@ class TestTemplateOutputNormalizationMatterSummary:
         assert structured["repair_notes"] == ["Moved canonical fields into summary_sections."]
         summary = structured["matter_ai_summary"]
         assert "case_overview" not in summary
-        assert "legal_analysis" not in summary
+        assert "unexpected_model_field" not in summary
         assert "model_notes" not in summary
         assert summary["summary_sections"]["case_overview"] == "Alpha v Beta is pending."
         assert summary["summary_sections"]["current_status"] == "Listed for hearing after notice."

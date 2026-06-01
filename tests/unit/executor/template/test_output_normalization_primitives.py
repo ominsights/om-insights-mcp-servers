@@ -67,6 +67,48 @@ class TestTemplateOutputNormalizationPrimitives:
         assert '"court_level": "supreme_court"' in result.data["response"]
 
     @pytest.mark.asyncio
+    async def test_enforced_output_schema_normalizes_configured_nested_enum_aliases(self, input_resolver_registry):
+        tool = structured_template_tool()
+        tool.output_schema = {
+            "type": "object",
+            "properties": {
+                "matter_ai_summary": {
+                    "type": "object",
+                    "properties": {
+                        "brief_change_summary": {
+                            "type": "object",
+                            "properties": {
+                                "update_scope": {
+                                    "type": "string",
+                                    "enum": ["initial", "none", "minor", "material", "major"],
+                                },
+                            },
+                            "required": ["update_scope"],
+                        },
+                    },
+                    "required": ["brief_change_summary"],
+                },
+            },
+            "required": ["matter_ai_summary"],
+        }
+        tool.implementation["output_normalization"] = {
+            "enum_aliases": {
+                "matter_ai_summary.brief_change_summary.update_scope": {"partial": "minor"},
+            },
+        }
+        llm = RecordingLLMClient('{"matter_ai_summary":{"brief_change_summary":{"update_scope":"partial"}}}')
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate matter summary"},
+        )
+
+        assert result.success is True
+        assert result.data["structured_data"]["matter_ai_summary"]["brief_change_summary"]["update_scope"] == "minor"
+
+    @pytest.mark.asyncio
     async def test_enforced_output_schema_applies_configured_array_limits(self, input_resolver_registry):
         tool = structured_template_tool()
         tool.output_schema = {

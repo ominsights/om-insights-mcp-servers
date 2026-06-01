@@ -326,8 +326,6 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			normalization_notes.append("list_item_objects")
 		if self._normalize_object_from_sibling_fields(normalized, output_normalization):
 			normalization_notes.append("object_from_sibling_fields")
-		if self._normalize_field_aliases_at_paths(normalized, output_normalization):
-			normalization_notes.append("field_aliases_at_paths")
 		if self._normalize_drop_fields_at_paths(normalized, output_normalization):
 			normalization_notes.append("drop_fields_at_paths")
 		if self._normalize_path_defaults(normalized, output_normalization):
@@ -424,13 +422,19 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			return False
 		changed = False
 		for field, aliases in aliases_by_field.items():
-			if not isinstance(aliases, dict) or field not in payload:
+			if not isinstance(aliases, dict):
 				continue
-			raw = payload.get(field)
-			key = " ".join(str(raw or "").strip().lower().replace("_", " ").split())
-			replacement = aliases.get(key)
+			if "." in str(field):
+				parent, field_key = cls._parent_for_path(payload, str(field))
+			else:
+				parent, field_key = payload, str(field)
+			if not isinstance(parent, dict) or not field_key or field_key not in parent:
+				continue
+			raw = parent.get(field_key)
+			alias_key = " ".join(str(raw or "").strip().lower().replace("_", " ").split())
+			replacement = aliases.get(alias_key)
 			if replacement is not None and replacement != raw:
-				payload[field] = replacement
+				parent[field_key] = replacement
 				changed = True
 		return changed
 
@@ -546,8 +550,7 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			for source_field in source_fields:
 				if source_field not in parent:
 					continue
-				field_map = rule.get("field_map") if isinstance(rule.get("field_map"), dict) else {}
-				target_field = str(field_map.get(source_field) or source_field).strip()
+				target_field = str(source_field).strip()
 				if not target_field:
 					continue
 				if not cls._is_present(target.get(target_field)):
@@ -563,35 +566,6 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 
 			if path_changed:
 				parent[key] = target
-				changed = True
-		return changed
-
-	@classmethod
-	def _normalize_field_aliases_at_paths(cls, payload: Dict[str, Any], config: Dict[str, Any]) -> bool:
-		"""Rename configured object fields at exact paths before schema pruning.
-
-		This is schema/tool metadata driven. It keeps MCP vertical agnostic while
-		allowing a tool contract to tolerate alternate LLM field names inside an
-		otherwise strict object.
-		"""
-
-		rules = config.get("field_aliases_at_paths") if isinstance(config, dict) else None
-		if not isinstance(rules, dict):
-			return False
-		changed = False
-		for path, raw_aliases in rules.items():
-			target = payload if str(path or "").strip() in {"", "$", "root"} else cls._value_for_path(payload, str(path))
-			if not isinstance(target, dict) or not isinstance(raw_aliases, dict):
-				continue
-			for source_field, target_field in raw_aliases.items():
-				source = str(source_field or "").strip()
-				destination = str(target_field or "").strip()
-				if not source or not destination or source not in target:
-					continue
-				if not cls._is_present(target.get(destination)):
-					target[destination] = target.get(source)
-				if source != destination:
-					target.pop(source, None)
 				changed = True
 		return changed
 
@@ -771,6 +745,17 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 					normalized.append(obj)
 				if max_items is not None:
 					normalized = normalized[:max_items]
+			elif kind == "enum":
+				allowed = [str(item) for item in (rule.get("allowed") or []) if str(item or "").strip()]
+				default = rule.get("default")
+				normalized = cls._string_value(value)
+				if allowed and normalized not in allowed:
+					key = " ".join(normalized.lower().replace("_", " ").split())
+					aliases = rule.get("aliases") if isinstance(rule.get("aliases"), dict) else {}
+					alias_value = aliases.get(key)
+					normalized = str(alias_value) if alias_value is not None else str(default or "")
+				if allowed and normalized not in allowed:
+					normalized = str(default) if default in allowed else ""
 			else:
 				continue
 			if normalized != value:

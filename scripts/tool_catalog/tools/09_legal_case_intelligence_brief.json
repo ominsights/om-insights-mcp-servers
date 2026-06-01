@@ -4,7 +4,7 @@
   "slug": "legal_case_intelligence_brief",
   "description": "Generates a durable Legal matter intelligence brief from a Business Service matter_intelligence_packet. Supports initial generation and user-triggered delta-aware refreshes without patch operations. Research is governed by research_policy: bounded_research, reuse_existing, refresh_research, or no_research.",
   "short_description": "Generate or refresh a complete Legal matter intelligence brief.",
-  "version": "2.1.9",
+  "version": "2.1.11",
   "vertical": "legal",
   "category": "analysis",
   "tier": "free",
@@ -226,6 +226,16 @@
             "source_refs"
           ],
           "remove_sources": true
+        }
+      },
+      "enum_aliases": {
+        "matter_ai_summary.brief_change_summary.update_scope": {
+          "full": "major",
+          "complete": "major",
+          "partial": "minor",
+          "changed": "material",
+          "no change": "none",
+          "unchanged": "none"
         }
       },
       "drop_fields_at_paths": {

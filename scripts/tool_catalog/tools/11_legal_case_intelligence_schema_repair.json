@@ -4,7 +4,7 @@
   "slug": "legal_case_intelligence_schema_repair",
   "description": "Repair-only tool that reshapes malformed Legal matter intelligence brief JSON into the required schema. It receives minimal structural context and must not add legal analysis, facts, dates, authorities, or source references.",
   "short_description": "Repair malformed Legal brief JSON shape only.",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "vertical": "legal",
   "category": "analysis",
   "tier": "free",
