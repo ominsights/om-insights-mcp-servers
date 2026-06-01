@@ -232,6 +232,8 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 	assert "do not rewrite stable sections for style" in system_prompt
 	assert "useful first brief" in system_prompt
 	assert "court facts and timeline can support useful key_issues" in system_prompt
+	assert "lawyer-readable narrative mental model" in system_prompt
+	assert "not a semicolon-separated key/value fact dump" in system_prompt
 	assert "procedural issue framing or questions raised by the checked court record" in system_prompt
 	assert "key_issues and lawyer_attention_points should not be empty" in system_prompt
 	assert "useful source-checkable analysis over empty sections" in system_prompt
@@ -241,6 +243,8 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 	assert "changed_sections should list only sections whose meaning changed" in prompt
 	assert "absent, null, or withheld provider fields as unknown" in prompt
 	assert "reasonable high-level issue framing" in prompt
+	assert "write case_overview as 2-4 connected lawyer-readable sentences" in prompt
+	assert "do not output a semicolon-separated key/value fact list" in prompt
 	assert "key issues can include procedural issue framing" in prompt
 	assert "produce 2-5 key_issues and 2-5 lawyer_attention_points" in prompt
 	assert "warnings must be objects" in prompt
