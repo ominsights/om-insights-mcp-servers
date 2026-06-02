@@ -619,6 +619,56 @@ class TestTemplateOutputNormalizationMatterSummary:
         assert summary["warnings"] == []
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("raw_scope", "expected_scope"),
+        [
+            ("full", "major"),
+            ("court_record", "material"),
+        ],
+    )
+    async def test_seeded_legal_brief_tool_normalizes_update_scope_aliases_before_strict_schema(
+        self, input_resolver_registry, raw_scope, expected_scope
+    ):
+        tool_path = (
+            Path(__file__).resolve().parents[4]
+            / "scripts"
+            / "tool_catalog"
+            / "tools"
+            / "09_legal_case_intelligence_brief.json"
+        )
+        tool_data = json.loads(tool_path.read_text())
+        tool_data["tool_id"] = tool_data.get("tool_id") or tool_data.get("_id")
+        tool = Tool.model_validate(tool_data)
+        llm = RecordingLLMClient(
+            json.dumps(
+                {
+                    "matter_ai_summary": {
+                        "summary_sections": {
+                            "case_overview": "The checked court record supports a pending procedural brief."
+                        },
+                        "brief_change_summary": {
+                            "update_scope": raw_scope,
+                            "headline": "Brief refreshed.",
+                        },
+                    }
+                }
+            )
+        )
+        executor = TemplateExecutor(llm_client=llm, input_resolver_registry=input_resolver_registry)
+
+        result = await executor.execute(
+            tool,
+            {"business_id": "test_business"},
+            {"query": "Generate", "matter_intelligence_packet": {"generation_mode": "delta_aware_refresh"}},
+        )
+
+        assert result.success is True
+        assert (
+            result.data["structured_data"]["matter_ai_summary"]["brief_change_summary"]["update_scope"]
+            == expected_scope
+        )
+
+    @pytest.mark.asyncio
     async def test_seeded_legal_brief_tool_preserves_ui_supported_optional_sections(
         self, input_resolver_registry
     ):
