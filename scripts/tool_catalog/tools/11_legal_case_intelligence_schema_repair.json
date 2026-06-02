@@ -17,7 +17,7 @@
   "similar_tools_note": "legal_case_intelligence_brief generates the brief. This tool only reshapes useful content that already exists in a malformed response.",
   "output_format_hint": "JSON object containing repair_status, matter_ai_summary, and repair_notes.",
   "success_criteria": "A valid matter_ai_summary envelope produced only from existing malformed response content, or unrecoverable when content is absent or not useful.",
-  "timeout_class": "short",
+  "timeout_class": "standard",
   "side_effect": "read",
   "contract_role": "consumer",
   "selection_visibility": "explicit_only",

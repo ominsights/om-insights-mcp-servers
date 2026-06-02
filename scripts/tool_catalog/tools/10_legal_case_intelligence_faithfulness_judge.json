@@ -18,7 +18,7 @@
   "similar_tools_note": "legal_case_intelligence_brief generates the durable brief. This judge only audits an already-generated brief and returns findings for Business Service observation storage.",
   "output_format_hint": "JSON object containing faithfulness_verdict, findings, and judge_metadata.",
   "success_criteria": "Structured observe-only findings that identify unsupported claims without changing the brief or giving legal advice.",
-  "timeout_class": "medium",
+  "timeout_class": "standard",
   "side_effect": "read",
   "contract_role": "consumer",
   "selection_visibility": "explicit_only",
