@@ -424,13 +424,20 @@ class TemplateExecutor(ToolImplementationExecutorProtocol):
 			return False
 		changed = False
 		for field, aliases in aliases_by_field.items():
-			if not isinstance(aliases, dict) or field not in payload:
+			if not isinstance(aliases, dict):
 				continue
-			raw = payload.get(field)
+			parent, key_name = cls._parent_for_path(payload, str(field))
+			if not isinstance(parent, dict) or not key_name or key_name not in parent:
+				continue
+			raw = parent.get(key_name)
 			key = " ".join(str(raw or "").strip().lower().replace("_", " ").split())
-			replacement = aliases.get(key)
+			normalized_aliases = {
+				" ".join(str(alias or "").strip().lower().replace("_", " ").split()): replacement
+				for alias, replacement in aliases.items()
+			}
+			replacement = normalized_aliases.get(key)
 			if replacement is not None and replacement != raw:
-				payload[field] = replacement
+				parent[key_name] = replacement
 				changed = True
 		return changed
 

@@ -205,7 +205,7 @@ def test_legal_authority_search_declares_document_excerpt_contract():
 
 def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_brief")
-	assert tool["version"] == "2.1.9"
+	assert tool["version"] == "2.1.10"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
@@ -249,11 +249,15 @@ def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contrac
 	assert "produce 2-5 key_issues and 2-5 lawyer_attention_points" in prompt
 	assert "warnings must be objects" in prompt
 	assert "brief_change_summary" in prompt
+	assert "update_scope must be exactly one of initial, none, minor, material, major" in prompt
 	assert "manual lawyer/source verification" in prompt
 	assert "root json object must contain only status and matter_ai_summary" in prompt
 	assert "never beside it" in system_prompt
 
 	normalization = tool["implementation"]["output_normalization"]
+	update_scope_aliases = normalization["enum_aliases"]["matter_ai_summary.brief_change_summary.update_scope"]
+	assert update_scope_aliases["full"] == "major"
+	assert update_scope_aliases["court_record"] == "material"
 	assert normalization["list_item_objects"]["matter_ai_summary.warnings"]["field"] == "message"
 	assert normalization["wrap_root_fields_under"]["target"] == "matter_ai_summary"
 	assert "brief_change_summary" in normalization["wrap_root_fields_under"]["fields"]
