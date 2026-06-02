@@ -36,6 +36,7 @@ _NOW = datetime.now(timezone.utc)
 _INTRINSIC_REQUEST_CONTEXT = "request_context"
 _DEFAULT_MCP_DATABASE = "mcp-server"
 _DEFAULT_BUSINESS_DATABASE = "business-service"
+_SUPPORTED_TIMEOUT_CLASSES = {"fast", "standard", "slow"}
 _GENERIC_OUTPUT_SCHEMA = {
 	"type": "object",
 	"properties": {
@@ -125,7 +126,7 @@ def _normalize_tool(tool: dict) -> dict:
 	normalized["requires"] = _default_requires(normalized)
 	normalized["input_contract"] = _default_input_contract(normalized)
 	normalized["output_artifacts"] = _default_output_artifacts(normalized)
-	normalized.setdefault("timeout_class", "standard")
+	normalized["timeout_class"] = str(normalized.get("timeout_class") or "standard").strip().lower()
 	normalized.setdefault("side_effect", "read")
 	normalized.setdefault("contract_role", "producer" if normalized.get("provides") else "consumer")
 	normalized.setdefault("selection_visibility", "auto_selectable")
@@ -133,8 +134,20 @@ def _normalize_tool(tool: dict) -> dict:
 	normalized.setdefault("created_at", _NOW)
 	normalized.setdefault("updated_at", _NOW)
 	normalized.setdefault("created_by", "system")
+	_validate_tool_timeout_contract(normalized)
 	_validate_tool_scope_contract(normalized)
 	return normalized
+
+
+def _validate_tool_timeout_contract(tool: dict) -> None:
+	"""Reject seeded timeout classes that execution policy would silently downgrade."""
+	timeout_class = str(tool.get("timeout_class") or "standard").strip().lower()
+	if timeout_class not in _SUPPORTED_TIMEOUT_CLASSES:
+		supported = ", ".join(sorted(_SUPPORTED_TIMEOUT_CLASSES))
+		raise ValueError(
+			f"Tool '{tool.get('slug')}' has unsupported timeout_class '{timeout_class}'. "
+			f"Use one of: {supported}."
+		)
 
 
 def _validate_tool_scope_contract(tool: dict) -> None:

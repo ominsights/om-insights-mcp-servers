@@ -43,6 +43,31 @@ def test_seed_tools_validate_only_checks_catalog_without_mongo(capsys):
     assert "Validated" in captured.out
 
 
+def test_seed_tools_rejects_unsupported_timeout_class():
+    tool = {
+        "slug": "bad_timeout_tool",
+        "name": "Bad Timeout Tool",
+        "timeout_class": "medium",
+        "input_schema": {"type": "object", "properties": {}},
+        "implementation": {"type": "native", "handler": "document_search"},
+    }
+
+    with pytest.raises(ValueError, match="unsupported timeout_class"):
+        _normalize_tool(tool)
+
+
+def test_seed_tools_normalizes_timeout_class_case():
+    tool = {
+        "slug": "case_timeout_tool",
+        "name": "Case Timeout Tool",
+        "timeout_class": "SLOW",
+        "input_schema": {"type": "object", "properties": {}},
+        "implementation": {"type": "native", "handler": "document_search"},
+    }
+
+    assert _normalize_tool(tool)["timeout_class"] == "slow"
+
+
 def test_seed_tools_rejects_document_texts_without_small_document_cap():
     tool = {
         "slug": "bad_full_text_project_tool",
