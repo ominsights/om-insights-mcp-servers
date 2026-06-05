@@ -38,8 +38,8 @@ def template_tool(
 
 def structured_template_tool() -> Tool:
 	tool = template_tool(prompt_template="{query}", system_prompt="Return JSON")
-	tool.slug = "legal_order_obligation_extraction"
-	tool.name = "legal_order_obligation_extraction"
+	tool.slug = "test_structured_extraction"
+	tool.name = "test_structured_extraction"
 	tool.input_schema = {
 		"type": "object",
 		"properties": {
