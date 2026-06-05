@@ -27,7 +27,7 @@
     "What should we collect before the next evidence date?"
   ],
   "selection_hint": "Use for scoped Indian legal matter-readiness questions when exact document_ids or project_id are provided, especially next-hearing preparation, evidence-date preparation, missing-input checks, readiness assessment, document collection needs, or source-cited action checklists. Also use for Business Service readiness augmentation workflows with bounded MatterReadinessContext. Do not use for unscoped generic legal advice.",
-  "similar_tools_note": "document_analyzer gives generic summaries; legal_readiness_augmentation is preferred for scoped readiness and next-hearing preparation. legal_order_obligation_extraction extracts court directions from orders; legal_readiness_augmentation turns scoped evidence into missing-input and preparation sections.",
+  "similar_tools_note": "document_analyzer gives generic summaries; legal_readiness_augmentation is preferred for scoped readiness and next-hearing preparation. legal_matter_obligation_extraction proposes source-linked obligation candidates before readiness; legal_readiness_augmentation consumes reviewed matter context and turns scoped evidence into missing-input and preparation sections.",
   "output_format_hint": "Returns three or fewer structured readiness sections with source refs and cannot-determine notes.",
   "success_criteria": "Every factual statement is backed by source_refs or marked cannot_determine. No readiness percentage, legal strategy, client draft, or speculative next-step advice.",
   "timeout_class": "slow",

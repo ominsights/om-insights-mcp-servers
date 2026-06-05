@@ -1,0 +1,172 @@
+{
+  "_id": "tool_legal_matter_obligation_extraction",
+  "name": "Legal Matter Obligation Extraction",
+  "slug": "legal_matter_obligation_extraction",
+  "description": "Extract source-linked obligation candidates from a Business Service Legal matter obligation packet. Reviews court snapshots, linked documents, lawyer notes, hearing outcomes, representation context, and existing obligations. Conservative: every candidate must cite original matter sources and requires lawyer review before readiness.",
+  "short_description": "Review matter sources for obligation candidates.",
+  "version": "1.0.0",
+  "vertical": "legal",
+  "category": "extraction",
+  "tier": "free",
+  "tags": ["legal", "obligations", "directions", "compliance", "matter_sources", "indian_law"],
+  "usage_examples": [
+    "Review this matter's sources for obligations",
+    "Find source-linked court directions across this matter",
+    "Identify duties that should be reviewed before readiness",
+    "Extract filing, payment, appearance, production, compliance, deposit, or restraint obligations from matter sources"
+  ],
+  "selection_hint": "Use only when Business Service supplies matter_obligation_packet in request metadata. Do not use directly from open-ended user chat.",
+  "similar_tools_note": "legal_matter_obligation_extraction reviews a bounded Business Service source packet across a matter and returns candidates for lawyer review. legal_readiness_augmentation consumes verified obligations but does not create trusted obligations.",
+  "output_format_hint": "Strict JSON with status, degradation metadata, source coverage, and source-linked obligation candidates.",
+  "success_criteria": "Every candidate is actionable, conservative, cited to original matter source refs from the packet, and clearly marked for lawyer review. No obligations invented from the AI brief, general legal knowledge, or external research.",
+  "timeout_class": "slow",
+  "side_effect": "read",
+  "contract_role": "consumer",
+  "selection_visibility": "explicit_only",
+  "icon": "list-checks",
+  "display_order": 12,
+  "is_featured": false,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {"type": "string"},
+      "matter_obligation_packet": {
+        "type": "object",
+        "description": "Bounded Legal matter obligation packet from Business Service request metadata."
+      },
+      "document_ids": {
+        "type": "array",
+        "items": {"type": "string"},
+        "description": "Exact matter-linked document IDs CE/MCP may search for evidence chunks."
+      },
+      "project_id": {"type": "string"},
+      "token_budget": {"type": "integer", "minimum": 100}
+    },
+    "required": ["query", "matter_obligation_packet"]
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "status": {"type": "string", "enum": ["completed", "partial", "failed"], "default": "completed"},
+      "degradation_level": {"type": "string", "enum": ["none", "partial", "full"], "default": "none"},
+      "degraded_reason": {"type": ["string", "null"]},
+      "coverage_estimate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+      "candidates": {
+        "type": "array",
+        "maxItems": 80,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "description": {"type": "string", "minLength": 1, "maxLength": 1000},
+            "lawyer_action": {"type": ["string", "null"], "maxLength": 120},
+            "obligation_kind": {
+              "type": ["string", "null"],
+              "enum": ["filing", "payment", "appearance", "production", "compliance", "deposit", "costs_payment", "restraint", "undertaking", "other", null]
+            },
+            "responsible_party": {"type": ["string", "null"], "maxLength": 160},
+            "relevance": {"type": ["string", "null"], "enum": ["our_side", "opponent_side", "both", "unclear", null]},
+            "due_date": {"type": ["string", "null"], "maxLength": 40},
+            "due_date_basis": {"type": ["string", "null"], "maxLength": 240},
+            "priority": {"type": "string", "enum": ["normal", "high"], "default": "normal"},
+            "urgency_reason": {"type": ["string", "null"], "maxLength": 300},
+            "non_compliance_risk": {"type": ["string", "null"], "maxLength": 300},
+            "condition": {"type": ["string", "null"], "maxLength": 300},
+            "proof_required": {"type": ["string", "null"], "maxLength": 300},
+            "appears_repeated": {"type": ["boolean", "null"]},
+            "likely_already_addressed": {"type": ["boolean", "null"]},
+            "possible_supersession_of": {"type": ["string", "null"], "maxLength": 120},
+            "is_obligation": {"type": ["boolean", "null"]},
+            "source_refs": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "type": {"type": "string"},
+                  "source_id": {"type": "string"},
+                  "locator": {"type": ["string", "null"]},
+                  "label": {"type": ["string", "null"]}
+                },
+                "required": ["type", "source_id"]
+              }
+            },
+            "source_document_ids": {
+              "type": "array",
+              "items": {"type": "string"},
+              "maxItems": 8
+            },
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "reasoning_summary": {"type": "string", "minLength": 1, "maxLength": 500}
+          },
+          "required": ["description", "source_refs", "confidence", "reasoning_summary"]
+        }
+      }
+    },
+    "required": ["status", "degradation_level", "candidates"]
+  },
+  "implementation": {
+    "type": "template",
+    "enforce_output_schema": true,
+    "system_prompt": "You are a senior Indian litigation associate reviewing a bounded matter source packet for obligation candidates. Be conservative and source-linked. Extract only actionable obligations, court directions, party duties, deadlines, filings, service, production, appearance, payment, deposit, compliance steps, undertakings, restraints, or proof/compliance tasks that are supported by original matter sources. Every candidate must cite source_refs from matter_obligation_packet.allowed_source_refs. Do not invent obligations from general law, external research, broad legal provisions, case title, party allegations, prayers, or the AI brief. The previous_brief_orientation is orientation only and is never evidence. Lawyer notes and hearing outcomes are useful, but if wording is unclear or informal, lower confidence and mark relevance unclear. Uploaded pleadings or evidence create obligations only when they record a clear undertaking, direction, or admitted compliance task; requested relief or allegations are not obligations. Exclude pure listing dates, heard-counsel facts, case history, registry/court staff internal actions, generic observations, and liberty without a concrete action. Use representation_context conservatively: our_side only when the exact represented party or parties are directed. If only some petitioners/respondents are represented and the source uses a generic side label, use relevance unclear. Mark repeated directions and likely already addressed obligations using existing_obligations. If a later source appears to modify an earlier obligation, set possible_supersession_of. Normalize dates only when source text supports the date; otherwise use null and explain in due_date_basis or reasoning_summary. Return strict JSON only.",
+    "prompt_template": "Review this Legal matter for source-linked obligation candidates.\n\nRequest:\n{query}\n\nBusiness Service matter obligation packet:\n{matter_obligation_packet}\n\nEvidence chunks from explicitly scoped matter documents, when available:\n{evidence_chunks:}\n\nRules:\n1. Use only matter_obligation_packet and scoped evidence chunks.\n2. Do not use external legal research or general legal knowledge to create obligations.\n3. Do not treat previous_brief_orientation as evidence.\n4. Every candidate must include source_refs copied from allowed_source_refs, optionally with locator details.\n5. Return status partial when meaningful sources were unavailable, truncated, or omitted.\n6. Return failed with candidates [] only when the packet is missing or has no usable sources.\n\nReturn strict JSON matching the schema.",
+    "model": "gpt-4.1-mini",
+    "max_tokens": 6000,
+    "temperature": 0.1,
+    "output_normalization": {
+      "candidate_collection": "candidates",
+      "list_fields": ["source_refs", "source_document_ids"],
+      "default_fields": {
+        "confidence": 0.6,
+        "priority": "normal",
+        "reasoning_summary": "Extracted from source-linked matter material."
+      },
+      "enum_defaults": {
+        "obligation_kind": "other",
+        "relevance": "unclear",
+        "priority": "normal"
+      },
+      "truncate_fields": {
+        "description": 1000,
+        "lawyer_action": 120,
+        "responsible_party": 160,
+        "urgency_reason": 300,
+        "non_compliance_risk": 300,
+        "condition": 300,
+        "proof_required": 300,
+        "reasoning_summary": 500
+      }
+    }
+  },
+  "requires": [],
+  "provides": ["obligation_candidates"],
+  "input_contract": {
+    "accepted_context": {
+      "evidence_chunks": {
+        "mode": "optional_when_scoped",
+        "scope_required": false,
+        "accepted_scopes": ["document", "project"],
+        "target_arg": "evidence_chunks",
+        "use_when": [
+          "Business Service supplied exact matter document IDs for obligation review",
+          "candidate extraction may need excerpts from scoped uploaded documents"
+        ],
+        "avoid_when": [
+          "no concrete document or project scope is provided",
+          "request lacks a Business Service matter_obligation_packet"
+        ],
+        "preferred_sources": ["uploaded_documents"],
+        "requires_citations": true,
+        "on_insufficient": "continue_with_packet",
+        "max_tokens": 8000,
+        "max_items": 16,
+        "prefer": "top_ranked"
+      }
+    }
+  },
+  "enabled": true,
+  "deprecated": false
+}

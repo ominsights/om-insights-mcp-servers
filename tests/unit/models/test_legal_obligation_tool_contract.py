@@ -1,40 +1,32 @@
 from scripts.seed_tools import TOOLS
 
 
-def test_legal_order_obligation_tool_declares_structured_output_contract():
-	tool = next(item for item in TOOLS if item["slug"] == "legal_order_obligation_extraction")
+def test_legacy_order_only_obligation_tool_is_not_seeded():
+	assert not any(item["slug"] == "legal_order_obligation_extraction" for item in TOOLS)
+
+
+def test_legal_matter_obligation_tool_is_packet_led_and_optional_evidence():
+	tool = next(item for item in TOOLS if item["slug"] == "legal_matter_obligation_extraction")
 
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
-	assert "token_budget" in tool["input_schema"]["properties"]
-	assert tool["input_schema"]["required"] == ["query"]
-	assert "document_ids" in tool["input_schema"]["properties"]
-	assert "coverage_estimate" in tool["output_schema"]["properties"]
-	assert tool["output_schema"]["properties"]["degradation_level"]["default"] == "none"
-	assert tool["implementation"]["output_normalization"]["candidate_collection"] == "candidates"
-	assert "document_texts" in tool["implementation"]["prompt_template"]
-	assert "candidates" in tool["output_schema"]["properties"]
+	assert tool["selection_visibility"] == "explicit_only"
+	assert tool["requires"] == []
+	assert tool["input_schema"]["required"] == ["query", "matter_obligation_packet"]
+	assert "matter_obligation_packet" in tool["input_schema"]["properties"]
+	assert "document_texts" not in tool["implementation"]["prompt_template"]
+	assert "previous_brief_orientation is orientation only" in tool["implementation"]["system_prompt"]
+	assert "allowed_source_refs" in tool["implementation"]["system_prompt"]
+	assert tool["output_schema"]["properties"]["candidates"]["maxItems"] == 80
 	candidate_schema = tool["output_schema"]["properties"]["candidates"]["items"]
-	candidate_properties = candidate_schema["properties"]
-	assert "source_document_ids" in candidate_schema["required"]
 	assert "source_refs" in candidate_schema["required"]
-	for field in [
-		"lawyer_action",
-		"obligation_kind",
-		"relevance",
-		"urgency_reason",
-		"non_compliance_risk",
-		"appears_repeated",
-		"likely_already_addressed",
-		"is_obligation",
-	]:
-		assert field in candidate_properties
-	assert candidate_properties["lawyer_action"]["maxLength"] == 80
-	prompt = tool["implementation"]["system_prompt"].lower()
-	assert "lawyer_action" in prompt
-	assert "costs_payment" in prompt
-	assert "appears_repeated" in prompt
-	assert "is_obligation false" in prompt
+	assert candidate_schema["properties"]["source_refs"]["minItems"] == 1
+
+	evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
+	assert evidence_contract["mode"] == "optional_when_scoped"
+	assert evidence_contract["scope_required"] is False
+	assert evidence_contract["on_insufficient"] == "continue_with_packet"
+	assert evidence_contract["accepted_scopes"] == ["document", "project"]
 
 
 def test_legal_readiness_augmentation_tool_declares_structured_contract():
@@ -205,7 +197,7 @@ def test_legal_authority_search_declares_document_excerpt_contract():
 
 def test_legal_case_intelligence_brief_declares_delta_aware_useful_brief_contract():
 	tool = next(item for item in TOOLS if item["slug"] == "legal_case_intelligence_brief")
-	assert tool["version"] == "2.1.10"
+	assert tool["version"] == "2.1.11"
 	assert tool["selection_visibility"] == "explicit_only"
 	assert tool["implementation"]["type"] == "template"
 	assert tool["implementation"]["enforce_output_schema"] is True
@@ -404,7 +396,7 @@ def test_legal_case_intelligence_schema_repair_declares_repair_only_contract():
 
 
 def test_scope_required_legal_extraction_tools_declare_evidence_scope_contract():
-	for slug in ["document_analyzer", "legal_order_obligation_extraction", "legal_readiness_augmentation"]:
+	for slug in ["document_analyzer", "legal_readiness_augmentation"]:
 		tool = next(item for item in TOOLS if item["slug"] == slug)
 		evidence_contract = tool["input_contract"]["accepted_context"]["evidence_chunks"]
 		assert evidence_contract["mode"] == "required"

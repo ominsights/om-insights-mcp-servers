@@ -24,7 +24,7 @@
     "Assess compliance risks from the last court order"
   ],
   "selection_hint": "Use when the user wants to identify risks, weaknesses, or vulnerabilities. This tool can provide general risk framing without uploaded documents; use scoped document context only when the user has explicitly selected a document, project, or matter.",
-  "similar_tools_note": "legal_order_obligation_extraction extracts what the court directed; legal_risk_analyzer assesses what could go wrong. precedent_research finds authority; legal_risk_analyzer identifies adverse precedent as a risk factor.",
+  "similar_tools_note": "legal_matter_obligation_extraction proposes source-linked matter obligations for lawyer review; legal_risk_analyzer assesses what could go wrong. precedent_research finds authority; legal_risk_analyzer identifies adverse precedent as a risk factor.",
   "output_format_hint": "Returns categorized risks with severity (Critical/High/Medium/Low), source attribution, and mitigation recommendations.",
   "success_criteria": "Real, actionable risks identified with proper severity classification and practical mitigation steps. No speculative risks.",
   "timeout_class": "slow",
