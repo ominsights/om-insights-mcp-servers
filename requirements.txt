@@ -4,7 +4,7 @@
 ominsights-shared==0.6.7
 
 # Runtime
-mcp==1.27.0
+mcp==1.30.0
 starlette==0.49.3
 uvicorn==0.46.0
 httpx==0.28.1
